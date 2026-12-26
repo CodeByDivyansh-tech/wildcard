@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode } from "react";
+import { useSettings } from "../lib/settings";
 import { cn } from "../lib/cn";
 import { Icon, type IconName } from "./Icon";
 import { WildMark } from "./Suit";
@@ -181,6 +182,8 @@ export function RoomCodeTiles({ code, size = "md" }: { code: string; size?: "sm"
 export function Modal({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // A dialog always wears the chosen theme, even when it opens from the homepage's dark header.
+  const { theme } = useSettings();
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
@@ -208,7 +211,7 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="presentation">
+    <div data-theme={theme} className="fixed inset-0 z-50 flex items-end justify-center text-ink sm:items-center" role="presentation">
       <div className="absolute inset-0" style={{ background: "var(--scrim)" }} onClick={onClose} />
       <div
         ref={ref}

@@ -103,6 +103,9 @@ export const sfx = {
   lose: () => [392, 330, 262].forEach((f, i) => tone(f, 0.22, "triangle", 0.06, i * 0.16)),
   lap: () => [784, 988].forEach((f, i) => tone(f, 0.14, "square", 0.05, i * 0.08)),
   pop: () => tone(1200, 0.06, "sine", 0.05, 0, 600),
+  /** Cards: one turning over, three landing. */
+  flip: () => noise(0.09, 0.07, 0, 2400),
+  deal: () => [0, 1, 2].forEach((i) => noise(0.05, 0.08, i * 0.09, 1600)),
   /** Pool: ball on ball, cushion, pocket, cue strike. */
   click: (v = 1) => tone(2100, 0.02, "triangle", 0.035 * Math.min(1, Math.max(0.25, v))),
   cushion: () => tone(150, 0.06, "sine", 0.05),

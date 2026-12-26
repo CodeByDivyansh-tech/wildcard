@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from 
 import { cn } from "../lib/cn";
 import { Icon, type IconName } from "./Icon";
 
-/** primary = the one main action (ink). party = Game Party actions only. */
+/** primary = the one main action (ink). party (rani) = playing together: Game Party, and Play with friends on the homepage. */
 type Variant = "primary" | "party" | "outline" | "ghost" | "danger";
 type Size = "sm" | "md" | "lg";
 

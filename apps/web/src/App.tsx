@@ -61,7 +61,7 @@ function Screens() {
     case "landing":
       return <Landing />;
     case "games":
-      return <ArcadePage />;
+      return <ArcadePage key={route.players ?? "any"} start={route.players} />;
     case "game":
       return <GameDetailPage key={route.id} id={route.id} />;
     case "arcade":

@@ -9,7 +9,7 @@ import { GAME_INFO, LIVE_GAME_IDS, type GameId } from "@toli/shared";
  */
 export type Route =
   | { name: "landing" }
-  | { name: "games" }
+  | { name: "games"; players?: "1" }
   | { name: "partyBuilder"; add?: GameId; games?: GameId[]; create?: boolean }
   | { name: "game"; id: GameId }
   | { name: "arcade"; id: GameId; daily: boolean; local: boolean }
@@ -44,7 +44,7 @@ export function parse(path: string): Route {
     case undefined:
       return { name: "landing" };
     case "games":
-      return { name: "games" };
+      return { name: "games", players: params.get("players") === "1" ? "1" : undefined };
     case "party": {
       const add = params.get("add") as GameId | null;
       // A whole hand of games, from the homepage: /party?games=race,carrom,ludo

@@ -47,11 +47,11 @@ function group(games: GameMeta[], players: Players): Group[] {
  * Every game appears once. Your own games (saved, favourites, recent) come
  * first, from this device only.
  */
-export function ArcadePage() {
+export function ArcadePage({ start = "any" }: { /** Play solo on the homepage opens the library already set to one player. */ start?: Players }) {
   const { t } = useSettings();
   const store = useArcade();
   const [q, setQ] = useState("");
-  const [players, setPlayers] = useState<Players>("any");
+  const [players, setPlayers] = useState<Players>(start);
   const term = q.trim().toLowerCase();
 
   const found = useMemo(

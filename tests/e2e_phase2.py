@@ -108,7 +108,9 @@ with sync_playwright() as p:
             expect(pg.locator(f"[data-testid={sel}]")).to_be_visible()
         # The hand and the covers are real captures of the games.
         pg.wait_for_function("() => [...document.querySelectorAll('[data-testid=hand] img, #games [data-poster] img')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
-        assert pg.locator("canvas").count() == 0, "the old WebGL hero is gone"
+        # Redesign phase 3 put a 3D game table here on purpose. The page must never wait for it: a real picture comes first.
+        pg.wait_for_function("() => { const i = document.querySelector('[data-testid=game-table] img'); return i && i.complete && i.naturalWidth > 0 }", timeout=15000)
+        assert pg.locator("[data-thing]").count() == 5, "five games on the table"
         assert pg.locator("text=take-off").count() == 0, "the jet opening is gone"
         pg.wait_for_timeout(500)
         pg.screenshot(path=f"{args.shots}/01-home.png")
@@ -120,7 +122,7 @@ with sync_playwright() as p:
         assert len(ids) == 15 and len(set(ids)) == 15, ids
         pg.locator("[data-poster]").last.scroll_into_view_if_needed()
         pg.context.close()
-        return "hand of 3, library with 15 covers once each (14 from real gameplay), no jet, no WebGL hero"
+        return "hand of 3, library with 15 covers once each (14 from real gameplay), no jet, game table with 5 games"
 
     # ------------------------------------------------------------------ 2
     @check("2. Light theme is the default")

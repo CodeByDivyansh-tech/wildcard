@@ -41,13 +41,20 @@ One family, **Anek**, for headings, text and Hindi. Eight sizes: 13, 15, 17, 20,
 
 | Component | Use |
 | --- | --- |
-| `Button` | `primary` for the main action, `party` for Game Party actions, `outline` for the rest |
+| `Button` | `primary` for the main action, `party` for playing together (Game Party, and Play with friends on the homepage), `outline` for the rest |
 | `PosterCard` | A game in the library: suit, real picture, name, players and minutes |
 | `GameCard` | Picking a game in a room or a party. Says why when it can't be picked |
 | `Suit`, `WildCard`, `HandArt` | The identity pieces |
-| `Hand` | Three games fanned like cards: a Game Party before it starts. Homepage and link preview |
+| `GameTable` | The homepage's 3D table: a picture first, 3D when the device can. Homepage only |
+| `Hand` | Three games fanned like cards: a Game Party before it starts. Homepage |
 | `SlowServerNote` | Says why, when the server takes more than 4 seconds |
 | `SiteHeader` | Header, plus the tab bar on phones |
+
+## The night table
+
+The homepage's first screen and header are dark in both themes (`data-theme="dark"` on that part of the page), because the table is lit by a lamp at night. The rest of the site follows the chosen theme. Every object on the table is a real game. Do not add objects that open nothing.
+
+Limits, checked by `tests/e2e_table.py`: picture 60 KB, 3D code 240 KB compressed, 40,000 triangles, no drawing while idle or off screen.
 
 ## Pictures
 

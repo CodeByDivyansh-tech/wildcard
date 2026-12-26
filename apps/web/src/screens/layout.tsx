@@ -112,13 +112,14 @@ export function LangButton() {
 
 /* ---------- Site header: home, games and the party builder ---------- */
 
-export function SiteHeader() {
+/** `night`: the homepage keeps a dark header in both themes, so it belongs to the table under it. */
+export function SiteHeader({ night }: { night?: boolean } = {}) {
   const { t } = useSettings();
   const link = "inline-flex h-11 items-center rounded-control px-3.5 hover:bg-surface-3 hover:text-ink";
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-line bg-bg">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-1 px-4 sm:px-5">
+      <header data-theme={night ? "dark" : undefined} className={cn("sticky top-0 z-30 border-b bg-bg text-ink", night ? "border-transparent" : "border-line")}>
+        <div className={cn("mx-auto flex h-16 items-center gap-1 px-4 sm:px-5", night ? "max-w-[1320px]" : "max-w-6xl")}>
           <a href="#/" aria-label="Wildcard home" className="mr-auto">
             <Logo />
           </a>
@@ -358,11 +359,12 @@ export function StateScreen({
 /* ---------- Footer ---------- */
 
 export function SiteFooter() {
+  const { t } = useSettings();
   return (
     <footer className="border-t border-line pb-[calc(62px+env(safe-area-inset-bottom))] md:pb-0">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-ink-3">
         <Logo size={22} />
-        <p>Free to play. No cash games, no betting, no ads during a match.</p>
+        <p>{t("footerNote")}</p>
         <nav className="flex flex-wrap gap-4 font-semibold">
           <a className="hover:text-ink" href="#/games">
             Games

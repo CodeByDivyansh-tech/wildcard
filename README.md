@@ -18,6 +18,7 @@ tests/e2e.py    Browser acceptance tests, Phase 1 (Playwright, several real play
 tests/e2e_phase2.py  Browser acceptance tests, Phase 2 (homepage, Game Party, new games)
 tests/e2e_arcade.py  Browser acceptance tests, Arcade (library, detail pages, solo games, challenge rounds)
 tests/e2e_mobile_pool.py  Mobile gameplay at 320–457 px, landscape, tablet, desktop; 8 Ball Pool solo, vs computer, online
+tests/e2e_table.py     Homepage and its 3D game table: 13 checks (size limits, fallbacks, every object, keyboard, phones)
 tests/e2e_platform.py  Phase 1 gate: rooms, lobby, host transfer, kick, closing, reconnection, 4 real browsers
 tests/e2e_phase2_final.py  Phase 2 gate: Pool 1v1 and 4-browser doubles, Carrom singles/doubles, every game at 11 viewports, Carrom replay speed, Quiz/Imposter fit, notices, Kerb Rush pedals at speed, badges on the results screen, screenshots
 tests/pool_coach.ts   Test helper for the Pool browser tests (suggests a shot from the public table state)
@@ -26,6 +27,8 @@ tests/repro_phase1.py, repro_carrom_replay.py, repro_race_pedals.py, repro_resul
 tests/compose_before_after.py  Side-by-side before/after images (docs/screenshots/fixes/)
 tests/check_fixes_present.py   Checks that every fix in docs/ISSUE_LEDGER.md is in the source (52 checks)
 tests/capture_posters.py  Rebuilds every game cover from real gameplay (apps/web/public/posters)
+tests/capture_table.py    Rebuilds the homepage table picture from the 3D scene (run after changing three/table)
+tests/capture_share_image.py  Rebuilds the link preview picture
 scripts/dev.mjs Runs server and web together in development
 ```
 
@@ -35,7 +38,9 @@ The product is **Wildcard**. Internal package names (`@toli/shared`, `@toli/web`
 
 ## Homepage
 
-The first screen leads with a featured game shown as it really plays (a capture of the game itself, `design/Featured.tsx`), and every game cover is a real capture too (`tests/capture_posters.py`). The earlier CSS game table (`design/GameTable.tsx`) is no longer on the page.
+Three screens, and each one starts a game: the 3D game table (play with friends, play solo, all games, or a room code), a few games for the situation you're in, and a Game Party ready to play.
+
+The table (`design/GameTable.tsx`, `three/table/`) shows a picture first and is complete with it. The 3D version loads when the page is quiet, only draws while something moves, and steps down to simpler 3D, then to the picture, on devices that can't keep up. Reduced motion, low-data mode, data saver, very low memory and missing WebGL get the picture only. To force a version while testing, set `localStorage["toli.table"]` to `full`, `light` or `off`.
 
 ## Requirements
 
@@ -97,6 +102,7 @@ python3 tests/e2e_phase2.py --chrome "$(which google-chrome)"  # Phase 2: the 23
 python3 tests/e2e_arcade.py --chrome "$(which google-chrome)"  # Arcade: 14 checks
 python3 tests/e2e_mobile_pool.py --chrome "$(which google-chrome)"  # Mobile + 8 Ball Pool: 11 checks
 python3 tests/e2e_platform.py      # Phase 1 gate: 16 checks with separate real browsers
+python3 tests/e2e_table.py         # Homepage and 3D table: 13 checks
 python3 tests/e2e_layout.py        # Layout: every element fits the screen from 320 px up, contrast, one-press party create, phone tab bar, text size, hand of games, slow server, link preview: 11 checks
 python3 tests/e2e_phase2_final.py  # Phase 2 gate: 12 checks (four-browser Pool doubles, strict viewport sweep, screenshots, F8–F12)
 ```

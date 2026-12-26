@@ -9,7 +9,7 @@ import { Suit } from "./Suit";
  */
 export function Hand({ games, deal, className }: { games: GameId[]; /** Changes when a new hand is dealt, so the cards come in again. */ deal: number; className?: string }) {
   return (
-    <ol className={cn("relative mx-auto aspect-[10/7] w-[92%] max-w-[460px] lg:w-full", className)} data-testid="hand" aria-label="Games in this hand">
+    <ol className={cn("relative mx-auto aspect-[10/7] w-[92%] max-w-[460px]", className)} data-testid="hand" aria-label="Games in this hand">
       {games.map((id, i) => {
         const g = gameById(id);
         const cat = catOf(g);

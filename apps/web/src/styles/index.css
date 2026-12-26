@@ -13,7 +13,8 @@
   Player and seat colours (--p1.., --seat0..) belong to players and never change.
   Every text pair below is 4.5:1 or better; tests/e2e_layout.py measures it.
 */
-:root {
+:root,
+[data-theme="light"] {
   --bg: #eef2ef;
   --bg-2: #e3eae6;
   --surface: #ffffff;
@@ -481,6 +482,13 @@
 }
 @keyframes wc-deal {
   from { opacity: 0; transform: translate(calc(var(--i) * 20%), 34%) rotate(calc(var(--i) * -5deg)); }
+}
+/* The homepage table: the lamp comes on over the picture, then the 3D view takes its place. */
+.table-lamp { animation: wc-lamp 900ms ease-out backwards; }
+@keyframes wc-lamp {
+  from { filter: brightness(0.25) saturate(0.6); }
+  35% { filter: brightness(1.18) saturate(1); }
+  50% { filter: brightness(0.7) saturate(0.9); }
 }
 .anim-shake { animation: wc-shake 240ms ease-in-out; }
 .anim-wc-float { animation: wc-float 5s ease-in-out infinite; }

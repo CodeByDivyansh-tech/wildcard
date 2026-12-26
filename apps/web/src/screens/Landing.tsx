@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { checkCode } from "@toli/shared";
 import { Button } from "../design/Button";
+import { GameTable } from "../design/GameTable";
 import { Hand } from "../design/Hand";
 import { Icon } from "../design/Icon";
 import { PosterCard } from "../design/PosterCard";
-import { HandArt, Suit, WildCard } from "../design/Suit";
 import { GAMES, gameById, type GameId } from "../data/games";
 import { useArcade } from "../lib/arcadeStore";
 import { cn } from "../lib/cn";
@@ -14,9 +14,10 @@ import { useSettings } from "../lib/settings";
 import { loadProfile } from "../room/RoomProvider";
 import { SiteFooter, SiteHeader } from "./layout";
 
+const withProfile = (path: string) => navigate(loadProfile() ? path : `/guest?next=${encodeURIComponent(path)}`);
+
 export function goCreate(game?: GameId) {
-  const path = game ? `/create?game=${game}` : "/create";
-  navigate(loadProfile() ? path : `/guest?next=${encodeURIComponent(path)}`);
+  withProfile(game ? `/create?game=${game}` : "/create");
 }
 
 /** Good picks for the situations friends are actually in. Every game here fits its situation. */
@@ -29,9 +30,9 @@ const PICKS = {
 type Pick = keyof typeof PICKS;
 
 /**
- * Home. The first screen does three things: join, create, or start a party
- * with a ready hand of games. Below it: a few games for the situation you're
- * in, and how a night goes. The full library lives on /games.
+ * Home. Three screens, and each one starts a game: the table (friends, solo,
+ * a code, or tap a game on it), a few games for the situation you're in, and
+ * a Game Party ready to play. Nothing here explains; it only plays.
  */
 export function Landing() {
   const { t } = useSettings();
@@ -41,20 +42,49 @@ export function Landing() {
   const [pick, setPick] = useState<Pick>("pickGang");
   const saved = Object.values(useArcade().progress).filter((p) => !!p);
   const live = GAMES.filter((g) => g.status === "live").length;
+  const dealAgain = () => setHand((h) => ({ games: dealHand(h.games), deal: h.deal + 1 }));
+  const playHand = () => navigate(`/party?games=${hand.games.join(",")}`);
 
   return (
     <div className="min-h-dvh overflow-x-clip">
-      <SiteHeader />
+      <SiteHeader night />
       <main>
-        <section className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] items-center gap-8 px-5 pt-5 pb-12 md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] md:gap-10 md:pt-12 md:pb-16">
-          <div className="flex flex-col gap-4 md:gap-5">
-            <h1 className="max-w-[13ch] text-3xl font-extrabold sm:text-4xl" data-testid="hero-title">
-              {t("heroTitle2")}
-            </h1>
-            <p className="max-w-md text-base text-ink-2">{t("heroBody2")}</p>
-            <div className="flex max-w-md flex-col gap-3">
+        {/* 1. The table */}
+        <section data-theme="dark" className="bg-bg text-ink">
+          <div className="mx-auto grid max-w-[1320px] grid-cols-[minmax(0,1fr)] items-center gap-3 px-5 pb-8 lg:min-h-[min(760px,calc(100dvh-64px))] lg:grid-cols-[372px_minmax(0,1fr)] lg:gap-6 lg:pb-6">
+            <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-none lg:gap-4">
+              {saved.length > 0 && (
+                <div className="flex flex-col gap-2" data-testid="home-continue">
+                  {saved.slice(0, 2).map((p) => (
+                    <button key={p!.game} onClick={() => navigate(`/arcade/${p!.game}`)} className="press flex min-h-11 items-center gap-3 rounded-control bg-surface px-4 py-2 text-left">
+                      <Icon name="play" size={18} className="shrink-0 text-marigold" />
+                      <span className="min-w-0 flex-1 truncate text-sm">
+                        <b>
+                          {t("keepPlaying")}: {gameById(p!.game).name}
+                        </b>{" "}
+                        {p!.label}
+                      </span>
+                      <Icon name="chevronRight" size={18} className="shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <h1 className="text-center text-2xl font-extrabold sm:text-3xl lg:mb-2 lg:max-w-[11ch] max-lg:[@media(max-height:620px)]:text-xl lg:text-left lg:text-4xl" data-testid="hero-title">
+                {t("heroTitle")}
+              </h1>
+              <Button variant="party" size="lg" icon="users" full onClick={() => goCreate()} data-testid="cta-create">
+                {t("playFriends")}
+              </Button>
+              <div className="grid grid-cols-2 gap-3">
+                <Button className="px-2" onClick={() => navigate("/games?players=1")} data-testid="cta-solo">
+                  {t("playSolo")}
+                </Button>
+                <Button className="px-2" onClick={() => navigate("/games")} data-testid="cta-games">
+                  {t("allGames", { n: String(live) })}
+                </Button>
+              </div>
               <form
-                className="flex items-center gap-2 rounded-card border-2 border-line-strong bg-surface p-1.5 pl-4 focus-within:border-ink"
+                className="flex items-center gap-2 rounded-card border border-line-strong p-1 pl-4 focus-within:border-ink"
                 onSubmit={(e) => {
                   e.preventDefault();
                   navigate(checked.ok ? `/join/${checked.code}` : "/join");
@@ -71,57 +101,27 @@ export function Landing() {
                   autoComplete="off"
                   autoCapitalize="characters"
                   spellCheck={false}
-                  className="font-display tabular h-11 min-w-0 flex-1 bg-transparent text-lg font-bold tracking-[0.12em] outline-none placeholder:text-base placeholder:font-medium placeholder:tracking-normal placeholder:text-ink-3"
+                  className="font-display tabular h-11 min-w-0 flex-1 bg-transparent text-lg font-bold tracking-[0.12em] outline-none placeholder:text-base placeholder:font-medium placeholder:tracking-normal placeholder:text-ink-2"
                 />
-                <Button type="submit" variant={checked.ok ? "primary" : "outline"} data-testid="cta-join">
+                <Button type="submit" variant={checked.ok ? "primary" : "ghost"} data-testid="cta-join">
                   {t("joinRoom")}
                 </Button>
               </form>
-              <Button variant="primary" size="lg" icon="plus" full onClick={() => goCreate()} data-testid="cta-create">
-                {t("createRoom")}
-              </Button>
             </div>
-            {saved.length > 0 && (
-              <div className="flex max-w-md flex-col gap-2" data-testid="home-continue">
-                {saved.slice(0, 2).map((p) => (
-                  <button key={p!.game} onClick={() => navigate(`/arcade/${p!.game}`)} className="press flex items-center gap-3 rounded-control bg-accent-soft px-4 py-2.5 text-left">
-                    <Icon name="play" size={18} className="shrink-0 text-accent-text" />
-                    <span className="min-w-0 flex-1 truncate text-sm">
-                      <b>
-                        {t("keepPlaying")}: {gameById(p!.game).name}
-                      </b>{" "}
-                      {p!.label}
-                    </span>
-                    <Icon name="chevronRight" size={18} className="shrink-0" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* A Game Party, ready to play */}
-          <div className="flex flex-col items-center gap-1 text-center">
-            <Hand games={hand.games} deal={hand.deal} />
-            <h2 className="mt-1 text-xl font-bold">{t("handTitle")}</h2>
-            <p className="max-w-sm text-sm text-ink-2" aria-live="polite">
-              {t("handBody", { games: hand.games.map((g) => gameById(g).name).join(", ") })}
-            </p>
-            <div className="mt-3 flex w-full max-w-md gap-2">
-              <Button variant="party" size="lg" icon="play" className="min-w-0 flex-1" onClick={() => navigate(`/party?games=${hand.games.join(",")}`)} data-testid="cta-party">
-                {t("playHand")}
-              </Button>
-              <Button variant="outline" size="lg" icon="refresh" onClick={() => setHand((h) => ({ games: dealHand(h.games), deal: h.deal + 1 }))} data-testid="deal-again">
-                {t("dealAgain")}
-              </Button>
-            </div>
-            <button onClick={() => navigate("/party")} className="mt-1 inline-flex h-11 items-center gap-1 rounded-control px-3 text-sm font-semibold text-rani-text hover:bg-rani-soft" data-testid="party-section-cta">
-              {t("buildOwn")} <Icon name="chevronRight" size={16} />
-            </button>
+            <GameTable
+              className="order-first mx-auto w-full max-w-[min(100%,calc(34dvh*1.3))] max-md:[@media(max-height:620px)]:max-w-[calc(27dvh*1.3)] md:max-w-[min(100%,calc(46dvh*1.3))] lg:order-none lg:max-w-[min(100%,calc((100dvh-90px)*1.3))]"
+              hand={hand.games}
+              deal={hand.deal}
+              onDeal={dealAgain}
+              onFriends={goCreate}
+              onSolo={(id) => withProfile(`/quick/${id}`)}
+              onParty={playHand}
+            />
           </div>
         </section>
 
-        {/* A few games for the situation you're in */}
-        <section id="games" className="bg-bg-2">
+        {/* 2. A few games for the situation you're in */}
+        <section id="games">
           <div className="mx-auto flex max-w-6xl flex-col gap-5 px-5 py-12">
             <h2 className="text-2xl font-extrabold">{t("pickTitle")}</h2>
             <div role="radiogroup" aria-label={t("pickTitle")} className="grid grid-cols-2 gap-2 sm:flex">
@@ -151,62 +151,32 @@ export function Landing() {
           </div>
         </section>
 
-        {/* How a night goes: three steps, in order */}
-        <section id="how" className="mx-auto max-w-6xl px-5 py-12">
-          <h2 className="mb-7 text-2xl font-extrabold">{t("nightTitle")}</h2>
-          <ol className="grid gap-7 md:grid-cols-3 md:gap-10">
-            {(
-              [
-                [<Code key="a" />, t("night1"), t("night1Body")],
-                [<Message key="b" />, t("night2"), t("night2Body")],
-                [<WildCard key="c" width={52} className="rotate-6" />, t("night3"), t("night3Body")],
-              ] as const
-            ).map(([art, title, body]) => (
-              <li key={title} className="flex items-center gap-5 md:flex-col md:items-start md:gap-4">
-                <span className="grid h-20 w-24 shrink-0 place-items-center md:place-items-start">{art}</span>
-                <div>
-                  <h3 className="text-lg font-bold">{title}</h3>
-                  <p className="text-ink-2">{body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <ul className="mt-10 grid gap-3 border-t border-line-strong pt-6 text-sm text-ink-2 md:grid-cols-3 md:gap-10">
-            {(["factServer", "factCpu", "factPhones"] as const).map((k, i) => (
-              <li key={k} className="flex gap-3">
-                <Icon name={(["dice", "bot", "users"] as const)[i]} size={20} className="mt-0.5 shrink-0 text-ink" />
-                {t(k)}
-              </li>
-            ))}
-          </ul>
+        {/* 3. A Game Party, ready to play */}
+        <section className="bg-rani text-white" data-testid="party-band">
+          <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] items-center gap-6 px-5 py-10 md:grid-cols-2 md:gap-12 md:py-14">
+            <Hand games={hand.games} deal={hand.deal} />
+            <div className="flex flex-col gap-2 text-center md:text-left">
+              <h2 className="text-2xl font-extrabold sm:text-3xl">{t("handTitle")}</h2>
+              <p className="text-lg" aria-live="polite">
+                {t("handBody", { games: hand.games.map((g) => gameById(g).name).join(", ") })}
+              </p>
+              <div className="mt-4 flex w-full max-w-md gap-2 max-md:mx-auto" data-theme="light">
+                <Button size="lg" icon="play" className="min-w-0 flex-1 border-transparent px-4" onClick={playHand} data-testid="cta-party">
+                  {t("playHand")}
+                </Button>
+                <button type="button" onClick={dealAgain} className="press font-display inline-flex h-14 items-center justify-center gap-2 rounded-card border-2 border-white/70 px-4 font-bold whitespace-nowrap text-white hover:bg-white/10" data-testid="deal-again">
+                  <Icon name="refresh" size={20} />
+                  {t("dealAgain")}
+                </button>
+              </div>
+              <button onClick={() => navigate("/party")} className="mt-1 inline-flex h-11 items-center gap-1 self-center rounded-control px-2 font-semibold text-white underline-offset-4 hover:underline md:-ml-2 md:self-start" data-testid="party-section-cta">
+                {t("buildOwn")} <Icon name="chevronRight" size={16} />
+              </button>
+            </div>
+          </div>
         </section>
       </main>
       <SiteFooter />
     </div>
-  );
-}
-
-/** A room code, the way it looks in a room. */
-function Code() {
-  return (
-    <span className="grid grid-cols-3 gap-1" aria-hidden>
-      {"ABC234".split("").map((c) => (
-        <span key={c} className="font-display grid h-8 w-7 place-items-center rounded-[6px] border-2 border-ink bg-surface text-base font-extrabold">
-          {c}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** The invite in a group chat. */
-function Message() {
-  return (
-    <span className="relative flex h-16 w-24 items-center justify-center rounded-card rounded-bl-[4px] bg-accent text-accent-ink" aria-hidden style={{ ["--suit-cut" as string]: "var(--accent)" }}>
-      <HandArt className="h-12 w-[74px]" />
-      <span className="absolute -right-1.5 -bottom-1.5 grid h-7 w-7 place-items-center rounded-full border-2 border-bg bg-marigold text-marigold-ink">
-        <Suit family="party" size={13} />
-      </span>
-    </span>
   );
 }
