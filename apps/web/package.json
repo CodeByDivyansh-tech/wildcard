@@ -1,0 +1,36 @@
+{
+  "name": "@toli/web",
+  "private": true,
+  "version": "0.3.0",
+  "description": "Toli web app: lobby, Ludo, Kerb Rush racing, Four in a Row and Quick Clash, talking to the Toli game server.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "@fontsource-variable/anek-devanagari": "^5.3.1",
+    "@fontsource-variable/anek-latin": "^5.3.1",
+    "@react-three/fiber": "^9.8.2",
+    "@toli/shared": "*",
+    "motion": "^15.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^8.4.4",
+    "vitest": "^4.0.0"
+  }
+}

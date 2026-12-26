@@ -1,0 +1,361 @@
+/**
+ * The client–server contract. The server owns every value here; the web app
+ * only renders it and sends intentions (see ClientMessage).
+ */
+import type { CarromState, Shot } from "./games/carrom";
+import type { PoolState, Shot as PoolShot } from "./games/pool";
+import type { ChallengeGame, ChallengeSpec, Submission } from "./games/challenge";
+import type { FourState } from "./games/four";
+import type { Difficulty, LudoState } from "./games/ludo";
+import { LIVE_GAME_IDS } from "./games/meta";
+import type { QuizCategory } from "./games/quiz";
+import type { SnakesState } from "./games/snakes";
+import type { PartyAward, PartyRound, PartyStanding } from "./party";
+export type { Difficulty } from "./games/ludo";
+
+export type Face = "smile" | "grin" | "wink" | "cool" | "wow" | "sleepy" | "cheeky" | "starry" | "calm" | "laugh" | "shy" | "boss";
+export const FACES: Face[] = ["smile", "grin", "wink", "cool", "wow", "sleepy", "cheeky", "starry", "calm", "laugh", "shy", "boss"];
+export type PlayerColor = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type Connection = "online" | "reconnecting" | "offline";
+
+export type GameId = "ludo" | "race" | "pool" | "carrom" | "snakes" | "quiz" | "imposter" | "four" | "clash" | "runner" | "freecell" | "memory" | "tiles" | "golf" | "draw";
+/** Games with server rules in this release (see games/meta.ts). The rest are listed as coming soon. */
+export const PLAYABLE: GameId[] = LIVE_GAME_IDS;
+
+export type Phase = "WAITING" | "READY" | "STARTED" | "PLAYING" | "FINISHED";
+
+export type CarModel = "sprinter" | "buggy" | "rocket";
+export const CAR_MODELS: CarModel[] = ["sprinter", "buggy", "rocket"];
+
+export interface Player {
+  id: string;
+  name: string;
+  face: Face;
+  color: PlayerColor;
+  isHost: boolean;
+  ready: boolean;
+  connection: Connection;
+  /** A computer player run by the server. Shown as "Computer" in every list. */
+  isBot: boolean;
+  botLevel?: Difficulty;
+  isYou: boolean;
+  car: { model: CarModel; color: PlayerColor };
+  /** In the match being played right now (not watching). */
+  playing: boolean;
+}
+
+export interface FourMatch {
+  kind: "four";
+  seats: [string, string];
+  state: FourState;
+  startedAt: number;
+}
+
+export interface ClashMatch {
+  kind: "clash";
+  round: number;
+  rounds: number;
+  stage: "armed" | "go" | "reveal";
+  /** Server time (ms) when "go" happened, for display only; reaction times are measured on the server. */
+  times: Record<string, number | "early" | null>;
+  scores: Record<string, number>;
+  bestMs: Record<string, number>;
+  startedAt: number;
+}
+
+export interface LudoMatch {
+  kind: "ludo";
+  /** player id sitting at each board seat (0 red, 1 green, 2 yellow, 3 blue), or null. */
+  seatPlayers: Array<string | null>;
+  state: LudoState;
+  /** Server time (ms) when the current player's turn timer runs out. */
+  turnDeadline: number;
+  /** SHA-256 of the dice seed, shown before the match; the seed is revealed when it ends. */
+  diceCommit: string;
+  diceSeed: string | null;
+  startedAt: number;
+}
+
+export interface RaceMatch {
+  kind: "race";
+  laps: number;
+  stage: "countdown" | "racing" | "finished";
+  /** Server time (ms) when the lights go green. */
+  goAt: number;
+  /** Order the racers start in (grid). */
+  grid: string[];
+  /** Filled as racers cross the line: id and finish time in ms since the start. */
+  finishers: Array<{ id: string; ms: number }>;
+  /** When the race ends for everyone (set once the first racer finishes). */
+  endsAt: number | null;
+  startedAt: number;
+}
+
+export interface SnakesMatch {
+  kind: "snakes";
+  state: SnakesState;
+  turnDeadline: number;
+  diceCommit: string;
+  diceSeed: string | null;
+  startedAt: number;
+}
+
+export interface CarromMatch {
+  kind: "carrom";
+  state: CarromState;
+  turnDeadline: number;
+  startedAt: number;
+}
+
+export interface PoolMatch {
+  kind: "pool";
+  state: PoolState;
+  turnDeadline: number;
+  startedAt: number;
+}
+
+export interface QuizMatch {
+  kind: "quiz";
+  index: number; // 0-based question number
+  total: number;
+  stage: "ask" | "reveal";
+  question: { id: string; cat: QuizCategory; q: string; options: string[] };
+  /** Server time the question closes (ask) or the next one comes (reveal). */
+  deadline: number;
+  askedAt: number;
+  /** Who has locked in an answer (not what they chose) while the question is open. */
+  answered: string[];
+  /** Only after the question closes. */
+  correct: number | null;
+  picks: Record<string, { choice: number | null; points: number; ms: number }> | null;
+  scores: Record<string, number>;
+  startedAt: number;
+}
+
+export interface ImposterMatch {
+  kind: "imposter";
+  phase: "reveal" | "clues" | "discuss" | "vote" | "result" | "over";
+  round: number;
+  deadline: number;
+  category: string;
+  players: string[]; // everyone in the game, in clue order
+  alive: string[];
+  imposterCount: number;
+  /** One record per round: player id → clue. */
+  clues: Array<Record<string, string>>;
+  /** Who has handed in a clue (clues phase) or voted (vote phase) — never what. */
+  done: string[];
+  /** Whose clues are in for the current round; shown together once everyone is in. */
+  /** After the vote: how many votes each player (or "skip") got. */
+  tally: Record<string, number> | null;
+  lastOut: { id: string | null; imposter: boolean | null } | null;
+  eliminated: Array<{ id: string; round: number; imposter: boolean }>;
+  winner: "civilians" | "imposters" | null;
+  /** Only when the game is over: who the imposters were and the word. */
+  reveal: { imposters: string[]; word: string } | null;
+  startedAt: number;
+}
+
+export interface ChallengePlayer {
+  status: "playing" | "done" | "out";
+  /** Verified by the server; shown to everyone once in. */
+  display?: string;
+  detail?: string;
+  /** How long they took, measured by the server. */
+  ms?: number;
+  /** Place among the results checked so far (provisional until the round ends). */
+  place?: number;
+}
+
+/** An individual challenge round: same challenge for everyone, ranked by server-verified results. */
+export interface ChallengeMatch {
+  kind: "challenge";
+  game: ChallengeGame;
+  /** The seed is left out for Memory Match, whose cards stay on the server. */
+  spec: ChallengeSpec;
+  startedAt: number;
+  deadline: number;
+  players: Record<string, ChallengePlayer>;
+}
+
+export type Match = FourMatch | ClashMatch | LudoMatch | RaceMatch | SnakesMatch | CarromMatch | PoolMatch | QuizMatch | ImposterMatch | ChallengeMatch;
+
+export interface Placing {
+  playerId: string;
+  place: number;
+  detail?: string;
+  partyPoints?: number;
+}
+
+export interface MatchResult {
+  game: GameId;
+  matchNo: number;
+  placings: Placing[];
+  stats: Array<{ label: string; value: string }>;
+  durationMs: number;
+  draw?: boolean;
+  /** Ludo: the dice seed and its commitment, so anyone can check the rolls. */
+  fairness?: { commit: string; seed: string; rolls: number };
+  /** Badges first earned in this match, by player id (shown on the results screen). */
+  earned?: Record<string, string[]>;
+}
+
+/** A playlist the host is putting together before the Game Party starts. */
+export interface PartyDraft {
+  title: string;
+  queue: GameId[];
+  targetMinutes: number;
+}
+
+export interface PartyState {
+  title: string;
+  queue: GameId[];
+  rounds: PartyRound[];
+  /** Index of the round being played, or the next one. */
+  index: number;
+  standings: PartyStanding[];
+  finished: boolean;
+  awards: PartyAward[];
+  targetMinutes: number;
+  startedAt: number;
+  finishedAt: number | null;
+  /** How many times this playlist has been replayed in this room. */
+  replay: number;
+  /** Everyone who has scored in this party, kept even after they leave, so the final table stays complete. */
+  people: Record<string, { name: string; face: Face; color: PlayerColor; isBot: boolean; gone: boolean }>;
+}
+
+export interface PlayerStats {
+  played: number;
+  wins: number;
+  byGame: Partial<Record<GameId, { played: number; wins: number }>>;
+  /** Wins in a row. */
+  streak: number;
+}
+
+export interface DailyChallenge {
+  id: string;
+  title: string;
+  detail: string;
+  progress: number;
+  goal: number;
+  done: boolean;
+  date: string;
+}
+
+export const ACHIEVEMENTS: Record<string, { title: string; detail: string }> = {
+  first_win: { title: "First Victory", detail: "Won a game in this room" },
+  racer: { title: "Racing Champion", detail: "Won a Kerb Rush race" },
+  ludo: { title: "Ludo Master", detail: "Won a game of Ludo" },
+  carrom: { title: "Carrom King", detail: "Won a game of Carrom" },
+  pool: { title: "Pool Shark", detail: "Won a game of 8 Ball Pool" },
+  snakes: { title: "Ladder Climber", detail: "Won Snakes & Ladders" },
+  quiz: { title: "Quiz Whiz", detail: "Won a Quiz Battle" },
+  imposter: { title: "Master of Disguise", detail: "Won Imposter as the imposter" },
+  detective: { title: "Detective", detail: "Caught the imposter" },
+  streak3: { title: "Hat-trick", detail: "Won three games in a row" },
+  comeback: { title: "Comeback Player", detail: "Biggest comeback of a Game Party" },
+  champion: { title: "Party Champion", detail: "Won a Game Party" },
+};
+
+export interface GameSettings {
+  /** Ludo: tokens per player (4 classic, 2 quick). */
+  ludoTokens: 2 | 4;
+  /** Computer difficulty used for bots added from now on. */
+  botLevel: Difficulty;
+  raceLaps: 1 | 2 | 3;
+  quizCategories: QuizCategory[];
+  quizRounds: 5 | 8 | 10;
+  imposters: 1 | 2;
+}
+
+export interface RoomState {
+  code: string;
+  name: string;
+  maxPlayers: number;
+  hasPassword: boolean;
+  phase: Phase;
+  players: Player[];
+  selectedGame: GameId;
+  settings: GameSettings;
+  match: Match | null;
+  matchNo: number;
+  lastResult: MatchResult | null;
+  /** This room's finished matches, newest first (last 10). Kept only while the room is open. */
+  history: Array<{ matchNo: number; game: GameId; at: number; winners: string[]; draw: boolean }>;
+  party: PartyState | null;
+  partyDraft: PartyDraft | null;
+  /** Lobby votes for the next game: player id → game. */
+  votes: Record<string, GameId>;
+  /** This room's session stats and achievements (kept only while the room is open). */
+  stats: Record<string, PlayerStats>;
+  achievements: Record<string, string[]>;
+  challenge: DailyChallenge;
+  /** Private to the player receiving this state (e.g. their Imposter role). Never someone else's. */
+  secret:
+    | null
+    | { game: "imposter"; role: "civilian" | "imposter"; word: string | null; category: string }
+    | { game: "memory"; cards: Array<number | null>; matched: boolean[]; open: number[]; flips: number; pairs: number };
+  /** Server clock, so countdowns and timers agree on every phone. */
+  serverNow: number;
+  /** Why this phone is out of the room: everyone left, the host removed you, the host closed it, or you opened it in another tab. */
+  closed: null | "expired" | "kicked" | "closed" | "elsewhere";
+}
+
+
+/** Everything a client may ask for. The server checks each one. */
+export type ClientMessage =
+  | { type: "ready"; ready: boolean }
+  | { type: "select"; game: GameId }
+  | { type: "settings"; settings: Partial<GameSettings> }
+  | { type: "addBot" }
+  | { type: "removeBot"; id: string }
+  | { type: "kick"; id: string }
+  | { type: "transferHost"; id: string }
+  | { type: "closeRoom" }
+  | { type: "car"; model: CarModel; color: PlayerColor }
+  | { type: "start" }
+  | { type: "rematch" }
+  | { type: "lobby" }
+  | { type: "partySetup"; title: string; queue: GameId[]; targetMinutes: number }
+  | { type: "startParty" }
+  | { type: "nextParty" }
+  | { type: "skipParty" }
+  | { type: "endParty" }
+  | { type: "replayParty" }
+  | { type: "vote"; game: GameId | null }
+  | { type: "react"; emoji: string }
+  | { type: "chat"; text: string }
+  | { type: "four.drop"; col: number; turnNo: number }
+  | { type: "clash.tap"; round: number; ms?: number }
+  | { type: "ludo.roll"; turnNo: number }
+  | { type: "ludo.move"; token: number; turnNo: number }
+  | { type: "race.reset" }
+  | { type: "snakes.roll"; turnNo: number }
+  | { type: "carrom.shot"; shot: Shot; turnNo: number }
+  | { type: "pool.shot"; shot: PoolShot; turnNo: number }
+  | { type: "quiz.answer"; index: number; choice: number }
+  | { type: "imposter.clue"; text: string }
+  | { type: "imposter.vote"; target: string }
+  | { type: "imposter.next" }
+  | { type: "challenge.submit"; sub: Submission }
+  | { type: "challenge.flip"; i: number };
+
+export type ServerEvent =
+  | { type: "joined"; name: string; face: Face; color: PlayerColor; bot: boolean }
+  | { type: "left"; name: string }
+  | { type: "host"; oldName: string; newName: string }
+  | { type: "dropped"; name: string }
+  | { type: "back"; name: string }
+  | { type: "reaction"; playerId: string; emoji: string }
+  | { type: "chat"; playerId: string; text: string }
+  | { type: "rejected"; reason: string }
+  | { type: "ludo.auto"; name: string }
+  | { type: "achievement"; playerId: string; id: string }
+  | { type: "party.skipped"; game: GameId; reason: string };
+
+export const EMOJIS = ["😂", "🔥", "😮", "👏", "😭", "🙏"];
+export const QUICK_LINES = ["Good game!", "Nice move!", "Jaldi karo 😄", "Oops", "Well played", "Ek aur? One more?"];
+
+/** HTTP API answers for joining by code. */
+export type JoinCheck = { ok: true; name: string; players: number; maxPlayers: number; hasPassword: boolean } | { ok: false; reason: "not_found" | "full" | "expired" | "bad_code" | "rate_limited"; /** Seats in the room, sent with "full". */ maxPlayers?: number };

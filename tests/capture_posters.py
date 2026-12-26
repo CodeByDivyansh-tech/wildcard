@@ -1,0 +1,146 @@
+"""
+Builds every game's cover from the real game: opens it in a real browser,
+plays into a typical moment, screenshots only the play area and crops it to a
+3:4 cover. Nothing is drawn or invented for a cover; if a game changes, run
+this again.
+
+Run (servers up, see README): python3 tests/capture_posters.py
+Output: apps/web/public/posters/<game>.webp (+ a wide featured image for pool)
+"""
+import argparse, io, os, random
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--base", default="http://localhost:3100/")
+ap.add_argument("--chrome", default=os.environ.get("CHROME", "/usr/bin/google-chrome"))
+ap.add_argument("--only", default="")
+args = ap.parse_args()
+BASE = args.base.rstrip("/") + "/"
+OUT = os.path.join(os.path.dirname(__file__), "..", "apps", "web", "public", "posters")
+os.makedirs(OUT, exist_ok=True)
+ARGS = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+want = lambda g: not args.only or g in args.only.split(",")
+
+
+def save(png: bytes, gid: str, focus=(0.5, 0.5), ratio=3 / 4, w=480, name=None):
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    W, H = im.size
+    if W / H > ratio:
+        cw, ch = int(H * ratio), H
+    else:
+        cw, ch = W, int(W / ratio)
+    x = int(min(max(0, focus[0] * W - cw / 2), W - cw))
+    y = int(min(max(0, focus[1] * H - ch / 2), H - ch))
+    im = im.crop((x, y, x + cw, y + ch)).resize((w, int(w / ratio)), Image.LANCZOS)
+    path = os.path.join(OUT, f"{name or gid}.webp")
+    im.save(path, "WEBP", quality=80, method=6)
+    print(gid, "→", os.path.relpath(path), os.path.getsize(path) // 1024, "KB")
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=args.chrome, args=ARGS)
+
+    def page(w=480, h=760):
+        c = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, is_mobile=w < 600, has_touch=w < 600)
+        return c.new_page()
+
+    def guest(pg, name="Asha"):
+        pg.wait_for_url("**/guest**", timeout=10000)
+        pg.fill("input", name)
+        pg.click("button[type=submit]")
+
+    # ---- solo games, run in the browser
+    if want("pool"):
+        for (w, h, name, ratio, width) in [(480, 760, "pool", 3 / 4, 480), (1280, 760, "pool-wide", 16 / 9, 1200)]:
+            pg = page(w, h)
+            pg.goto(BASE + "#/arcade/pool")
+            pg.wait_for_selector("[data-testid=pool-canvas]")
+            pg.wait_for_timeout(600)
+            bar = pg.locator("[data-testid=pool-power]").bounding_box()
+            pg.mouse.move(bar["x"] + 4, bar["y"] + 20)
+            pg.mouse.down()
+            pg.mouse.move(bar["x"] + bar["width"] * 0.97, bar["y"] + 20, steps=4)
+            pg.mouse.up()
+            pg.wait_for_timeout(7500)
+            save(pg.locator("[data-testid=pool-canvas]").screenshot(), "pool", ratio=ratio, w=width, name=name)
+            pg.context.close()
+    if want("runner"):
+        pg = page()
+        pg.goto(BASE + "#/arcade/runner")
+        pg.click("[data-testid=runner-start]")
+        pg.wait_for_timeout(4300)
+        pg.keyboard.press("ArrowUp")  # mid-jump, before anything can be hit
+        pg.wait_for_timeout(220)
+        save(pg.locator("canvas").first.screenshot(), "runner", focus=(0.5, 0.6))
+        pg.context.close()
+    if want("freecell"):
+        pg = page()
+        pg.goto(BASE + "#/arcade/freecell")
+        pg.wait_for_timeout(900)
+        save(pg.locator("[data-testid=freecell-game]").screenshot(), "freecell", focus=(0.5, 0.75))
+        pg.context.close()
+    if want("memory"):
+        pg = page()
+        pg.goto(BASE + "#/arcade/memory")
+        pg.wait_for_timeout(700)
+        cards = pg.locator("[data-card-index]")
+        for i in [0, 5]:
+            cards.nth(i).click()
+            pg.wait_for_timeout(250)
+        save(pg.locator("[data-testid=memory-game], main").first.screenshot(), "memory", focus=(0.5, 0.5))
+        pg.context.close()
+    if want("tiles"):
+        pg = page()
+        pg.goto(BASE + "#/arcade/tiles")
+        pg.wait_for_timeout(700)
+        free = pg.locator("[data-free='1'], [data-free='true']")
+        for i in range(min(2, free.count())):
+            free.first.click()
+            pg.wait_for_timeout(300)
+        save(pg.locator("[data-testid=tiles-game]").screenshot(), "tiles", focus=(0.5, 0.45))
+        pg.context.close()
+    if want("golf"):
+        pg = page()
+        pg.goto(BASE + "#/arcade/golf")
+        pg.wait_for_timeout(900)
+        save(pg.locator("[data-testid=golf-fit]").screenshot(), "golf", focus=(0.5, 0.5))
+        pg.context.close()
+    if want("four"):
+        pg = page()
+        pg.goto(BASE + "#/arcade/four?local=1")
+        pg.wait_for_timeout(700)
+        for col in [3, 3, 2, 4, 4, 5, 2, 3]:
+            pg.locator(f"[aria-label^='Column {col + 1},']").first.click()
+            pg.wait_for_timeout(260)
+        pg.wait_for_timeout(500)
+        save(pg.locator("[data-testid=four-fit], main").first.screenshot(), "four", focus=(0.5, 0.5))
+        pg.context.close()
+
+    # ---- room games against computer players
+    ROOM = {"ludo": (3, 9000), "race": (3, 11000), "carrom": (1, 9000), "snakes": (3, 12000), "quiz": (3, 7000), "imposter": (3, 4200), "clash": (3, 2600)}
+    for gid, (bots, wait) in ROOM.items():
+        if not want(gid):
+            continue
+        pg = page()
+        pg.goto(BASE + f"#/game/{gid}")
+        pg.click("[data-testid=play-friends]")
+        guest(pg)
+        pg.wait_for_url("**/create**")
+        pg.click("button[type=submit]")
+        pg.wait_for_selector("[data-testid=room-code]", timeout=15000)
+        for _ in range(bots):
+            pg.locator("[data-testid=add-bot]").locator("visible=true").first.click()
+            pg.wait_for_timeout(250)
+        pg.locator("[data-testid=start]").locator("visible=true").first.click()
+        pg.wait_for_url("**/play", timeout=20000)
+        pg.wait_for_timeout(wait)
+        if gid == "race":
+            # The cover is the road and the cars, not the on-screen pedals.
+            pg.add_style_tag(content="[data-testid=game-stage] button, [data-testid=game-stage] [data-control] { visibility: hidden !important; }")
+            pg.wait_for_timeout(200)
+        target = {"carrom": "[data-testid=carrom-fit]", "snakes": "[data-testid=snakes-fit]", "race": "[data-testid=game-stage] canvas"}.get(gid, "[data-testid=game-stage]")
+        focus = {"race": (0.5, 0.6), "ludo": (0.5, 0.45), "quiz": (0.5, 0.2), "imposter": (0.5, 0.15)}.get(gid, (0.5, 0.5))
+        save(pg.locator(target).screenshot(), gid, focus=focus)
+        pg.context.close()
+    b.close()

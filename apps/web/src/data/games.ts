@@ -1,0 +1,247 @@
+import { GAME_INFO, type GameId, type Mode, type PartyKind } from "@toli/shared";
+import type { Category } from "@toli/shared/games/meta";
+
+export type { GameId, Mode };
+
+export interface GameMeta {
+  id: GameId;
+  name: string;
+  family: Family;
+  minPlayers: number;
+  maxPlayers: number;
+  /** Exact table sizes, when only some counts work (Carrom: 2 or 4). */
+  exact?: number[];
+  /** Typical length in minutes, used for Game Party estimates. */
+  minutes: number;
+  blurb: string;
+  tagline: string;
+  /** Playable today, or planned (shown as "Next planned", never faked). */
+  status: "live" | "soon";
+  /** Only modes that are actually built. */
+  modes: Mode[];
+  partyKind: PartyKind;
+  difficulty: string;
+  howTo: string[];
+  controls?: string[];
+}
+
+/**
+ * The site groups games into four families, each with its own suit and colour.
+ * The shared rules keep finer categories (they help vary party suggestions).
+ */
+export type Family = "board" | "party" | "action" | "puzzle";
+const FAMILY_OF: Record<Category, Family> = { board: "board", party: "party", quick: "party", racing: "action", sports: "action", arcade: "action", puzzle: "puzzle" };
+
+const family = (label: string, short: string, c: string) => ({ label, short, color: `var(--${c})`, soft: `var(--${c}-soft)`, text: `var(--${c}-text)`, ink: `var(--${c}-ink)` });
+export const FAMILIES: Record<Family, ReturnType<typeof family>> = {
+  board: family("Board games", "Board", "accent"),
+  party: family("Party games", "Party", "rani"),
+  action: family("Action games", "Action", "marigold"),
+  puzzle: family("Puzzles", "Puzzle", "leaf"),
+};
+
+/** Labels for how a game can be played. Only modes a game actually has are ever shown. */
+export const MODE_LABEL: Record<Mode, string> = {
+  solo: "SOLO",
+  daily: "DAILY",
+  cpu: "VS COMPUTER",
+  local: "1 VS 1",
+  online: "ONLINE MULTIPLAYER",
+  party: "PARTY GAME",
+};
+export const MODE_HELP: Record<Mode, string> = {
+  solo: "Play on your own; your best score is kept on this device",
+  daily: "Today's deal, the same for everyone",
+  cpu: "You against computer players (Easy, Medium or Hard)",
+  local: "Two people taking turns on one device",
+  online: "Friends join with a room code; the server runs the game",
+  party: "Can be a round in a Game Party",
+};
+
+/** Words for each game. Numbers (players, minutes, live) come from the shared rules, so the server and the site agree. */
+const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "controls">> = {
+  ludo: {
+    tagline: "The family favourite",
+    blurb: "Dice rolled on the server, provably fair. Play friends, computers, or both.",
+    howTo: [
+      "Roll a 6 to bring a token out of your yard onto your start square.",
+      "Move one token by the number you roll. Tap a highlighted token to move it.",
+      "Land on an opponent to send them back to their yard. Star squares and start squares are safe.",
+      "A 6, a capture or getting a token home gives you another roll. Three 6s in a row ends your turn.",
+      "Take every token round the board and up your coloured path. First to get all of them home wins.",
+    ],
+    controls: ["Tap the dice (or press Space) to roll", "Tap a glowing token (or press 1–4) to move it"],
+  },
+  race: {
+    tagline: "Arcade kart racing",
+    blurb: "Up to 8 karts on a 3D circuit. Pick a car and a colour, then race laps.",
+    howTo: [
+      "Wait for the lights: 3, 2, 1, GO.",
+      "Drive through every checkpoint in order. Cutting across the grass is slow and skipped checkpoints don't count.",
+      "Finish the laps first to win. Once the first car finishes, everyone else has a short time to cross the line.",
+      "Stuck or facing the wrong way? Press Reset to go back on the road.",
+    ],
+    controls: ["Phone: left/right buttons to steer, pedals to accelerate and brake", "Keyboard: arrows or WASD, Space to brake, R to reset"],
+  },
+  pool: {
+    tagline: "Break, run the table, sink the 8",
+    blurb: "Real cue-ball physics: spin, follow, draw and cushions. 1-v-1, 2-v-2 doubles, against the computer, or practise alone.",
+    howTo: [
+      "Break from behind the line. After the break the table is open: the first solid or stripe you pocket on a clean shot becomes your group.",
+      "Keep shooting while you pocket your own balls. Miss, or pocket only theirs, and it's their turn.",
+      "Fouls give your opponent ball in hand anywhere: hitting nothing, hitting their group (or the 8) first, nothing reaching a cushion after contact, or pocketing the cue ball.",
+      "Clear your group, then pocket the 8 to win. Pocketing the 8 early, or on a foul, loses the game.",
+      "Every shot is simulated on the server with real physics (friction, spin, cushions), so both screens always see the same table.",
+    ],
+    controls: ["Aim: press and drag on the table; the cue follows your finger. ‹ › fine-tune.", "Power: drag the power bar and let go to shoot (drag back to zero to cancel).", "Spin: tap the cue ball button and choose where the tip hits.", "Keyboard: ← → aim (Shift = faster), ↑ ↓ power, Space to shoot."],
+  },
+  carrom: {
+    tagline: "Flick, pocket, cover the queen",
+    blurb: "Real board physics. 1-v-1 or 2-v-2 partners. Pocket your nine before they do.",
+    howTo: [
+      "On your turn, slide the striker along your baseline, aim, set the power and shoot.",
+      "Pocket coins of your colour (white goes first). Pocketing one of yours gives you another shot.",
+      "Pocket the queen (red), then cover it by pocketing one of your coins in the same or the next shot. If you don't, it goes back to the centre.",
+      "Pocketing the striker is a foul: one of your pocketed coins comes back to the centre and your turn ends.",
+      "First side to pocket all nine of its coins wins. In 4-player games, partners sit opposite each other.",
+    ],
+    controls: ["Drag the striker along the baseline", "Drag back from the striker to aim and set power, then let go", "Or use the aim and power sliders, then Shoot"],
+  },
+  snakes: {
+    tagline: "Pure luck, loud groans",
+    blurb: "Climb ladders, dodge snakes, land exactly on 100. Fair server dice, up to 6.",
+    howTo: [
+      "Roll and move your counter forward. The server rolls the dice and shows proof at the end.",
+      "Land at the foot of a ladder to climb it. Land on a snake's head to slide down.",
+      "Roll a 6 to roll again. Three 6s in a row and you lose your turn.",
+      "You must land exactly on 100. Roll too high and you stay where you are.",
+    ],
+    controls: ["Tap the dice or press Space to roll"],
+  },
+  quiz: {
+    tagline: "Fastest right answer wins",
+    blurb: "Cricket, Bollywood, science, tech, India. Answer fast for a speed bonus.",
+    howTo: [
+      "Everyone gets the same question at the same moment, with 15 seconds to answer.",
+      "A right answer is worth 500 points, plus up to 500 more the faster you lock it in.",
+      "You can't change your answer once it's locked. Wrong answers score nothing.",
+      "Most points after the last question wins. The host picks categories and length in the lobby.",
+    ],
+    controls: ["Tap an answer, or press 1–4"],
+  },
+  imposter: {
+    tagline: "Find the faker",
+    blurb: "Everyone gets the secret word except the imposter. Give clues, talk, vote.",
+    howTo: [
+      "Everyone sees their role privately. Civilians get the secret word; the imposter only gets the category.",
+      "Each round, everyone gives a one-word clue. Civilians: prove you know the word without giving it away. Imposter: blend in.",
+      "Talk it over (out loud, or with reactions), then vote someone out. A tie means nobody goes.",
+      "Civilians win by voting out every imposter. Imposters win if they survive three rounds or match the civilians in number.",
+    ],
+    controls: ["Type a short clue", "Tap a player to vote"],
+  },
+  four: {
+    tagline: "The quick 1-v-1",
+    blurb: "Drop discs, line up four while everyone else watches.",
+    howTo: ["Take turns dropping a disc into a column.", "Make a line of four: across, down or diagonal.", "A full board with no line is a draw."],
+    controls: ["Tap a column, or use arrow keys and Enter"],
+  },
+  clash: {
+    tagline: "Reflexes, three rounds",
+    blurb: "The server starts the clock, so nobody can jump the gun.",
+    howTo: ["Wait for the pad to turn green.", "Tap as fast as you can. Tapping early is a false start.", "Fastest gets 3 points, then 2 and 1. Three rounds."],
+    controls: ["Tap the pad, or press Space"],
+  },
+  runner: {
+    tagline: "Jump, slide, don't look down",
+    blurb: "Sprint across the rooftops of a city at sunset. Dodge walls, jump the low ones, slide under the high ones and grab every coin.",
+    howTo: [
+      "You run forward on your own, faster and faster.",
+      "Swipe or press left/right to change lane. Swipe up (or ↑ / W / Space) to jump low barriers. Swipe down (↓ / S) to slide under high bars.",
+      "Full walls can't be jumped: change lane.",
+      "Each metre is a point and each coin is 10. One hit and the run is over.",
+    ],
+    controls: ["Phone: swipe, or use the on-screen arrows", "Keyboard: ← → to change lane, ↑ or Space to jump, ↓ to slide"],
+  },
+  freecell: {
+    tagline: "The thinking person's solitaire",
+    blurb: "Every deal shuffled from a seed, a daily deal everyone shares, undo and restart. Get all 52 cards home.",
+    howTo: [
+      "Build four piles at the top, one per suit, from Ace up to King.",
+      "In the columns, stack cards downward in alternating colours (red on black, black on red).",
+      "The four free cells each hold one card while you dig.",
+      "You can move a run of cards at once if you have enough free cells and empty columns to do it one by one.",
+      "Tap a card to select it, then tap where it should go. Double-tap sends a card home if it can go.",
+    ],
+    controls: ["Tap a card, then tap a column, cell or foundation", "Double-tap to send a card home", "Undo, restart and a new deal at any time"],
+  },
+  memory: {
+    tagline: "Flip two, find the pair",
+    blurb: "Mangoes, kites, cricket bats and chai. Find every pair in as few flips as you can.",
+    howTo: ["Tap a card to flip it, then another.", "A pair stays face up. Not a pair? They flip back when you tap the next card.", "Find every pair. Fewer flips and less time is better."],
+    controls: ["Tap cards, or use Tab and Enter"],
+  },
+  tiles: {
+    tagline: "Three alike and they're gone",
+    blurb: "Tap stacked tiles into your tray. Three of a kind clear. Fill all seven slots and it's over.",
+    howTo: [
+      "Only tiles with nothing on top of them can be tapped (covered tiles look darker).",
+      "A tapped tile goes to your tray of 7 slots. Three matching tiles in the tray clear away.",
+      "Clear the whole board to win. If your tray fills with no three alike, the round ends.",
+      "Plan ahead: look at what's under the top layer before you commit.",
+    ],
+    controls: ["Tap a free tile"],
+  },
+  golf: {
+    tagline: "Six holes, one putter",
+    blurb: "Bank shots, bumpers and sand traps. Drag back to aim and set power, then let go.",
+    howTo: [
+      "Drag back from the ball like a slingshot: the line shows your aim, the length sets the power.",
+      "Let go to putt. Walls bounce the ball; bumpers bounce it harder; sand slows it right down.",
+      "Roll in slowly: a ball that's too fast skips over the cup.",
+      "Fewest strokes wins. A hole costs at most 8 strokes.",
+    ],
+    controls: ["Drag back from the ball and release", "Or use the aim and power sliders, then Putt"],
+  },
+  draw: {
+    tagline: "Sketch it, guess it",
+    blurb: "One person draws, everyone races to guess. Planned next.",
+    howTo: [],
+  },
+};
+
+const ORDER: GameId[] = ["pool", "ludo", "race", "runner", "carrom", "freecell", "snakes", "golf", "quiz", "tiles", "imposter", "memory", "four", "clash", "draw"];
+
+export const GAMES: GameMeta[] = ORDER.map((id) => {
+  const info = GAME_INFO[id];
+  return {
+    id,
+    name: info.name,
+    family: FAMILY_OF[info.category],
+    minPlayers: info.min,
+    maxPlayers: info.max,
+    exact: info.exact,
+    minutes: info.minutes,
+    status: info.live ? "live" : "soon",
+    modes: info.modes,
+    partyKind: info.partyKind,
+    difficulty: info.difficulty,
+    ...TEXT[id],
+  };
+});
+
+export const gameById = (id: GameId) => GAMES.find((g) => g.id === id)!;
+export const playersLabel = (g: GameMeta) =>
+  g.partyKind === "challenge"
+    ? g.modes.includes("solo")
+      ? `1 player · up to ${g.maxPlayers} in a room`
+      : `${g.minPlayers}–${g.maxPlayers} players`
+    : g.exact
+      ? `${g.exact.join(" or ")} players`
+      : g.minPlayers === g.maxPlayers
+        ? `${g.minPlayers} players`
+        : `${g.minPlayers}–${g.maxPlayers} players`;
+/** Short player text for a poster card. */
+export const playersShort = (g: GameMeta) => (g.partyKind === "challenge" ? "1+" : g.exact ? g.exact.join("/") : g.minPlayers === g.maxPlayers ? `${g.minPlayers}` : `${g.minPlayers}–${g.maxPlayers}`);
+export const minutesLabel = (g: GameMeta) => `~${g.minutes} min`;
+export const catOf = (g: GameMeta) => FAMILIES[g.family];

@@ -1,0 +1,83 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { STRINGS, type Lang, type StringKey } from "./strings";
+
+type Theme = "light" | "dark";
+
+interface Settings {
+  theme: Theme;
+  toggleTheme: () => void;
+  lowData: boolean;
+  setLowData: (v: boolean) => void;
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  t: (key: StringKey, vars?: Record<string, string | number>) => string;
+}
+
+const Ctx = createContext<Settings | null>(null);
+
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage can be unavailable (private mode, embedded frames) */
+  }
+}
+function load(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function SettingsProvider({ children }: { children: ReactNode }) {
+  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
+  const [lowData, setLowDataState] = useState(() => document.documentElement.dataset.lowdata === "1");
+  const [lang, setLangState] = useState<Lang>(() => (load("toli.lang") === "hi" ? "hi" : "en"));
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    store("toli.theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (lowData) document.documentElement.dataset.lowdata = "1";
+    else delete document.documentElement.dataset.lowdata;
+    store("toli.lowData", lowData ? "1" : "0");
+  }, [lowData]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    store("toli.lang", lang);
+  }, [lang]);
+
+  const t = useCallback(
+    (key: StringKey, vars?: Record<string, string | number>) => {
+      let s: string = STRINGS[lang][key] ?? STRINGS.en[key];
+      if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
+      return s;
+    },
+    [lang],
+  );
+
+  const value = useMemo<Settings>(
+    () => ({
+      theme,
+      toggleTheme: () => setTheme((x) => (x === "dark" ? "light" : "dark")),
+      lowData,
+      setLowData: setLowDataState,
+      lang,
+      setLang: setLangState,
+      t,
+    }),
+    [theme, lowData, lang, t],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useSettings(): Settings {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useSettings outside SettingsProvider");
+  return v;
+}

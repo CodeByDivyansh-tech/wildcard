@@ -1,0 +1,495 @@
+@import "tailwindcss";
+@import "@fontsource-variable/anek-latin/wght.css";
+@import "@fontsource-variable/anek-devanagari/wght.css";
+
+/*
+  Wildcard design system: a deck of cards on a table. Full notes in DESIGN.md.
+
+  Table, card, ink: the page is a pale mint table, things you hold are white
+  cards, words and main buttons are ink.
+  Four families, one meaning each: peacock = board games (and "you / on"),
+  rani = playing together and Game Party, marigold = action games and wins,
+  leaf = puzzles.
+  Player and seat colours (--p1.., --seat0..) belong to players and never change.
+  Every text pair below is 4.5:1 or better; tests/e2e_layout.py measures it.
+*/
+:root {
+  --bg: #eef2ef;
+  --bg-2: #e3eae6;
+  --surface: #ffffff;
+  --surface-2: #f1f5f2;
+  --surface-3: #dbe4df;
+  --border: #d3dcd7;
+  --border-strong: #aebcb4;
+  --ink: #1b1d22;
+  --ink-2: #3e4546;
+  --ink-3: #555d5c;
+
+  --accent: #0b6b70;
+  --accent-lip: #07484b;
+  --accent-soft: #d7ebeb;
+  --accent-ink: #ffffff;
+  --accent-text: #095c61;
+
+  --rani: #c01f5d;
+  --rani-lip: #861140;
+  --rani-soft: #fbe2ea;
+  --rani-ink: #ffffff;
+  --rani-text: #a3164c;
+
+  --marigold: #ffb52b;
+  --marigold-lip: #c9850c;
+  --marigold-soft: #fff0d0;
+  --marigold-ink: #1b1d22;
+  --marigold-text: #774b00;
+
+  --leaf: #3c7a2e;
+  --leaf-lip: #27551d;
+  --leaf-soft: #e1f0db;
+  --leaf-ink: #ffffff;
+  --leaf-text: #2f6424;
+
+  --primary: #1b1d22;
+  --primary-lip: #000000;
+  --primary-ink: #ffffff;
+
+  --success: #2b6e36;
+  --success-soft: #dff0e1;
+  --warning: #774b00;
+  --warning-soft: #fff0d0;
+  --danger: #b3261e;
+  --danger-soft: #fbe3e0;
+  --info: #095c61;
+  --info-soft: #d7ebeb;
+  --focus: #1b1d22;
+
+  --shadow-1: 0 1px 2px rgb(27 29 34 / 0.1);
+  --shadow-2: 0 6px 18px rgb(27 29 34 / 0.12);
+  --shadow-3: 0 18px 48px rgb(27 29 34 / 0.2);
+  --scrim: rgb(20 22 26 / 0.55);
+
+  --board-cell: #ffffff;
+  --board-line: #c3cfc9;
+  --felt: #dbe4df;
+}
+
+[data-theme="dark"] {
+  --bg: #16191b;
+  --bg-2: #1b1f21;
+  --surface: #232829;
+  --surface-2: #2b3133;
+  --surface-3: #384042;
+  --border: #353c3e;
+  --border-strong: #515b5e;
+  --ink: #f1f5f3;
+  --ink-2: #cbd2cf;
+  --ink-3: #a6afac;
+
+  --accent: #5cc5c8;
+  --accent-lip: #2f8285;
+  --accent-soft: #17383a;
+  --accent-ink: #06282a;
+  --accent-text: #7fd6d8;
+
+  --rani: #d02a6a;
+  --rani-lip: #8e1746;
+  --rani-soft: #45202f;
+  --rani-ink: #ffffff;
+  --rani-text: #ffa3c3;
+
+  --marigold: #ffb52b;
+  --marigold-lip: #b57a0c;
+  --marigold-soft: #3d2f12;
+  --marigold-ink: #1b1d22;
+  --marigold-text: #ffcb6b;
+
+  --leaf: #8fcb7c;
+  --leaf-lip: #5a8b4a;
+  --leaf-soft: #23351d;
+  --leaf-ink: #12240b;
+  --leaf-text: #a9db98;
+
+  --primary: #f1f5f3;
+  --primary-lip: #9aa5a0;
+  --primary-ink: #16191b;
+
+  --success: #83cf90;
+  --success-soft: #1e3323;
+  --warning: #ffcb6b;
+  --warning-soft: #3d2f12;
+  --danger: #ff9186;
+  --danger-soft: #411f1c;
+  --info: #7fd6d8;
+  --info-soft: #17383a;
+  --focus: #7fd6d8;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-2: 0 10px 26px rgb(0 0 0 / 0.4);
+  --shadow-3: 0 22px 60px rgb(0 0 0 / 0.55);
+  --scrim: rgb(8 10 11 / 0.68);
+
+  --board-cell: #f1f5f3;
+  --board-line: #353c3e;
+  --felt: #2b3133;
+
+  color-scheme: dark;
+}
+
+:root {
+  /* Suit colours printed on white cards: a card looks the same in both themes. */
+  --deck-board: #0b6b70;
+  --deck-party: #c01f5d;
+  --deck-action: #f0a010;
+  --deck-puzzle: #3c7a2e;
+
+  /* The dark stage behind a game or a champion: the same in both themes. */
+  --night: #1b1d22;
+  --night-2: #2a2d34;
+  --on-night: #f4f6f5;
+
+  /* Player colours: identical in both themes, so a friend is always "the green one". */
+  --p1: #ff786e;
+  --p2: #3fbf78;
+  --p3: #4a8dff;
+  --p4: #f3c65d;
+  --p5: #9a8afb;
+  --p6: #39b8ad;
+  --p7: #ff6fb1;
+  --p8: #c49a6c;
+
+  /* Ludo board seats. */
+  --seat0: #ff5f57;
+  --seat1: #36b37e;
+  --seat2: #f5c400;
+  --seat3: #3d86ff;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-2: var(--bg-2);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-lip: var(--accent-lip);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-rani: var(--rani);
+  --color-rani-lip: var(--rani-lip);
+  --color-rani-soft: var(--rani-soft);
+  --color-rani-ink: var(--rani-ink);
+  --color-rani-text: var(--rani-text);
+  --color-marigold: var(--marigold);
+  --color-marigold-lip: var(--marigold-lip);
+  --color-marigold-soft: var(--marigold-soft);
+  --color-marigold-ink: var(--marigold-ink);
+  --color-marigold-text: var(--marigold-text);
+  --color-leaf: var(--leaf);
+  --color-leaf-lip: var(--leaf-lip);
+  --color-leaf-soft: var(--leaf-soft);
+  --color-leaf-ink: var(--leaf-ink);
+  --color-leaf-text: var(--leaf-text);
+  --color-primary: var(--primary);
+  --color-primary-lip: var(--primary-lip);
+  --color-primary-ink: var(--primary-ink);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-night: var(--night);
+  --color-night-2: var(--night-2);
+  --color-on-night: var(--on-night);
+  --color-p1: var(--p1);
+  --color-p2: var(--p2);
+  --color-p3: var(--p3);
+  --color-p4: var(--p4);
+  --color-p5: var(--p5);
+  --color-p6: var(--p6);
+  --color-p7: var(--p7);
+  --color-p8: var(--p8);
+
+  /* One family for headings and text; it has matching Hindi letters. */
+  --font-display: "Anek Latin Variable", "Anek Devanagari Variable", system-ui, sans-serif;
+  --font-sans: "Anek Latin Variable", "Anek Devanagari Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Eight sizes. Nothing on the site is smaller than 13 px. */
+  --text-xs: 13px;
+  --text-xs--line-height: 1.4;
+  --text-sm: 15px;
+  --text-sm--line-height: 1.45;
+  --text-base: 17px;
+  --text-base--line-height: 1.5;
+  --text-lg: 20px;
+  --text-lg--line-height: 1.35;
+  --text-xl: 24px;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 30px;
+  --text-2xl--line-height: 1.15;
+  --text-3xl: 40px;
+  --text-3xl--line-height: 1.05;
+  --text-4xl: 56px;
+  --text-4xl--line-height: 1;
+
+  /* Three corners: things you press, cards, sheets. */
+  --radius-control: 12px;
+  --radius-card: 18px;
+  --radius-sheet: 26px;
+  --radius-sm: 12px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+
+  --shadow-1: var(--shadow-1);
+  --shadow-2: var(--shadow-2);
+  --shadow-3: var(--shadow-3);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    min-height: 100dvh;
+    font-size: 17px;
+    line-height: 1.5;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+  :lang(hi) body,
+  [lang="hi"] {
+    line-height: 1.7;
+  }
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  :lang(hi) h1, :lang(hi) h2, :lang(hi) h3, :lang(hi) .font-display {
+    letter-spacing: 0 !important;
+    line-height: 1.3;
+  }
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+}
+
+/* Controls have a solid lip like a game piece and sink when pressed.
+   Pure transform + box-shadow, so it costs nothing on old phones. */
+@layer components {
+  .press {
+    transition: transform 90ms ease, box-shadow 90ms ease, background-color 120ms ease, color 120ms ease;
+  }
+  .press:active:not(:disabled) {
+    transform: translateY(1px) scale(0.985);
+  }
+  .lip-accent { box-shadow: 0 2px 0 var(--accent-lip); }
+  .lip-accent:active:not(:disabled) { box-shadow: 0 0 0 var(--accent-lip); }
+  .lip-marigold { box-shadow: 0 2px 0 var(--marigold-lip); }
+  .lip-marigold:active:not(:disabled) { box-shadow: 0 0 0 var(--marigold-lip); }
+  .lip-primary { box-shadow: 0 2px 0 var(--primary-lip); }
+  .lip-primary:active:not(:disabled) { box-shadow: 0 0 0 var(--primary-lip); }
+  .lip-rani { box-shadow: 0 2px 0 var(--rani-lip); }
+  .lip-rani:active:not(:disabled) { box-shadow: 0 0 0 var(--rani-lip); }
+  .lip-leaf { box-shadow: 0 2px 0 var(--leaf-lip); }
+  .lip-leaf:active:not(:disabled) { box-shadow: 0 0 0 var(--leaf-lip); }
+  .lip-line { box-shadow: 0 1px 0 var(--border-strong); }
+  .lip-line:active:not(:disabled) { box-shadow: 0 0 0 var(--border-strong); }
+
+  .grid-paper {
+    background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 32px 32px;
+    background-position: -1px -1px;
+  }
+  .scroll-soft {
+    scrollbar-width: thin;
+  }
+  .safe-bottom {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  /* Game screens own the whole viewport: header, stage and controls are
+     sized to the visible area (dvh follows the mobile address bar). */
+  .game-frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    overscroll-behavior: none;
+  }
+  .safe-top {
+    padding-top: env(safe-area-inset-top);
+  }
+  .safe-bottom-tight {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  /* Arcade pad: a solid key that sinks when pressed. */
+  .pad {
+    position: relative;
+    display: grid;
+    place-items: center;
+    border-radius: 18px;
+    background: var(--night-2);
+    color: var(--on-night);
+    box-shadow: 0 5px 0 #0c0d10, inset 0 1px 0 rgb(255 255 255 / 0.14);
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    transition: transform 70ms ease, box-shadow 70ms ease, background-color 120ms ease;
+  }
+  .pad[data-pressed="1"], .pad:active:not(:disabled) {
+    transform: translateY(4px);
+    box-shadow: 0 1px 0 #0c0d10, inset 0 1px 0 rgb(255 255 255 / 0.08);
+    background: var(--marigold);
+    color: var(--marigold-ink);
+  }
+  .pad:disabled {
+    opacity: 0.45;
+  }
+  .pad:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+  .eyebrow {
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink-3);
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .no-callout {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+@keyframes toli-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@keyframes toli-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes toli-float-up {
+  0% { transform: translateY(0) scale(0.6); opacity: 0; }
+  15% { transform: translateY(-8px) scale(1.15); opacity: 1; }
+  100% { transform: translateY(-120px) scale(1); opacity: 0; }
+}
+@keyframes toli-pop {
+  from { transform: scale(0.85); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes toli-drop {
+  from { transform: translateY(var(--drop-from, -300px)); }
+  to { transform: translateY(0); }
+}
+@keyframes toli-rise {
+  from { transform: translateY(14px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes toli-count {
+  0% { transform: scale(1.8); opacity: 0; }
+  20% { transform: scale(1); opacity: 1; }
+  80% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.8); opacity: 0; }
+}
+@keyframes toli-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes toli-confetti {
+  0% { transform: translate3d(0, -10vh, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--dx, 0), 105vh, 0) rotate(var(--rot, 720deg)); opacity: 1; }
+}
+@keyframes toli-shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.anim-pulse { animation: toli-pulse 1.4s ease-in-out infinite; }
+.anim-spin { animation: toli-spin 0.9s linear infinite; }
+.anim-float { animation: toli-float-up 1.8s ease-out forwards; }
+.anim-pop { animation: toli-pop 260ms cubic-bezier(0.2, 1.4, 0.4, 1); }
+.anim-drop { animation: toli-drop 260ms cubic-bezier(0.3, 0, 0.6, 1); }
+.anim-rise { animation: toli-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-count { animation: toli-count 1s ease-out forwards; }
+.anim-bob { animation: toli-bob 1.2s ease-in-out infinite; }
+
+@keyframes wc-float {
+  0%, 100% { transform: translate3d(0, 0, var(--z, 0px)) rotate(var(--r, 0deg)); }
+  50% { transform: translate3d(0, -7px, var(--z, 0px)) rotate(var(--r, 0deg)); }
+}
+@keyframes wc-podium {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes wc-slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes wc-roll {
+  0% { transform: rotate(0) scale(1); }
+  40% { transform: rotate(200deg) scale(1.15); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+@keyframes wc-trophy {
+  0% { transform: translateY(30px) scale(0.6) rotate(-8deg); opacity: 0; }
+  60% { transform: translateY(-6px) scale(1.06) rotate(3deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes wc-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+.anim-shake { animation: wc-shake 240ms ease-in-out; }
+.anim-wc-float { animation: wc-float 5s ease-in-out infinite; }
+.anim-podium { animation: wc-podium 700ms cubic-bezier(0.2, 0.9, 0.2, 1) both; transform-origin: bottom; }
+.anim-slide-in { animation: wc-slide-in 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-roll { animation: wc-roll 600ms cubic-bezier(0.3, 0.7, 0.3, 1); }
+.anim-trophy { animation: wc-trophy 900ms cubic-bezier(0.2, 0.9, 0.2, 1) both; }
+
+/* Low-data mode and reduced motion both switch off decorative animation. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+[data-lowdata="1"] *, [data-lowdata="1"] *::before, [data-lowdata="1"] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+}

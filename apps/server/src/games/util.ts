@@ -1,0 +1,23 @@
+import type { RoomData, SPlayer } from "../types";
+
+/** Who plays when a game has fewer seats than the room: people first (by when they joined), then computers. */
+export function participants(data: RoomData, max: number): SPlayer[] {
+  const active = data.players.filter((p) => !p.left);
+  const humans = active.filter((p) => !p.isBot).sort((a, b) => a.joinedAt - b.joinedAt);
+  const bots = active.filter((p) => p.isBot).sort((a, b) => a.joinedAt - b.joinedAt);
+  return [...humans, ...bots].slice(0, max);
+}
+
+export function fmt(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+/** Race clock: 1:02.4 */
+export function fmtTime(ms: number): string {
+  const m = Math.floor(ms / 60000);
+  const s = (ms % 60000) / 1000;
+  return `${m}:${s.toFixed(1).padStart(4, "0")}`;
+}
+
+export const sleepFor = (fast: boolean, normal: number, quick = 30) => (fast ? quick : normal);
