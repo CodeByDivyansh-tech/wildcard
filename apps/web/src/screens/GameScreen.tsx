@@ -68,6 +68,12 @@ export function GameScreen({ room }: { room: RoomState }) {
 
       {showStrip && <PlayerStrip room={room} bubbles={bubbles.list} />}
 
+      {room.resting.includes(me.id) && (
+        <p className="border-b border-line bg-marigold-soft px-4 py-2 text-center text-sm font-semibold text-marigold-text" data-testid="resting-note">
+          You rest this one and get your average points. Enjoy the show.
+        </p>
+      )}
+
       <main className={cn("relative flex min-h-0 w-full flex-1 flex-col", !race && "overflow-y-auto overscroll-contain")} data-testid="game-stage">
         {room.phase === "STARTED" || !match ? (
           <GameLoading gameId={room.selectedGame} />

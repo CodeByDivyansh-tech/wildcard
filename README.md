@@ -4,7 +4,7 @@ Browser party games for friend groups. Make a room, share the 6-character code o
 
 **Arcade:** a game library (`#/games`) that asks how many of you there are, with search and your own saved, favourite and recent games first, a detail page for every game, and five games you can also play alone: **Rooftop Run**, **FreeCell** (with a daily deal), **Memory Match**, **Tile Trio** and **Mini Golf**. In a room or a Game Party they become challenge rounds: everyone plays the same seeded challenge and the server replays each result before ranking it. See `ARCADE_REPORT.md`.
 
-**Game Party:** build a playlist of 2–6 games, play them all in one room, and crown a champion. Each game's places become Party Points (10 / 7 / 5 / 2). See `PHASE_2_REPORT.md`.
+**Game Party:** build a playlist of 2–6 games, play them all in one room, and crown a champion. If a game has fewer seats than friends, a different friend rests each time and gets their own average points, so five friends can play Race, Carrom and Ludo together. The last game counts double. See `docs/redesign/PHASE_4_REPORT.md`.
 
 There's no app and no sign-up. A real game server runs every match: dice, turns, race positions and results are decided on the server, never in the browser.
 
@@ -19,6 +19,7 @@ tests/e2e_phase2.py  Browser acceptance tests, Phase 2 (homepage, Game Party, ne
 tests/e2e_arcade.py  Browser acceptance tests, Arcade (library, detail pages, solo games, challenge rounds)
 tests/e2e_mobile_pool.py  Mobile gameplay at 320–457 px, landscape, tablet, desktop; 8 Ball Pool solo, vs computer, online
 tests/e2e_home.py      Homepage: 13 checks (every way to start, moving background, readable words, glow cards, fallbacks, phones, Hindi)
+tests/e2e_party.py     Rooms and Game Party: five real browsers finish Kerb Rush, Carrom and Ludo in one party
 tests/e2e_platform.py  Phase 1 gate: rooms, lobby, host transfer, kick, closing, reconnection, 4 real browsers
 tests/e2e_phase2_final.py  Phase 2 gate: Pool 1v1 and 4-browser doubles, Carrom singles/doubles, every game at 11 viewports, Carrom replay speed, Quiz/Imposter fit, notices, Kerb Rush pedals at speed, badges on the results screen, screenshots
 tests/pool_coach.ts   Test helper for the Pool browser tests (suggests a shot from the public table state)
@@ -126,7 +127,7 @@ Screenshots go to `tests/shots/`, `tests/shots-phase2/`, `tests/shots-arcade/` a
 - **Ludo.** The server rolls the dice: a secret seed is committed (SHA-256) before the first roll, and rolls come from HMAC-SHA256. The seed is revealed at the end so anyone can check every roll. A turn timer (25 s) auto-plays for someone who is away.
 - **Racing.** Phones send throttle, brake and steering about 30 times a second. The server simulates every car at 30 Hz, checks that checkpoints are passed in order, counts laps, ranks positions and decides the finishing order. Clients predict their own car and replay unconfirmed inputs when the server answers. Other cars are drawn about 110 ms in the past, smoothed between snapshots.
 - **Snakes & Ladders** uses the same fair dice as Ludo. **Carrom** physics is shared, deterministic code: the server runs the shot, and every phone replays the same shot to animate it. **Quiz Battle** keeps the right answer on the server until the question closes. **Imposter** roles live only on the server and in each player's own `secret` field.
-- **Game Party.** The server checks the playlist (2–6 unique, live games that fit the player count), runs the games in order in the same room, turns places into Party Points, and computes the standings, tie-breaks and awards (`packages/shared/src/party.ts`). Clients can't send points.
+- **Game Party.** The server checks the playlist (2–6 unique, live games in which at least half the group can play), runs the games in order in the same room, turns places into Party Points, and plans who rests, and computes the standings, tie-breaks and awards (`packages/shared/src/party.ts`). Clients can't send points.
 - **Computer players** are run by the server through the same rule functions as people. They are always labelled "(CPU)" and pause visibly to "think".
 - **Reconnects.** A dropped player's seat is held for 45 s, and a refresh reconnects with a session token. After that, the per-tab guest id finds the seat again. If someone leaves mid-match, the computer finishes their seat.
 

@@ -1,16 +1,18 @@
-import { m } from "motion/react";
-import { incompatibility } from "@toli/shared";
+import { m, useReducedMotionConfig } from "motion/react";
+import { useEffect, useState } from "react";
+import { partyFit } from "@toli/shared";
 import { Avatar } from "../design/Avatar";
 import { Button } from "../design/Button";
 import { GameArt } from "../design/GameArt";
 import { Icon } from "../design/Icon";
+import { Poster } from "../design/Posters";
 import { catOf, gameById } from "../data/games";
 import { cn } from "../lib/cn";
 import { useSettings } from "../lib/settings";
 import { useRoomClient } from "../room/RoomProvider";
 import type { RoomState } from "../room/types";
 import { ScoringRules } from "./PartyBuilder";
-import { ordinal, person, previousRanks, winnersOf } from "./partyView";
+import { championsOf, ordinal, person, previousTable, winnersOf } from "./partyView";
 
 /** Where the party is: done, now and next games, as a strip. */
 export function PartyTimeline({ room, compact }: { room: RoomState; compact?: boolean }) {
@@ -58,57 +60,56 @@ export function PartyTimeline({ room, compact }: { room: RoomState; compact?: bo
   );
 }
 
-/** Animated standings bars with movement since the last game. */
-export function PartyStandingsList({ room, gained }: { room: RoomState; gained?: Record<string, number> }) {
+const ROW = 66; // px, with the gap: rows are all this tall, so a place is a distance
+const MOVE_AT = 0.9; // seconds: read the old table first, then watch it change
+
+/**
+ * The table. It opens in the order it had before the last game, then the
+ * points go up and every row moves to its new place.
+ */
+export function PartyStandingsList({ room }: { room: RoomState }) {
   const { t } = useSettings();
   const p = room.party!;
-  const prev = previousRanks(p);
-  const max = Math.max(1, ...p.standings.map((s) => s.points));
+  // A game that was stopped or skipped changed nothing, so nothing moves.
+  const last = p.rounds[p.index]?.status === "done" ? p.rounds[p.index] : undefined;
+  const prev = last ? previousTable(p) : {};
   return (
-    <ol className="flex flex-col gap-2" data-testid="party-standings">
+    <ol className="flex flex-col" data-testid="party-standings">
       {p.standings.map((s, i) => {
         const who = person(room, s.playerId);
-        const moved = prev[s.playerId] ? prev[s.playerId] - s.rank : 0;
+        const was = prev[s.playerId];
+        const gain = was ? s.points - was.points : 0;
+        const rested = last?.resting?.includes(s.playerId);
         return (
           <m.li
             key={s.playerId}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 * i }}
-            className={cn("flex items-center gap-2.5 rounded-card border-2 bg-surface p-2.5", who.isYou ? "border-accent" : "border-transparent", who.gone && "opacity-60")}
+            initial={{ y: was ? (was.index - i) * ROW : 0 }}
+            animate={{ y: 0 }}
+            transition={{ delay: MOVE_AT, duration: 0.6, ease: [0.3, 0.8, 0.2, 1] }}
+            style={{ height: ROW, zIndex: was && was.index > i ? 1 : 0 }}
+            className="relative pb-2"
             data-standing={who.name}
           >
-            <span className={cn("font-display grid h-8 w-8 shrink-0 place-items-center rounded-full font-extrabold", s.rank === 1 ? "bg-marigold text-marigold-ink" : "bg-surface-2 text-ink-2")}>{s.rank}</span>
-            <Avatar face={who.face} color={who.color} size={34} dimmed={who.gone} />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-sm font-bold">
-                  {who.isYou ? `${who.name} (you)` : who.name}
-                  {who.gone && <span className="ml-1 text-xs font-semibold text-ink-3">left</span>}
-                </span>
-                <span className="flex shrink-0 items-center gap-1.5">
-                  {moved > 0 && (
-                    <span className="flex items-center text-xs font-extrabold text-success" aria-label={`up ${moved}`}>
-                      <Icon name="arrowUp" size={13} />
-                      {moved}
-                    </span>
-                  )}
-                  {moved < 0 && (
-                    <span className="flex items-center text-xs font-extrabold text-marigold-text" aria-label={`down ${-moved}`}>
-                      <Icon name="arrowDown" size={13} />
-                      {-moved}
-                    </span>
-                  )}
-                  {gained?.[s.playerId] ? <span className="text-xs font-extrabold text-success">+{gained[s.playerId]}</span> : null}
-                  <span className="font-display tabular text-lg font-extrabold">
-                    {s.points}
-                    <span className="ml-0.5 text-xs text-ink-3">{t("pts")}</span>
-                  </span>
-                </span>
+            <div className={cn("flex h-full items-center gap-3 rounded-card border bg-surface px-3", who.isYou ? "border-ink" : "border-line", who.gone && "opacity-60")}>
+              <span className={cn("font-display grid h-8 w-8 shrink-0 place-items-center rounded-full font-extrabold", s.rank === 1 ? "bg-marigold text-marigold-ink" : "bg-surface-2 text-ink-2")}>
+                {s.rank || <Icon name="bot" size={16} aria-label="Computer" />}
+              </span>
+              <Avatar face={who.face} color={who.color} size={36} dimmed={who.gone} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-bold">{who.isYou ? `${who.name} (you)` : who.name}</div>
+                {(rested || s.restPoints > 0 || who.gone) && (
+                  <div className="truncate text-xs text-ink-3">{who.gone ? "Left" : rested && !s.played ? "Rested. Points come after your first game" : `${s.restPoints} for resting`}</div>
+                )}
               </div>
-              <div className="mt-1 h-2 rounded-full bg-surface-2">
-                <m.div className="h-2 rounded-full" style={{ background: `var(--p${who.color})` }} initial={{ width: 0 }} animate={{ width: `${(s.points / max) * 100}%` }} transition={{ duration: 0.7, delay: 0.15 + i * 0.05 }} />
-              </div>
+              {gain !== 0 && (
+                <m.span initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.25 + i * 0.05 }} className={cn("text-sm font-bold", gain > 0 ? "text-success" : "text-warning")}>
+                  {gain > 0 ? `+${gain}` : `−${-gain}`}
+                </m.span>
+              )}
+              <span className="font-display tabular w-12 shrink-0 text-right text-xl font-extrabold">
+                <CountTo from={was?.points ?? s.points} to={s.points} />
+                <span className="sr-only"> {t("pts")}</span>
+              </span>
             </div>
           </m.li>
         );
@@ -117,9 +118,28 @@ export function PartyStandingsList({ room, gained }: { room: RoomState; gained?:
   );
 }
 
+/** A number that runs to its new value as the row moves. */
+function CountTo({ from, to }: { from: number; to: number }) {
+  const still = useReducedMotionConfig();
+  const [n, setN] = useState(still ? to : from);
+  useEffect(() => {
+    if (still || from === to) return setN(to);
+    let raf = 0;
+    const start = performance.now() + MOVE_AT * 1000;
+    const step = (now: number) => {
+      const k = Math.min(1, Math.max(0, (now - start) / 600));
+      setN(Math.round(from + (to - from) * k));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [from, to, still]);
+  return <>{n}</>;
+}
+
 /**
- * Between games: the result of the game just played (as Party Points), the
- * standings, where you are in the playlist and what's next.
+ * Between games: the table first, then what's next and who rests. The details
+ * of the last game are below for anyone who wants them.
  */
 export function PartyBetween({ room }: { room: RoomState }) {
   const { t } = useSettings();
@@ -130,123 +150,99 @@ export function PartyBetween({ room }: { room: RoomState }) {
   const doneCount = p.rounds.filter((x) => x.status !== "pending" && x.status !== "playing").length;
   const nextIdx = p.rounds.findIndex((x, i) => i > p.index && x.status === "pending");
   const next = nextIdx >= 0 ? p.rounds[nextIdx] : null;
-  const nextWhy = next ? incompatibility(next.game, room.players.length) : null;
-  const leader = p.standings[0];
-  const leaders = p.standings.filter((s) => s.rank === 1 && s.points > 0);
-  const gained = r ? Object.fromEntries(r.placings.map((x) => [x.playerId, x.partyPoints ?? 0])) : undefined;
+  const nextWhy = next ? partyFit(next.game, room.players.length) : null;
+  const leaders = championsOf(p);
   const current = p.rounds[p.index];
+  const resting = next?.resting ?? [];
+  const iRest = resting.includes(me.id);
+  const others = resting.filter((id) => id !== me.id).map((id) => person(room, id).name);
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5 px-4 pt-5 pb-8" data-testid="party-between">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <div className="eyebrow !text-rani-text">{p.title}</div>
-          <h1 className="text-2xl leading-tight font-extrabold">{t("afterGame", { n: doneCount, total: p.rounds.length })}</h1>
-        </div>
-        {leader && leader.points > 0 && (
-          <div className="flex items-center gap-2 rounded-full bg-marigold-soft py-1 pr-4 pl-1 text-marigold-text">
-            <span className="flex -space-x-2">
-              {leaders.slice(0, 3).map((l) => {
-                const w = person(room, l.playerId);
-                return <Avatar key={l.playerId} face={w.face} color={w.color} size={30} className="rounded-full ring-2 ring-marigold-soft" />;
-              })}
-            </span>
-            <span className="text-sm font-extrabold">
-              {t("leader")}: {leaders.map((l) => person(room, l.playerId).name).join(" & ")} · {leader.points}
-            </span>
-          </div>
-        )}
-      </div>
-      <PartyTimeline room={room} />
+    <main className="mx-auto grid w-full max-w-5xl flex-1 grid-cols-1 content-start gap-x-8 gap-y-5 px-4 pt-5 pb-8 lg:grid-cols-[minmax(0,1fr)_360px]" data-testid="party-between">
+      <section aria-labelledby="st-h" className="min-w-0">
+        <h1 id="st-h" className="text-2xl leading-tight font-extrabold">
+          {leaders.length ? `${leaders.map((l) => (person(room, l.playerId).isYou ? "You" : person(room, l.playerId).name)).join(" and ")} ${leaders.length > 1 || person(room, leaders[0].playerId).isYou ? "lead" : "leads"}` : t("partyStandings")}
+        </h1>
+        <p className="mb-4 text-ink-2">{t("afterGame", { n: doneCount, total: p.rounds.length })}</p>
+        <PartyStandingsList key={p.index} room={room} />
+      </section>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="flex flex-col gap-4">
-          {r && current?.status === "done" ? (
-            <section className="rounded-sheet border border-line bg-surface p-4" aria-labelledby="last-h">
-              <div className="mb-3 flex items-center gap-3">
-                <span className="grid h-12 w-16 place-items-center rounded-control" style={{ background: catOf(gameById(r.game)).soft }}>
-                  <GameArt id={r.game} className="h-10 w-auto" />
-                </span>
-                <div>
-                  <h2 id="last-h" className="font-display text-lg font-extrabold">
-                    {gameById(r.game).name}
-                  </h2>
-                  <p className="text-sm text-ink-3">Places turned into Party Points</p>
-                </div>
-              </div>
-              <ol className="flex flex-col gap-1.5">
-                {r.placings.map((pl) => {
-                  const who = person(room, pl.playerId);
-                  return (
-                    <li key={pl.playerId} className="flex items-center gap-2.5 rounded-control bg-bg px-2.5 py-2">
-                      <span className="font-display w-9 text-sm font-extrabold text-ink-3">{ordinal(pl.place)}</span>
-                      <Avatar face={who.face} color={who.color} size={28} />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-bold">{who.isYou ? "You" : who.name}</div>
-                        {pl.detail && <div className="truncate text-xs text-ink-3">{pl.detail}</div>}
-                      </div>
-                      <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-sm font-extrabold text-success">+{pl.partyPoints}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            </section>
-          ) : (
-            <section className="rounded-sheet border border-warning/40 bg-warning-soft p-4 text-sm font-semibold text-warning">
-              {gameById(current.game).name} was {current.status === "abandoned" ? "stopped" : current.status}
-              {current.reason ? `: ${current.reason}` : ""}. Nobody scored points for it.
-            </section>
-          )}
-          <ScoringRules />
-        </div>
-
-        <aside className="flex flex-col gap-4">
-          <section aria-labelledby="st-h">
-            <h2 id="st-h" className="eyebrow mb-2">
-              {t("partyStandings")}
-            </h2>
-            <PartyStandingsList room={room} gained={gained} />
-          </section>
-
-          <section className="rounded-card border-2 border-[var(--rani)] bg-surface p-4" aria-labelledby="next-h">
-            {next ? (
-              <>
-                <h2 id="next-h" className="eyebrow mb-2 !text-rani-text">
-                  {t("upNext")} · game {nextIdx + 1}
+      <section className="min-w-0 lg:row-span-2" aria-labelledby="next-h">
+        {next ? (
+          <div className="overflow-hidden rounded-sheet border border-line bg-surface">
+            <div className="relative h-40">
+              <Poster id={next.game} className="h-full w-full" />
+              {next.weight === 2 && <span className="absolute right-3 bottom-3 rounded-full bg-marigold px-3 py-1 text-sm font-bold text-marigold-ink">{t("countsDouble")}</span>}
+            </div>
+            <div className="flex flex-col gap-4 p-4">
+              <div>
+                <h2 id="next-h" className="text-xl font-extrabold">
+                  Next: {gameById(next.game).name}
                 </h2>
-                <div className="mb-3 flex items-center gap-3">
-                  <span className="grid h-14 w-20 place-items-center rounded-control" style={{ background: catOf(gameById(next.game)).soft }}>
-                    <GameArt id={next.game} className="h-12 w-auto" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-display text-xl font-extrabold">{gameById(next.game).name}</div>
-                    <div className="text-sm text-ink-2">{gameById(next.game).tagline}</div>
+                <p className={cn(nextWhy ? "font-semibold text-warning" : "text-ink-2")} data-testid="next-rest">
+                  {nextWhy
+                    ? `${nextWhy}, so it will be skipped.`
+                    : iRest
+                      ? `You rest this one${others.length ? `, with ${others.join(" and ")}` : ""}. You get your average points.`
+                      : others.length
+                        ? `${others.join(" and ")} ${others.length > 1 ? "rest" : "rests"} this one.`
+                        : t("everyonePlays")}
+                </p>
+              </div>
+              {me.isHost ? (
+                <div className="flex flex-col gap-2">
+                  <Button variant="primary" size="lg" full icon="play" onClick={() => client.send("nextParty")} data-testid="next-party">
+                    Play {gameById(next.game).name}
+                  </Button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => client.send("skipParty")} data-testid="skip-party">
+                      {t("skipNext")}
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => client.send("endParty")} data-testid="end-party">
+                      {t("endPartyNow")}
+                    </Button>
                   </div>
                 </div>
-                {nextWhy && <p className="mb-2 text-sm font-semibold text-warning">{nextWhy}: it will be skipped.</p>}
-                {me.isHost ? (
-                  <div className="flex flex-col gap-2">
-                    <Button variant="primary" size="lg" full icon="play" onClick={() => client.send("nextParty")} data-testid="next-party">
-                      Play {gameById(next.game).name}
-                    </Button>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button variant="outline" size="sm" onClick={() => client.send("skipParty")} data-testid="skip-party">
-                        {t("skipNext")}
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => client.send("endParty")} data-testid="end-party">
-                        {t("endPartyNow")}
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-center text-sm font-semibold text-ink-2">{t("waitHostNext")}</p>
-                )}
-              </>
-            ) : (
-              <p className="text-sm font-semibold text-ink-2">That was the last game. Results coming up…</p>
-            )}
+              ) : (
+                <p className="text-center text-sm font-semibold text-ink-2">{t("waitHostNext")}</p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="font-semibold text-ink-2" id="next-h">
+            That was the last game. Results coming up…
+          </p>
+        )}
+      </section>
+
+      <div className="flex min-w-0 flex-col gap-5">
+        {r && current?.status === "done" ? (
+          <section aria-labelledby="last-h">
+            <h2 id="last-h" className="mb-2 text-lg font-bold">
+              How {gameById(r.game).name} went
+            </h2>
+            <ol className="divide-y divide-line rounded-card border border-line bg-surface px-3">
+              {r.placings.map((pl) => {
+                const who = person(room, pl.playerId);
+                return (
+                  <li key={pl.playerId} className="flex items-center gap-3 py-2 text-sm">
+                    <span className="w-8 shrink-0 font-bold text-ink-2">{ordinal(pl.place)}</span>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{who.isYou ? "You" : who.name}</span>
+                    {pl.detail && <span className="min-w-0 truncate text-ink-3">{pl.detail}</span>}
+                    <span className="w-14 shrink-0 text-right font-bold">{pl.partyPoints} pts</span>
+                  </li>
+                );
+              })}
+            </ol>
           </section>
-        </aside>
+        ) : (
+          <section className="rounded-card bg-warning-soft p-4 text-sm font-semibold text-warning">
+            {gameById(current.game).name} was {current.status === "abandoned" ? "stopped" : current.status}
+            {current.reason ? `: ${current.reason}` : ""}. Nobody scored points for it.
+          </section>
+        )}
+        <PartyTimeline room={room} />
+        <ScoringRules players={room.players.length} />
       </div>
     </main>
   );

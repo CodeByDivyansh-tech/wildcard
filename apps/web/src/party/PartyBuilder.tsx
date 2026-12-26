@@ -1,6 +1,5 @@
-import { INTEGRITY, INTEGRITY_TEXT, type ChallengeGame } from "@toli/shared/games/challenge";
 import { useMemo, useState, type ReactNode } from "react";
-import { MAX_GAMES, MIN_GAMES, incompatibility, playlistMinutes, recommend, validatePlaylist, type GameId, type Mood } from "@toli/shared";
+import { MAX_GAMES, MIN_GAMES, partyFit, partySeats, playlistMinutes, pointsTable, recommend, validatePlaylist, type GameId, type Mood } from "@toli/shared";
 import { Button, IconButton } from "../design/Button";
 import { GameArt } from "../design/GameArt";
 import { GameCard } from "../design/GameCard";
@@ -10,6 +9,7 @@ import { GAMES, catOf, gameById, minutesLabel, playersLabel } from "../data/game
 import { cn } from "../lib/cn";
 import { useSettings } from "../lib/settings";
 import type { BuilderDraft } from "./favourites";
+import { ordinal } from "./partyView";
 
 const TIMES = [15, 30, 45, 60, 90] as const;
 
@@ -22,14 +22,12 @@ export function PartyBuilder({
   draft,
   onChange,
   playersFixed,
-  readOnly,
   side,
 }: {
   draft: BuilderDraft;
   onChange: (d: BuilderDraft) => void;
   /** Inside a room the player count is the room's, not a choice. */
   playersFixed?: boolean;
-  readOnly?: boolean;
   /** Extra content under the playlist: favourites, start buttons. */
   side?: ReactNode;
 }) {
@@ -60,8 +58,7 @@ export function PartyBuilder({
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-8">
       <div className="flex min-w-0 flex-col gap-6">
-        {!readOnly && (
-          <section aria-label="Your group" className="flex flex-col gap-4 rounded-card border border-line bg-surface p-4">
+        <section aria-label="Your group" className="flex flex-col gap-4 rounded-card border border-line bg-surface p-4">
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-semibold">{t("partyTitleLabel")}</span>
               <Input value={draft.title} maxLength={40} onChange={(e) => set({ title: e.target.value.slice(0, 40) })} placeholder={t("partyTitlePlaceholder")} data-testid="party-title" />
@@ -98,10 +95,9 @@ export function PartyBuilder({
                 format={(v) => (v === "competitive" ? t("moodCompetitive") : v === "fun" ? t("moodFun") : t("moodMixed"))}
               />
             </div>
-          </section>
-        )}
+        </section>
 
-        {!readOnly && rec.games.length >= MIN_GAMES && (
+        {rec.games.length >= MIN_GAMES && (
           <section aria-labelledby="rec-h" className="rounded-card border-2 border-[var(--rani)]/40 bg-rani-soft p-4" data-testid="recommendation">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 id="rec-h" className="font-display flex items-center gap-2 text-lg font-extrabold">
@@ -121,21 +117,19 @@ export function PartyBuilder({
               ))}
             </ul>
             {rec.note && <p className="mb-3 text-sm text-ink-2">{rec.note}</p>}
-            <p className="mb-3 text-xs text-ink-3">Picked by simple rules: games that seat exactly your group, match the mood, mix different kinds of game and fit the time. You can change anything.</p>
             <Button variant="primary" size="sm" icon="check" disabled={sameAsRec} onClick={() => set({ queue: rec.games })} data-testid="use-suggestion">
               {sameAsRec ? "Using this playlist" : t("useSuggestion")}
             </Button>
           </section>
         )}
 
-        {!readOnly && (
-          <section aria-labelledby="add-h">
+        <section aria-labelledby="add-h">
             <h2 id="add-h" className="font-display mb-3 text-lg font-extrabold">
               {t("addGames")}
             </h2>
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" role="group" aria-label="Games to add">
               {GAMES.map((g) => {
-                const why = g.status === "soon" ? undefined : incompatibility(g.id, n) ?? undefined;
+                const why = g.status === "soon" ? undefined : partyFit(g.id, n) ?? undefined;
                 const picked = draft.queue.includes(g.id);
                 return (
                   <li key={g.id} className="flex">
@@ -149,8 +143,7 @@ export function PartyBuilder({
                 {note}
               </p>
             )}
-          </section>
-        )}
+        </section>
       </div>
 
       <aside className="flex flex-col gap-4 lg:sticky lg:top-20 lg:self-start">
@@ -170,7 +163,8 @@ export function PartyBuilder({
               {draft.queue.map((id, i) => {
                 const g = gameById(id);
                 const cat = catOf(g);
-                const why = incompatibility(id, n);
+                const why = partyFit(id, n);
+                const rest = n - partySeats(id, n);
                 return (
                   <li key={id} className={cn("anim-slide-in flex items-center gap-2 rounded-card border-2 bg-bg p-2", why ? "border-warning" : "border-line")} data-item={id}>
                     <span className="font-display w-5 shrink-0 text-center font-extrabold text-ink-3">{i + 1}</span>
@@ -180,28 +174,22 @@ export function PartyBuilder({
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-bold">{g.name}</div>
                       <div className="truncate text-xs font-semibold text-ink-3">
-                        <span style={{ color: cat.text }}>{cat.short}</span> · {playersLabel(g)} · {minutesLabel(g)}
+                        {rest && !why ? `${n - rest} play, ${rest} rest${rest === 1 ? "s" : ""}` : playersLabel(g)}, {minutesLabel(g)}
                       </div>
-                      {g.partyKind === "challenge" && (
-                        <div className="text-xs font-bold text-rani-text" title={INTEGRITY_TEXT[INTEGRITY[g.id as ChallengeGame]]}>
-                          Challenge round · {INTEGRITY[g.id as ChallengeGame] === "casual" ? "casual (moves checked, can't prove who played)" : "cards kept on the server"}
-                        </div>
-                      )}
+                      {i === draft.queue.length - 1 && i > 0 && <div className="text-xs font-bold text-marigold-text">{t("countsDouble")}</div>}
                       {why && <div className="text-xs font-semibold text-warning">{why}</div>}
                     </div>
-                    {!readOnly && (
-                      <div className="flex shrink-0 items-center">
+                    <div className="flex shrink-0 items-center">
                         <IconButton icon="arrowUp" size={36} label={`Move ${g.name} up`} onClick={() => move(i, -1)} disabled={i === 0} className="disabled:opacity-30" />
                         <IconButton icon="arrowDown" size={36} label={`Move ${g.name} down`} onClick={() => move(i, 1)} disabled={i === draft.queue.length - 1} className="disabled:opacity-30" />
                         <IconButton icon="x" size={36} label={`Remove ${g.name}`} onClick={() => remove(id)} />
-                      </div>
-                    )}
+                    </div>
                   </li>
                 );
               })}
             </ol>
           )}
-          <div className="mt-3 flex items-center gap-2 text-sm font-semibold text-ink-2">
+          <div className={cn("mt-3 flex items-center gap-2 text-sm font-semibold text-ink-2", !draft.queue.length && "hidden")}>
             <Icon name="clock" size={16} />
             {t("estTotal", { m: total })}
           </div>
@@ -216,38 +204,35 @@ export function PartyBuilder({
           )}
         </section>
 
-        <ScoringRules />
         {side}
+        <ScoringRules players={n} />
       </aside>
     </div>
   );
 }
 
-export function ScoringRules({ open }: { open?: boolean }) {
+/** The points for this group's size, and the few rules worth knowing. */
+export function ScoringRules({ players }: { players: number }) {
   const { t } = useSettings();
+  const pts = pointsTable(players).slice(0, Math.max(2, players));
   return (
-    <details className="group rounded-card border border-line bg-surface p-4" open={open}>
+    <details className="group rounded-card border border-line bg-surface p-4">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-bold">
         <span className="flex items-center gap-2">
           <Icon name="trophy" size={18} className="text-marigold-text" /> {t("scoringRules")}
         </span>
         <Icon name="chevronDown" size={18} className="transition-transform group-open:rotate-180" />
       </summary>
-      <div className="mt-3 grid grid-cols-4 gap-2 text-center">
-        {[
-          ["1st", 10, "bg-marigold text-marigold-ink"],
-          ["2nd", 7, "bg-surface-3"],
-          ["3rd", 5, "bg-marigold-soft text-marigold-text"],
-          ["Rest", 2, "bg-surface-2"],
-        ].map(([label, pts, cls]) => (
-          <div key={String(label)} className={cn("rounded-control px-1 py-2", cls as string)}>
-            <div className="font-display text-2xl leading-none font-extrabold">{pts}</div>
-            <div className="text-xs font-bold">{label}</div>
-          </div>
+      <ol className="mt-3 grid grid-cols-4 gap-2 text-center" aria-label="Points by place">
+        {pts.map((p, i) => (
+          <li key={i} className={cn("rounded-control px-1 py-2", i === 0 ? "bg-marigold text-marigold-ink" : i < 3 ? "bg-marigold-soft text-marigold-text" : "bg-surface-2")}>
+            <div className="font-display text-2xl leading-none font-extrabold">{p}</div>
+            <div className="text-xs font-bold">{ordinal(i + 1)}</div>
+          </li>
         ))}
-      </div>
+      </ol>
       <ul className="mt-3 flex flex-col gap-1.5 text-sm text-ink-2">
-        {(["rule1", "rule2", "rule3", "rule4"] as const).map((k) => (
+        {(["rule1", "ruleRest", "ruleBots", "rule2", "rule3", "rule4"] as const).map((k) => (
           <li key={k} className="flex gap-2">
             <Icon name="check" size={15} className="mt-1 shrink-0 text-accent-text" />
             {t(k)}

@@ -251,7 +251,7 @@ export function QuizView({
           data-testid="quiz-status"
         >
           {!playing
-            ? "You joined after this quiz started: you're watching."
+            ? "You're watching this quiz."
             : match.stage === "reveal"
               ? (() => {
                   const mine = match.picks?.[me.id];

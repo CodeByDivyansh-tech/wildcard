@@ -239,18 +239,24 @@ with sync_playwright() as p:
         expect(pg.locator("[data-testid=players-count]")).to_have_text("3 players")
         carrom = pg.locator("[role=group][aria-label='Games to add'] [data-game=carrom]")
         four = pg.locator("[role=group][aria-label='Games to add'] [data-game=four]")
-        expect(carrom).to_contain_text("exactly 2 or 4")
-        expect(four).to_contain_text("at most 2")
-        assert carrom.get_attribute("aria-disabled") == "true"
-        assert carrom.evaluate("e => e.tagName") != "BUTTON"
-        pg.click("[data-testid=players-plus]")  # back to 4, add carrom, then drop to 3
+        # Carrom for 3 is fine now: two play and one rests, a different friend each time.
         carrom.click()
-        pg.click("[data-testid=players-minus]")
-        expect(pg.locator("[data-testid=playlist-errors]")).to_contain_text("Carrom needs exactly 2 or 4")
-        expect(pg.locator("[data-testid=create-party-room]")).to_be_disabled()
-        pg.get_by_role("button", name="Remove Carrom").click()
+        expect(pg.locator("[data-testid=playlist] [data-item=carrom]")).to_contain_text("2 play, 1 rests")
         expect(pg.locator("[data-testid=create-party-room]")).to_be_enabled()
-        return "Carrom and Four in a Row blocked for 3 with reasons; Create disabled until fixed"
+        pg.get_by_role("button", name="Remove Carrom").click()
+        # A game that seats less than half the group is still refused, with the reason.
+        expect(four).not_to_have_attribute("aria-disabled", "true")
+        four.click()
+        for _ in range(2):
+            pg.click("[data-testid=players-plus]")  # 5 players
+        expect(pg.locator("[data-testid=playlist-errors]")).to_contain_text("Four in a Row seats only 2")
+        expect(pg.locator("[data-testid=create-party-room]")).to_be_disabled()
+        pg.get_by_role("button", name="Remove Four in a Row").click()
+        assert four.get_attribute("aria-disabled") == "true" and four.evaluate("e => e.tagName") != "BUTTON"
+        expect(pg.locator("[data-testid=create-party-room]")).to_be_enabled()
+        for _ in range(2):
+            pg.click("[data-testid=players-minus]")
+        return "Carrom for 3 shows who rests; Four in a Row for 5 blocked with the reason; Create disabled until fixed"
 
     @check("19. Save, reload, rename, duplicate, load and delete saved parties (this device only)")
     def t19():
@@ -305,10 +311,8 @@ with sync_playwright() as p:
         g.locator("input").first.fill(code)
         g.locator("button[type=submit]").first.click()
         guest(g, "Bilal")
-        vis(g, "[data-testid=lobby-party]").wait_for(timeout=15000)
-        expect(vis(g, "[data-testid=lobby-party]")).to_contain_text("3 games ready")
-        vis(g, "[data-testid=lobby-party]").click()
-        g.wait_for_selector("[data-testid=party-room]")
+        g.wait_for_selector("[data-testid=party-room]", timeout=15000)  # the lobby itself shows the playlist
+        expect(g.locator("[data-testid=lobby-game]")).to_contain_text("3 games")
         items = g.locator("[data-testid=playlist] [data-item]").evaluate_all("es => es.map(e => e.dataset.item)")
         assert items == ["clash", "quiz", "snakes"], items
         assert g.locator("[data-testid=players-plus]").count() == 0, "guest can't edit"
@@ -363,12 +367,13 @@ with sync_playwright() as p:
         rows = h.locator("[data-testid=final-table] tbody tr")
         assert rows.count() == 3, rows.count()
         expect(h.locator("[data-testid=champion]")).to_be_visible()
-        # Check totals against the places shown: 10 / 7 / 5 / 2
+        # Check totals against the places shown: 10 / 7 / 5 / 2, and the last game counts double
         pts = {"1st": 10, "2nd": 7, "3rd": 5}
         for r in range(rows.count()):
             cells = rows.nth(r).locator("td").all_inner_texts()
-            places = [c for c in cells[2:-1] if c.strip() not in ("", "–")]
-            total = sum(pts.get(c.strip(), 2) for c in places)
+            places = [c.strip() for c in cells[2:-1]]
+            assert len(places) == 3 and all(p in pts for p in places), cells
+            total = sum(pts[p] * (2 if i == 2 else 1) for i, p in enumerate(places))
             assert int(cells[-1]) == total, (cells, total)
         no_overflow(state["guest"], "finale on a phone")
         return f"champion: {h.inner_text('[data-testid=champion]')}"
@@ -376,7 +381,7 @@ with sync_playwright() as p:
     @check("18. Shareable recap (copy + WhatsApp link)")
     def t18():
         h = state["host"]
-        text = h.inner_text("[data-testid=recap-text]")
+        text = h.text_content("[data-testid=recap-text]")
         assert "Test night" in text and state["code"] in text and "champion" in text.lower(), text
         h.click("[data-testid=copy-recap]")
         clip = h.evaluate("navigator.clipboard.readText()")

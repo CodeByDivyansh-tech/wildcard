@@ -25,6 +25,10 @@ export interface RoomData {
   party: PartyState | null;
   partyDraft: PartyDraft | null;
   votes: Record<string, GameId>;
+  voteOpen: boolean;
+  /** Player ids sitting out the current party game. Empty for single games. */
+  resting: string[];
+  partyWins: Record<string, number>;
   stats: Record<string, PlayerStats>;
   achievements: Record<string, string[]>;
   challenge: DailyChallenge;

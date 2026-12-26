@@ -385,9 +385,11 @@ with sync_playwright() as p:
         h.locator("[data-testid=to-lobby]").locator("visible=true").first.click()
         h.wait_for_selector("[data-testid=lobby-party]")
         h.locator("[data-testid=lobby-party]").click()
-        h.wait_for_selector("[data-testid=party-room]")
+        h.wait_for_selector("[data-testid=party-editor]")
         for gid in ["memory", "tiles"]:
             h.locator(f"[role=group][aria-label='Games to add'] [data-game={gid}]").click()
+        h.click("[data-testid=party-done]")
+        h.wait_for_selector("[data-testid=party-room]")
         g.locator("[data-testid=ready]").locator("visible=true").first.click()
         start = h.locator("[data-testid=start-party]").locator("visible=true").first
         expect(start).to_be_enabled(timeout=10000)

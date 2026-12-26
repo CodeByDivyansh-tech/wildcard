@@ -58,6 +58,13 @@ The homepage is dark in both themes, because its backgrounds are made of light. 
 - Words come first: the background is dimmed behind the headline. `tests/e2e_home.py` measures it (3:1 or better for the headline, 4.5:1 for small text).
 - One moving background on screen at a time. Nothing else on the site glows.
 
+## The room
+
+- One table (`.table-felt`), dark in both themes, lit in the colour of the chosen game's family. Friends sit around it; the game, or tonight's hand of games, lies in the middle.
+- One main button (`ActionBar`): Start for the host, Ready for everyone else. Under the thumb on phones, at the top of the side column on wide screens.
+- Everything that can be set lives in Room options. Votes appear when the host asks for one; history appears after something has been played.
+- Between games the table of points comes first: it opens in the old order, then the rows move. What's next, and who rests, sits beside it.
+
 ## Pictures
 
 Covers are real captures of the games, made by `tests/capture_posters.py`. Run it again whenever a game's look changes, then `tests/capture_share_image.py` for the picture shown in WhatsApp. `GameArt` holds small line icons for places under 48 px, where a picture can't be read.

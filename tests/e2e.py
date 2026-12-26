@@ -183,8 +183,10 @@ def main():
         @check("4/5. A full Ludo match vs a Hard computer completes, with a verifiable dice seed")
         def t4():
             a, code = host_room(FAST, "Asha", "ludo")
+            a.click("[data-testid=open-options]")
             a.locator("[role=radio]", has_text="2 · Quick").click()
             a.locator("[role=radio]", has_text="Hard").click()
+            a.click("[data-testid=options-done]")
             a.click("[data-testid=add-bot]")
             a.wait_for_selector("[data-bot='1']")
             visible(a, "[data-testid=start]").click()
@@ -210,7 +212,9 @@ def main():
         def t7():
             a, code = host_room(NORMAL, "Asha", "race")
             a.locator("[data-testid=car-picker] [role=radio]", has_text="Rocket").click()
+            a.click("[data-testid=open-options]")
             a.locator("[role=radio]", has_text="1 lap").click()
+            a.click("[data-testid=options-done]")
             b = join_room(NORMAL, code, "Bilal")  # phone
             c = join_room(NORMAL, code, "Chitra", 844, 390, True)  # phone, landscape
             b.locator("[data-testid=car-picker] [role=radio]", has_text="Buggy").click()
@@ -257,8 +261,10 @@ def main():
         @check("10/11/12. Race finishes with server rankings; rematch; back to the room; browser back")
         def t10():
             a, code = host_room(FAST, "Asha", "race")
+            a.click("[data-testid=open-options]")
             a.locator("[role=radio]", has_text="1 lap").click()
             a.locator("[role=radio]", has_text="Hard").click()
+            a.click("[data-testid=options-done]")
             a.click("[data-testid=add-bot]")
             a.wait_for_selector("[data-bot='1']")
             b = join_room(FAST, code, "Bilal")

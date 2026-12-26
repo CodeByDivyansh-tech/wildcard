@@ -201,7 +201,7 @@ describe("challenge rounds over the network", () => {
     const stop = playOut(seats);
     for (let i = 0; i < 4; i++) {
       const s = await host.until((x) => x.phase === "FINISHED" && x.party!.rounds[i].status === "done", 60000);
-      for (const p of s.lastResult!.placings) expect(p.partyPoints).toBe([10, 7, 5, 2][p.place - 1]);
+      for (const p of s.lastResult!.placings) expect(p.partyPoints).toBe([10, 7, 5, 2][p.place - 1] * (i === 3 ? 2 : 1)); // the last game counts double
       if (i < 3) host.room.send("nextParty", {});
     }
     stop();

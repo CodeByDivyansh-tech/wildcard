@@ -1,6 +1,6 @@
 import type { ClashMatch } from "@toli/shared";
 import type { GameContext, GameController } from "../types";
-import { fmt } from "./util";
+import { fmt, inGame } from "./util";
 
 const BOT_REACTION = { easy: [300, 560], medium: [250, 450], hard: [215, 360] } as const;
 
@@ -16,7 +16,7 @@ export class ClashGame implements GameController {
   constructor(private ctx: GameContext) {}
 
   start() {
-    const ids = this.ctx.data.players.filter((p) => !p.left).map((p) => p.id);
+    const ids = inGame(this.ctx.data).map((p) => p.id);
     this.m = {
       kind: "clash",
       round: 1,
@@ -89,11 +89,15 @@ export class ClashGame implements GameController {
   private end() {
     const m = this.m;
     const ranked = Object.keys(m.scores).sort((a, b) => m.scores[b] - m.scores[a] || (m.bestMs[a] ?? 9e9) - (m.bestMs[b] ?? 9e9));
+    // Level on points and on best time (or nobody tapped in time) is a tie, not first and second.
+    const level = (a: string, b: string) => m.scores[a] === m.scores[b] && m.bestMs[a] === m.bestMs[b];
+    const places: number[] = [];
+    ranked.forEach((id, i) => places.push(i && level(id, ranked[i - 1]) ? places[i - 1] : i + 1));
     const fastest = Object.entries(m.bestMs).sort((a, b) => a[1] - b[1])[0];
     const fastName = fastest ? this.ctx.data.players.find((p) => p.id === fastest[0])?.name : null;
     this.ctx.finish({
       game: "clash",
-      placings: ranked.map((id, i) => ({ playerId: id, place: i + 1, detail: `${m.scores[id]} pts${m.bestMs[id] ? ` · best ${m.bestMs[id]} ms` : ""}` })),
+      placings: ranked.map((id, i) => ({ playerId: id, place: places[i], detail: `${m.scores[id]} pts${m.bestMs[id] ? ` · best ${m.bestMs[id]} ms` : ""}` })),
       stats: [
         { label: "Rounds", value: String(m.rounds) },
         { label: "Fastest tap", value: fastest ? `${fastest[1]} ms · ${fastName}` : "—" },

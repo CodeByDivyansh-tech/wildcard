@@ -248,7 +248,7 @@ export function RoomHeader({
                 {room.name}
               </div>
               <div className="text-xs font-semibold text-ink-3">
-                {t("roomCode")}{" "}
+                <span className="max-[379px]:sr-only">{t("roomCode")}</span>{" "}
                 <span className="font-display tabular tracking-[0.12em] text-accent-text">
                   {room.code}
                 </span>
@@ -396,6 +396,11 @@ export function MuteButton() {
       onClick={() => setMuted(!muted)}
     />
   );
+}
+
+/** The screen's one main action: under your thumb on phones, in the side column on wide screens. The page leaves room for it with `pb-32`. */
+export function ActionBar({ children }: { children: ReactNode }) {
+  return <div className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:border-t max-lg:border-line max-lg:bg-bg max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(12px,env(safe-area-inset-bottom))]">{children}</div>;
 }
 
 export function BottomBar({ children }: { children: ReactNode }) {

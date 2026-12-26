@@ -21,28 +21,47 @@ export function person(room: RoomState, id: string): Person {
 
 export const winnersOf = (r: PartyRound) => (r.placings ?? []).filter((p) => p.place === 1).map((p) => p.playerId);
 
-/** Standings before the most recent finished game, to show who moved up. */
-export function previousRanks(party: PartyState): Record<string, number> {
+/** The table before the most recent finished game: where everyone stood, so rows can move to where they stand now. */
+export function previousTable(party: PartyState): Record<string, { index: number; rank: number; points: number }> {
   const lastDone = [...party.rounds.keys()].filter((i) => party.rounds[i].status === "done").pop();
   if (lastDone === undefined) return {};
-  // After the first game everyone was level on 0, so there is no "movement" to show yet.
-  if (party.rounds.filter((r) => r.status === "done").length < 2) return {};
   const before = party.rounds.map((r, i) => (i === lastDone ? { ...r, status: "pending" as const } : r));
-  return Object.fromEntries(computeStandings(before, Object.keys(party.people)).map((s) => [s.playerId, s.rank]));
+  return Object.fromEntries(computeStandings(before, Object.keys(party.people), Object.keys(party.people).filter((id) => party.people[id].isBot)).map((s, index) => [s.playerId, { index, rank: s.rank, points: s.points }]));
 }
 
 export const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
+
+export const championsOf = (p: PartyState) => p.standings.filter((s) => s.rank === 1 && s.points > 0);
+
+/** Everyone who played shared first place. */
+export const isDraw = (r: PartyRound) => !!r.placings?.length && r.placings.every((p) => p.place === 1);
+
+/** One good thing each person did tonight: a win if they have one, otherwise their best place. */
+export function bestMoment(party: PartyState, id: string): string | null {
+  const mine = party.rounds.flatMap((r) => {
+    const pl = r.status === "done" ? r.placings?.find((x) => x.playerId === id) : undefined;
+    return pl ? [{ game: gameById(r.game).name, place: pl.place, points: pl.points, draw: isDraw(r) }] : [];
+  });
+  if (!mine.length) return null;
+  // A game everyone drew is nobody's win.
+  const real = mine.filter((x) => !x.draw);
+  if (!real.length) return `Drew ${mine[0].game}`;
+  const top = Math.min(...real.map((x) => x.place));
+  const best = real.filter((x) => x.place === top).sort((a, b) => b.points - a.points).map((x) => x.game);
+  const games = best.length > 1 ? `${best.slice(0, -1).join(", ")} and ${best.at(-1)}` : best[0];
+  return top === 1 ? `Won ${games}` : `${ordinal(top)} in ${games}`;
+}
 
 /** A plain-text recap for the group chat. */
 export function recapText(room: RoomState, link: string): string {
   const p = room.party!;
   const name = (id: string) => person(room, id).name;
-  const champs = p.standings.filter((s) => s.rank === 1);
+  const champs = championsOf(p);
   const lines = [
     `🏆 ${p.title} · Wildcard Game Party`,
     champs.length > 1 ? `Joint champions: ${champs.map((c) => name(c.playerId)).join(" & ")} (${champs[0].points} pts)` : champs[0] ? `Champion: ${name(champs[0].playerId)} (${champs[0].points} pts)` : "No games finished",
     "",
-    ...p.standings.map((s) => `${s.rank}. ${name(s.playerId)} · ${s.points} pts`),
+    ...p.standings.map((s) => `${s.rank || "CPU"}${s.rank ? "." : ""} ${name(s.playerId)} · ${s.points} pts`),
     "",
     "Games:",
     ...p.rounds.map((r, i) => {

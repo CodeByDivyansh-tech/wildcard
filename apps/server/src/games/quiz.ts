@@ -1,6 +1,6 @@
 import { Quiz, type QuizMatch } from "@toli/shared";
 import type { GameContext, GameController } from "../types";
-import { fmt } from "./util";
+import { fmt, inGame } from "./util";
 
 const BOT_RIGHT = { easy: 0.45, medium: 0.65, hard: 0.85 } as const;
 
@@ -22,7 +22,7 @@ export class QuizGame implements GameController {
   constructor(private ctx: GameContext) {}
 
   start() {
-    const ids = this.ctx.data.players.filter((p) => !p.left).map((p) => p.id);
+    const ids = inGame(this.ctx.data).map((p) => p.id);
     const { quizCategories, quizRounds } = this.ctx.data.settings;
     this.questions = Quiz.pickQuestions(quizCategories.length ? quizCategories : (Object.keys(Quiz.QUIZ_CATEGORIES) as Quiz.QuizCategory[]), quizRounds, Math.random);
     this.m = {

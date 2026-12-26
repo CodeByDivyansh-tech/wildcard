@@ -165,7 +165,7 @@ export function ImposterView({
         )}
         {!playing && (
           <p className="rounded-[16px] bg-surface-2 p-3 text-sm font-semibold text-ink-2">
-            You joined after this round started: you're watching. Roles stay
+            You're watching this one. Roles stay
             secret.
           </p>
         )}

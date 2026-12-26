@@ -6,10 +6,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, type Room } from "@colyseus/sdk";
 import { createHash } from "node:crypto";
-import { Carrom, Pool, Snakes, type PoolMatch, type CarromMatch, type ImposterMatch, type QuizMatch, type RoomState, type ServerEvent, type SnakesMatch, type ClashMatch } from "@toli/shared";
+import { Carrom, Ludo, Pool, Race, Snakes, type PoolMatch, type CarromMatch, type ImposterMatch, type QuizMatch, type RoomState, type ServerEvent, type SnakesMatch, type ClashMatch } from "@toli/shared";
 import { rollFromSeed } from "./games/ludo";
 
 process.env.TOLI_FAST = "1";
+process.env.CREATE_LIMIT = "60"; // this file opens many rooms from one address; the limit itself is tested in server.test.ts
 const PORT = 3998;
 const BASE = `http://127.0.0.1:${PORT}`;
 let server: { gracefullyShutdown(exit?: boolean): Promise<void> };
@@ -27,20 +28,22 @@ interface Seat {
   state: RoomState | null;
   events: ServerEvent[];
   raw: string[];
+  guestId: string;
   me(): RoomState["players"][number];
   until(pred: (s: RoomState) => boolean, ms?: number): Promise<RoomState>;
 }
 
 let guest = 0;
-async function join(code: string, name: string): Promise<Seat> {
+async function join(code: string, name: string, as?: string): Promise<Seat> {
   const client = new Client(`ws://127.0.0.1:${PORT}`);
-  const guestId = `p2_guest_${name}_${++guest}_xxxxxxxx`;
+  const guestId = as ?? `p2_guest_${name}_${++guest}_xxxxxxxx`;
   const room = await client.joinById(code, { name, face: "smile", guestId });
   const seat: Seat = {
     room,
     state: null,
     events: [],
     raw: [],
+    guestId,
     me: () => seat.state!.players.find((p) => p.isYou)!,
     until: (pred, ms = 30000) =>
       new Promise((resolve, reject) => {
@@ -66,7 +69,11 @@ async function join(code: string, name: string): Promise<Seat> {
     seat.events.push(e);
     seat.raw.push(JSON.stringify(e));
   });
-  room.onMessage("race.snap", () => {});
+  // In a race, each person steers from the last picture the server sent them.
+  room.onMessage("race.snap", (snap: Race.RaceSnapshot) => {
+    const car = seat.state?.match?.kind === "race" && snap.cars[seat.me().id];
+    if (car && auto.has(seat)) room.send("race.input", Race.botInput(Race.unsnap(car), "hard", Race.TRACK, 0));
+  });
   await seat.until(() => true);
   return seat;
 }
@@ -90,7 +97,9 @@ async function room(n: number, bots = 0) {
 }
 
 /** Each person plays their own turns in whatever game is on, until the match ends. */
+const auto = new Set<Seat>();
 function autoplay(seats: Seat[]) {
+  seats.forEach((s) => auto.add(s));
   let stop = false;
   const sent = new Map<Seat, number>();
   const tick = async () => {
@@ -108,6 +117,10 @@ function autoplay(seats: Seat[]) {
           s.room.send("pool.shot", { shot: Pool.botShot(m.state, "medium"), turnNo: m.state.turnNo });
         }
         if (m.kind === "quiz" && m.stage === "ask" && !m.answered.includes(me)) s.room.send("quiz.answer", { index: m.index, choice: Math.floor(Math.random() * 4) });
+        if (m.kind === "ludo" && m.seatPlayers[m.state.turn] === me && m.state.winner === null) {
+          if (m.state.awaitingMove) s.room.send("ludo.move", { token: Ludo.botChoose(m.state, "medium"), turnNo: m.state.turnNo });
+          else s.room.send("ludo.roll", { turnNo: m.state.turnNo });
+        }
         if (m.kind === "clash" && m.stage === "go" && m.times[me] === null) s.room.send("clash.tap", { round: m.round });
         if (m.kind === "imposter") {
           if (m.phase === "clues" && m.alive.includes(me) && !m.done.includes(me)) s.room.send("imposter.clue", { text: "Something" });
@@ -118,7 +131,10 @@ function autoplay(seats: Seat[]) {
     }
   };
   void tick();
-  return () => (stop = true);
+  return () => {
+    stop = true;
+    auto.clear();
+  };
 }
 
 describe("new games over the network", () => {
@@ -306,11 +322,15 @@ describe("Game Party over the network", () => {
     host.room.send("partySetup", { title: "Too many", queue: ["clash", "quiz", "snakes", "race", "ludo", "imposter", "carrom"], targetMinutes: 20 });
     await wait(150);
     expect(rejected(host, /isn't allowed/)).toBe(true); // more than 6 never passes the schema
-    host.room.send("partySetup", { title: "Night", queue: ["clash", "carrom"], targetMinutes: 20 });
+    // A party for five can't include a game for two: less than half would play.
+    host.room.send("addBot", {});
+    host.room.send("addBot", {});
+    await host.until((s) => s.players.length === 5);
+    host.room.send("partySetup", { title: "Night", queue: ["clash", "four"], targetMinutes: 20 });
     await host.until((s) => s.partyDraft?.title === "Night");
     host.room.send("startParty", {});
     await wait(150);
-    expect(rejected(host, /Carrom needs exactly 2 or 4/)).toBe(true);
+    expect(rejected(host, /Four in a Row seats only 2/)).toBe(true);
     host.room.send("partySetup", { title: "Night", queue: ["clash"], targetMinutes: 20 });
     await wait(100);
     host.room.send("startParty", {});
@@ -334,8 +354,9 @@ describe("Game Party over the network", () => {
       const s = await host.until((x) => x.phase === "FINISHED" && x.party!.rounds[i].status === "done", 60000);
       games.push(s.lastResult!.game);
       expect(s.code).toBe(code); // same room, same code throughout
-      // Party Points come from places: 10 / 7 / 5.
-      for (const pl of s.lastResult!.placings) expect(pl.partyPoints).toBe([10, 7, 5, 2][pl.place - 1]);
+      // Party Points come from places: 10 / 7 / 5, and the last game counts double.
+      for (const pl of s.lastResult!.placings) expect(pl.partyPoints).toBe([10, 7, 5, 2][pl.place - 1] * (i === 2 ? 2 : 1));
+      expect(s.party!.rounds[i].weight).toBe(i === 2 ? 2 : 1);
       if (i < 2) {
         seats[1].room.send("nextParty", {});
         await wait(100);
@@ -352,8 +373,12 @@ describe("Game Party over the network", () => {
       const sum = p.rounds.flatMap((r) => r.placings ?? []).filter((x) => x.playerId === st.playerId).reduce((a, b) => a + b.points, 0);
       expect(st.points).toBe(sum);
     }
-    expect(p.standings[0].rank).toBe(1);
-    expect(p.awards.find((a) => a.id === "champion")).toBeTruthy();
+    expect(p.standings.filter((x) => x.rank > 0)[0].rank).toBe(1);
+    const champ = p.awards.find((a) => a.id === "champion")!;
+    // Two friends and a computer: the computer scores, but only a friend can win.
+    expect(p.standings.find((x) => p.people[x.playerId].isBot)!.rank).toBe(0);
+    expect(champ.playerIds.every((id) => !p.people[id].isBot)).toBe(true);
+    expect(fin.partyWins).toEqual(Object.fromEntries(champ.playerIds.map((id) => [id, 1])));
     expect(Object.keys(p.people)).toHaveLength(3);
     expect(fin.challenge.date).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(Object.values(fin.achievements).flat()).toContain("champion");
@@ -364,18 +389,25 @@ describe("Game Party over the network", () => {
     host.room.send("endParty", {});
     const ended = await host.until((x) => !!x.party?.finished && x.party.replay === 1);
     expect(ended.party!.rounds.every((r) => r.status !== "pending")).toBe(true);
+    // Same friends, a new hand of games. A bad hand is refused.
+    host.room.send("replayParty", { queue: ["clash", "clash"] });
+    await wait(150);
+    expect(rejected(host, /once/)).toBe(true);
+    host.room.send("replayParty", { queue: ["quiz", "clash"] });
+    const fresh = await host.until((x) => x.party?.replay === 2 && !x.party.finished);
+    expect(fresh.party!.queue).toEqual(["quiz", "clash"]);
+    expect(fresh.partyWins).toEqual(fin.partyWins); // wins last the whole night
     for (const s of seats) await s.room.leave();
   }, 180000);
 
   it("handles someone leaving mid-party: their seat is played out, points kept, an incompatible game is skipped with a reason", async () => {
-    const { code } = await createRoom({ partyDraft: { title: "Four of us", queue: ["clash", "carrom", "quiz"], targetMinutes: 20 } });
+    const { code } = await createRoom({ partyDraft: { title: "Three of us", queue: ["clash", "imposter", "quiz"], targetMinutes: 20 } });
     const a = await join(code, "Asha");
     const b = await join(code, "Bilal");
     b.room.send("ready", { ready: true });
     a.room.send("addBot", {});
-    a.room.send("addBot", {});
-    await a.until((s) => s.players.length === 4 && s.phase === "READY");
-    expect(a.state!.partyDraft?.queue).toEqual(["clash", "carrom", "quiz"]); // the home-page playlist arrived with the room
+    await a.until((s) => s.players.length === 3 && s.phase === "READY");
+    expect(a.state!.partyDraft?.queue).toEqual(["clash", "imposter", "quiz"]); // the home-page playlist arrived with the room
     a.room.send("startParty", {});
     await a.until((s) => s.match?.kind === "clash");
     const bilalId = b.me().id;
@@ -385,9 +417,9 @@ describe("Game Party over the network", () => {
     expect(s1.lastResult!.placings.some((x) => x.playerId === bilalId)).toBe(true); // the server finished their seat
     expect(s1.party!.people[bilalId].gone).toBe(true);
     a.room.send("nextParty", {});
-    // Now 3 players: Carrom can't run, so it is skipped with a reason and the quiz starts.
+    // Now 2 players: Imposter can't run, so it is skipped with a reason and the quiz starts.
     const s2 = await a.until((s) => s.match?.kind === "quiz");
-    expect(s2.party!.rounds[1]).toMatchObject({ status: "skipped", reason: expect.stringMatching(/exactly 2 or 4/) });
+    expect(s2.party!.rounds[1]).toMatchObject({ status: "skipped", reason: expect.stringMatching(/at least 3 players/) });
     expect(a.events.some((e) => e.type === "party.skipped")).toBe(true);
     const fin = await a.until((s) => !!s.party?.finished, 60000);
     stop();
@@ -397,15 +429,87 @@ describe("Game Party over the network", () => {
     await a.room.leave();
   }, 150000);
 
+  it("five friends play Race, Carrom and Ludo in one party: everyone races, one rests each time, nobody loses by resting", async () => {
+    const { seats, host } = await room(5);
+    host.room.send("settings", { settings: { raceLaps: 1, ludoTokens: 2 } });
+    host.room.send("partySetup", { title: "Five of us", queue: ["race", "carrom", "ludo"], targetMinutes: 30 });
+    host.room.send("startParty", {});
+    const first = await host.until((s) => s.match?.kind === "race");
+    expect((first.match as { grid: string[] }).grid).toHaveLength(5);
+    // The plan for the whole party is visible from the start.
+    const plan = first.party!.rounds.map((x) => x.resting!);
+    expect(plan.map((x) => x.length)).toEqual([0, 1, 1]);
+    expect(plan[1][0]).not.toBe(plan[2][0]);
+    const stop = autoplay(seats);
+    const dropped = seats[1];
+    for (let i = 0; i < 3; i++) {
+      const s = await host.until((x) => x.phase === "PLAYING" && x.party!.index === i && !!x.match, 60000);
+      const out = s.party!.rounds[i].resting!;
+      expect(s.resting).toEqual(out);
+      expect(s.players.filter((x) => !x.playing).map((x) => x.id)).toEqual(out);
+      // In the second game somebody's phone loses the connection and comes back to the same seat.
+      if (i === 1) {
+        const id = dropped.me().id;
+        dropped.room.connection.close();
+        await host.until((x) => x.players.find((q) => q.id === id)!.connection !== "online");
+        await host.until((x) => x.players.find((q) => q.id === id)!.connection === "online", 20000);
+      }
+      const done = await host.until((x) => x.party!.rounds[i].status === "done", 240000);
+      const round = done.party!.rounds[i];
+      const table = i === 0 ? [10, 7, 5, 3, 1] : [10, 7, 5, 2];
+      for (const pl of round.placings!) expect(pl.points).toBe(table[pl.place - 1] * (i === 2 ? 2 : 1));
+      expect(round.placings!.map((x) => x.playerId).sort()).toEqual(s.players.filter((x) => !out.includes(x.id)).map((x) => x.id).sort());
+      if (i < 2) host.room.send("nextParty", {});
+    }
+    stop();
+    const p = (await host.until((x) => !!x.party?.finished)).party!;
+    expect(p.standings).toHaveLength(5);
+    for (const st of p.standings) {
+      // Check the table by hand: what they scored, plus their own average for each rest.
+      const mine = p.rounds.map((x) => ({ w: x.weight ?? 1, rest: x.resting!.includes(st.playerId), pts: x.placings!.find((q) => q.playerId === st.playerId)?.points ?? 0 }));
+      const played = mine.filter((x) => !x.rest);
+      const avg = played.reduce((t, x) => t + x.pts / x.w, 0) / played.length;
+      const rest = mine.filter((x) => x.rest).reduce((t, x) => t + Math.round(avg * x.w), 0);
+      expect(st.points, JSON.stringify(mine)).toBe(played.reduce((t, x) => t + x.pts, 0) + rest);
+      expect(st.played + st.rested).toBe(3);
+    }
+    for (const s of seats) await s.room.leave();
+  }, 600000);
+
+  it("someone who leaves for good and comes back is still the same player, with the same points", async () => {
+    const { code, seats, host } = await room(3);
+    host.room.send("partySetup", { title: "Come back", queue: ["clash", "quiz"], targetMinutes: 15 });
+    host.room.send("startParty", {});
+    const stop = autoplay(seats);
+    await host.until((s) => s.phase === "FINISHED" && s.party!.rounds[0].status === "done", 60000);
+    const c = seats[2], id = c.me().id, had = c.state!.party!.standings.find((x) => x.playerId === id)!.points;
+    await c.room.leave();
+    await host.until((s) => s.players.length === 2 && s.party!.people[id].gone);
+    const again = await join(code, "Chitra", c.guestId);
+    expect(again.me().id).toBe(id);
+    const s = await host.until((x) => !x.party!.people[id].gone);
+    expect(s.party!.standings.find((x) => x.playerId === id)!.points).toBe(had);
+    expect(Object.keys(s.party!.people)).toHaveLength(3);
+    stop();
+    for (const x of [host, seats[1], again]) await x.room.leave();
+  }, 90000);
+
   it("lobby votes for the next game are shared and cleared when a match starts", async () => {
     const { seats, host } = await room(2);
+    // No vote until the host asks for one, and only the host can ask.
+    seats[1].room.send("vote", { game: "quiz" });
+    seats[1].room.send("askVote", { open: true });
+    await wait(150);
+    expect(rejected(seats[1], /hasn't asked/) && rejected(seats[1], /Only the host/)).toBe(true);
+    host.room.send("askVote", { open: true });
+    await seats[1].until((x) => x.voteOpen);
     seats[1].room.send("vote", { game: "quiz" });
     host.room.send("vote", { game: "quiz" });
     const s = await host.until((x) => Object.keys(x.votes).length === 2);
     expect(Object.values(s.votes)).toEqual(["quiz", "quiz"]);
     host.room.send("select", { game: "clash" });
     host.room.send("start", {});
-    await host.until((x) => x.phase === "STARTED" && Object.keys(x.votes).length === 0);
+    await host.until((x) => x.phase === "STARTED" && Object.keys(x.votes).length === 0 && !x.voteOpen);
     const stop = autoplay(seats);
     const end = await host.until((x) => x.phase === "FINISHED", 30000);
     stop();

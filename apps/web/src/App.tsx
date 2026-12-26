@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, type ReactNode } from "react";
 import { wakeServer } from "./lib/server";
 import { Avatar } from "./design/Avatar";
 import { ToastProvider, useToast } from "./design/Toast";
@@ -103,6 +103,15 @@ function titleFor(r: Route) {
 function PhaseRouter() {
   const room = useRoom();
   const route = useRoute();
+  // Warming up in a solo game, or looking around, when the host starts: come to the match with everyone else.
+  const before = useRef(room?.phase);
+  useEffect(() => {
+    const was = before.current;
+    before.current = room?.phase;
+    const waiting = was === "WAITING" || was === "READY";
+    const started = room?.phase === "STARTED" || room?.phase === "PLAYING";
+    if (waiting && started && ["landing", "games", "game", "arcade", "partyBuilder"].includes(route.name)) navigate(`/room/${room!.code}/play`);
+  }, [room, route.name]);
   useEffect(() => {
     if (!room || !("code" in route) || route.code !== room.code || route.name === "join") return;
     const want =

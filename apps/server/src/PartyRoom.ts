@@ -3,7 +3,9 @@ import { Room, type Client } from "@colyseus/core";
 import {
   GAME_INFO,
   awards as partyAwards,
-  incompatibility,
+  partyFit,
+  partySeats,
+  planBench,
   scoreRound,
   standings as partyStandings,
   validatePlaylist,
@@ -64,6 +66,8 @@ export class PartyRoom extends Room {
   private flushQueued = false;
   private banned = new Set<string>();
   private log = new SessionLog();
+  /** Seats of friends who left, so someone who comes back tonight is still the same player: same points, same colour. */
+  private former = new Map<string, { id: string; color: PlayerColor }>();
 
   onCreate(opts: CreateOptions) {
     this.roomId = opts.code;
@@ -91,6 +95,9 @@ export class PartyRoom extends Room {
       party: null,
       partyDraft: opts.partyDraft ?? null,
       votes: {},
+      voteOpen: false,
+      resting: [],
+      partyWins: {},
       stats: {},
       achievements: {},
       challenge: challengeFor(today()),
@@ -137,14 +144,17 @@ export class PartyRoom extends Room {
       existing.sessionId = client.sessionId;
       existing.connection = "online";
       existing.left = false;
+      const kept = this.data.party?.people[existing.id];
+      if (kept) kept.gone = false;
       this.event({ type: "back", name: existing.name }, undefined, client);
       this.game?.presence?.(existing.id);
     } else {
+      const was = this.former.get(o.guestId);
       const p: SPlayer = {
-        id: `p_${randomBytes(5).toString("hex")}`,
+        id: was?.id ?? `p_${randomBytes(5).toString("hex")}`,
         name: this.uniqueName(o.name.trim().slice(0, 16) || "Player"),
         face: o.face,
-        color: this.freeColor(),
+        color: was && !this.data.players.some((x) => x.color === was.color) ? was.color : this.freeColor(),
         isHost: !this.data.players.some((x) => x.isHost && !x.isBot),
         ready: false,
         connection: "online",
@@ -157,8 +167,11 @@ export class PartyRoom extends Room {
       };
       p.car.color = p.color;
       this.data.players.push(p);
+      const kept = this.data.party?.people[p.id];
+      if (kept) Object.assign(kept, { name: p.name, face: p.face, color: p.color, gone: false });
       this.event({ type: "joined", name: p.name, face: p.face, color: p.color, bot: false }, undefined, client);
     }
+    this.planRest();
     this.recomputePhase();
     this.dirty();
   }
@@ -204,6 +217,7 @@ export class PartyRoom extends Room {
   }
 
   private removePlayer(p: SPlayer) {
+    if (p.guestId) this.former.set(p.guestId, { id: p.id, color: p.color });
     const inMatch = this.game && this.data.phase === "PLAYING" && this.isParticipant(p.id);
     if (inMatch) {
       // Keep the seat so the match can finish fairly: the server plays it from now on.
@@ -216,6 +230,7 @@ export class PartyRoom extends Room {
     delete this.data.votes[p.id];
     const person = this.data.party?.people[p.id];
     if (person) person.gone = true;
+    this.planRest();
     if (p.isHost) {
       p.isHost = false;
       const next = this.data.players.filter((x) => !x.isBot && !x.left).sort((a, b) => a.joinedAt - b.joinedAt)[0];
@@ -258,8 +273,10 @@ export class PartyRoom extends Room {
         if (!host) return deny("Only the host can pick the game");
         if (!lobby) return;
         if (!GAME_INFO[msg.game].live) return deny("That game is coming soon");
+        // Choosing one game means tonight isn't a party (yet): the playlist goes.
         this.data.selectedGame = msg.game;
         this.data.party = null;
+        this.data.partyDraft = null;
         break;
       case "settings":
         if (!host) return deny("Only the host can change settings");
@@ -389,12 +406,15 @@ export class PartyRoom extends Room {
           party.rounds[party.index] = { ...party.rounds[party.index], status: "abandoned", reason: "Stopped by the host" };
           this.data.lastResult = null;
           this.data.phase = "FINISHED";
+          this.data.resting = [];
           if (!this.pendingRounds()) this.finishParty();
+          else this.planRest();
         } else if (this.data.phase === "FINISHED") {
           const next = party.rounds.findIndex((r, i) => i > party.index && r.status === "pending");
           if (next < 0) return;
           party.rounds[next] = { ...party.rounds[next], status: "skipped", reason: "Skipped by the host" };
           if (!this.pendingRounds()) this.finishParty();
+          else this.planRest();
         }
         break;
       }
@@ -416,15 +436,25 @@ export class PartyRoom extends Room {
         const party = this.data.party;
         if (!host) return deny("Only the host can start a rematch");
         if (this.data.phase !== "FINISHED" || !party?.finished) return;
-        const errs = validatePlaylist(party.queue, this.activePlayers().length);
+        const queue = msg.queue ?? party.queue;
+        const errs = validatePlaylist(queue, this.activePlayers().length);
         if (errs.length) return deny(errs[0]);
         const why = this.readiness(true);
         if (why) return deny(why);
-        this.beginParty({ title: party.title, queue: party.queue, targetMinutes: party.targetMinutes }, party.replay + 1);
+        this.data.partyDraft = { title: party.title, queue, targetMinutes: party.targetMinutes };
+        this.beginParty(this.data.partyDraft, party.replay + 1);
         return;
+      }
+      case "askVote": {
+        if (!host) return deny("Only the host can ask for a vote");
+        if (!lobby) return;
+        this.data.voteOpen = msg.open;
+        this.data.votes = {};
+        break;
       }
       case "vote": {
         if (!lobby) return;
+        if (!this.data.voteOpen) return deny("The host hasn't asked for a vote");
         if (msg.game === null) delete this.data.votes[p.id];
         else if (!GAME_INFO[msg.game].live) return deny("That game is coming soon");
         else this.data.votes[p.id] = msg.game;
@@ -442,6 +472,7 @@ export class PartyRoom extends Room {
         this.endMatch();
         this.data.phase = "WAITING";
         this.data.party = null;
+        this.data.resting = [];
         for (const x of this.data.players) if (!x.isBot) x.ready = false;
         this.dropLeftPlayers();
         break;
@@ -470,8 +501,8 @@ export class PartyRoom extends Room {
 
   /**
    * Can this game start with the people in the room? Single games let extra
-   * people watch (e.g. a fifth person watches Ludo); Game Party is stricter,
-   * because everyone must play every game to score (see validatePlaylist).
+   * people watch (e.g. a fifth person watches Ludo); in a Game Party the bench
+   * decides who sits out, and it changes every game (see planBench).
    */
   private cannotStart(game = this.data.selectedGame, rematch = false): string | null {
     const n = this.activePlayers().length;
@@ -508,10 +539,35 @@ export class PartyRoom extends Room {
       replay,
       people,
     };
-    party.standings = partyStandings([], Object.keys(people));
     this.data.party = party;
+    this.planRest();
+    party.standings = this.table(party);
     party.rounds[0].status = "playing";
-    this.startMatch(party.queue[0]);
+    this.startMatch(party.queue[0], party.rounds[0].resting);
+  }
+
+  /** The standings, with computers scored but not ranked while two or more friends play. */
+  private table(party: PartyState) {
+    const ids = Object.keys(party.people);
+    return partyStandings(party.rounds, ids, ids.filter((id) => party.people[id].isBot));
+  }
+
+  /**
+   * Work out who rests in the games still to come. Done again whenever a game
+   * ends or someone joins or leaves, so everyone always sees the real plan.
+   */
+  private planRest() {
+    const party = this.data.party;
+    if (!party || party.finished) return;
+    const here = this.activePlayers();
+    const rested: Record<string, number> = {};
+    for (const r of party.rounds) if (r.status === "done" || r.status === "playing") for (const id of r.resting ?? []) rested[id] = (rested[id] ?? 0) + 1;
+    const todo = party.rounds.map((r, i) => i).filter((i) => party.rounds[i].status === "pending");
+    // Games that don't suit the group any more will be skipped: leave them out of the plan.
+    const ok = todo.filter((i) => partySeats(party.rounds[i].game, here.length));
+    const bench = planBench(ok.map((i) => party.rounds[i].game), here, rested, party.replay);
+    for (const i of todo) party.rounds[i] = { ...party.rounds[i], resting: [], weight: 1 };
+    ok.forEach((i, k) => (party.rounds[i] = { ...party.rounds[i], resting: bench[k], weight: k === ok.length - 1 && party.rounds.length > 1 ? 2 : 1 }));
   }
 
   private pendingRounds() {
@@ -521,11 +577,12 @@ export class PartyRoom extends Room {
   /** Go to the next game that can still be played with the people in the room. */
   private advanceParty() {
     const party = this.data.party!;
+    this.planRest();
     const n = this.activePlayers().length;
     for (let i = party.index + 1; i < party.rounds.length; i++) {
       const r = party.rounds[i];
       if (r.status !== "pending") continue;
-      const why = incompatibility(r.game, n);
+      const why = partyFit(r.game, n);
       if (why) {
         // Players left or joined since the playlist was made: skip it and say why.
         party.rounds[i] = { ...r, status: "skipped", reason: why };
@@ -537,7 +594,7 @@ export class PartyRoom extends Room {
       party.index = i;
       party.rounds[i] = { ...r, status: "playing" };
       for (const p of this.activePlayers()) party.people[p.id] ??= { name: p.name, face: p.face, color: p.color, isBot: p.isBot, gone: false };
-      this.startMatch(r.game);
+      this.startMatch(r.game, r.resting);
       return;
     }
     this.finishParty();
@@ -547,13 +604,15 @@ export class PartyRoom extends Room {
     const party = this.data.party!;
     party.finished = true;
     party.finishedAt = Date.now();
-    const ids = Object.keys(party.people);
-    party.standings = partyStandings(party.rounds, ids);
-    const names = Object.fromEntries(Object.entries(party.people).map(([id, x]) => [id, x.name]));
-    party.awards = partyAwards(party.rounds, party.standings, names);
+    party.standings = this.table(party);
+    party.awards = partyAwards(party.rounds, party.standings);
     if (party.rounds.some((r) => r.status === "done")) {
       for (const a of party.awards) {
-        if (a.id === "champion") for (const id of a.playerIds) this.award(id, ["champion"]);
+        if (a.id === "champion")
+          for (const id of a.playerIds) {
+            this.award(id, ["champion"]);
+            this.data.partyWins[id] = (this.data.partyWins[id] ?? 0) + 1;
+          }
         if (a.id === "comeback") for (const id of a.playerIds) this.award(id, ["comeback"]);
       }
       this.log.parties += 1;
@@ -576,13 +635,15 @@ export class PartyRoom extends Room {
     return fresh;
   }
 
-  private startMatch(game: GameId) {
+  private startMatch(game: GameId, resting: string[] = []) {
     this.endMatch();
     this.dropLeftPlayers();
+    this.data.resting = resting.filter((id) => this.data.players.some((p) => p.id === id));
     this.data.selectedGame = game;
     this.data.phase = "STARTED";
     this.data.lastResult = null;
     this.data.votes = {};
+    this.data.voteOpen = false;
     this.dirty();
     this.clock.setTimeout(() => {
       if (this.data.phase !== "STARTED") return;
@@ -660,14 +721,16 @@ export class PartyRoom extends Room {
     const party = this.data.party;
     if (party && !party.finished) {
       // Party Points come from placings, never raw game scores; tied places share points.
-      const scored = scoreRound(placings.map((p) => ({ playerId: p.playerId, place: p.place })));
+      const { weight = 1 } = party.rounds[party.index];
+      const scored = scoreRound(placings.map((p) => ({ playerId: p.playerId, place: p.place })), weight);
       for (const pl of placings) pl.partyPoints = scored.find((x) => x.playerId === pl.playerId)!.points;
       for (const pl of placings) {
         const sp = this.data.players.find((x) => x.id === pl.playerId);
         if (sp) party.people[pl.playerId] ??= { name: sp.name, face: sp.face, color: sp.color, isBot: sp.isBot, gone: sp.left };
       }
-      party.rounds[party.index] = { game: r.game, status: "done", placings: scored, durationMs: r.durationMs };
-      party.standings = partyStandings(party.rounds, Object.keys(party.people));
+      party.rounds[party.index] = { game: r.game, status: "done", placings: scored, durationMs: r.durationMs, resting: [...this.data.resting], weight };
+      party.standings = this.table(party);
+      this.planRest();
     }
     this.data.lastResult = result;
     // A short history for this room only (in memory, gone when the room closes).
@@ -756,6 +819,9 @@ export class PartyRoom extends Room {
       party: d.party,
       partyDraft: d.partyDraft,
       votes: d.votes,
+      voteOpen: d.voteOpen,
+      resting: d.resting,
+      partyWins: d.partyWins,
       stats: d.stats,
       achievements: d.achievements,
       challenge: d.challenge,

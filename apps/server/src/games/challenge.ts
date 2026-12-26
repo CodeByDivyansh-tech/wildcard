@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { Challenge, FreeCell, Golf, Memory, Runner, Tiles, type ChallengeMatch, type RoomState } from "@toli/shared";
 import type { GameContext, GameController, SPlayer } from "../types";
-import { fmt } from "./util";
+import { fmt, inGame } from "./util";
 
 type Game = Challenge.ChallengeGame;
 type Level = "easy" | "medium" | "hard";
@@ -28,7 +28,7 @@ export class ChallengeGameController implements GameController {
   ) {}
 
   start() {
-    const ids = this.ctx.data.players.filter((p) => !p.left).map((p) => p.id);
+    const ids = inGame(this.ctx.data).map((p) => p.id);
     const seed = randomInt(1, 2 ** 31);
     this.spec = Challenge.makeSpec(this.game, seed, this.ctx.fast);
     const now = this.ctx.now();

@@ -57,7 +57,7 @@ export function PartyBuilderPage({ add, games, createNow }: { add?: GameId; game
       partyDraft: { title: d.title, queue: d.queue, targetMinutes: d.targetMinutes },
     });
     setBusy(false);
-    if (res.ok) navigate(`/room/${res.code}/party`, { replace: true });
+    if (res.ok) navigate(`/room/${res.code}`, { replace: true });
     else setError(res.reason === "rate_limited" ? "You've made a lot of rooms in a short time. Wait a few minutes and try again." : "Can't reach the game server. Check your connection and try again.");
   };
 

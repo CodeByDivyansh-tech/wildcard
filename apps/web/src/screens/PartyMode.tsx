@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { validatePlaylist } from "@toli/shared";
 import { Button } from "../design/Button";
-import { Icon } from "../design/Icon";
-import { gameById } from "../data/games";
 import { navigate } from "../lib/router";
 import { useSettings } from "../lib/settings";
 import { FavouritesPanel } from "../party/Favourites";
@@ -10,14 +7,12 @@ import type { BuilderDraft } from "../party/favourites";
 import { PartyBuilder } from "../party/PartyBuilder";
 import { useRoomClient } from "../room/RoomProvider";
 import type { RoomState } from "../room/types";
-import { BottomBar, ConnectionBanner, RoomHeader } from "./layout";
-import { BotPanel, InviteCard, PlayerGrid } from "./Lobby";
+import { ActionBar, ConnectionBanner, RoomHeader } from "./layout";
 
 /**
- * The Game Party screen inside a room. The host edits the playlist (sent to
- * the server as a draft) and starts the party; everyone else sees the same
- * playlist, the rules and who's ready. The server checks the playlist again
- * when the host presses Start.
+ * Where the host picks tonight's games. Every change goes to the room as a
+ * draft, so friends see the playlist grow in the lobby. Done goes back there:
+ * the lobby has the one Start button. Guests never need this screen.
  */
 export function PartyMode({ room }: { room: RoomState }) {
   const { t } = useSettings();
@@ -32,101 +27,60 @@ export function PartyMode({ room }: { room: RoomState }) {
     players: n,
     mood: "mixed",
   }));
-  // Guests follow the host's playlist as it changes.
-  const shown: BuilderDraft = me.isHost ? { ...draft, players: n } : { title: server?.title ?? "", queue: server?.queue ?? [], targetMinutes: server?.targetMinutes ?? 30, players: n, mood: "mixed" };
+  const lobby = () => navigate(`/room/${room.code}`);
 
-  // Send the host's edits to the room (debounced), so everyone sees the playlist live.
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (!me.isHost) return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => client.send("partySetup", { title: draft.title, queue: draft.queue, targetMinutes: draft.targetMinutes }), 250);
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
+    if (!me.isHost) navigate(`/room/${room.code}`, { replace: true });
+  }, [me.isHost, room.code]);
+
+  // Wait for a pause in typing before sending, and never lose the last change when leaving.
+  const unsent = useRef<BuilderDraft | null>(null);
+  const change = (d: BuilderDraft) => {
+    setDraft(d);
+    unsent.current = d;
+  };
+  useEffect(() => {
+    const send = () => {
+      const d = unsent.current;
+      unsent.current = null;
+      if (d) client.send("partySetup", { title: d.title, queue: d.queue, targetMinutes: d.targetMinutes });
     };
-  }, [draft.title, draft.queue, draft.targetMinutes, me.isHost, client]);
-
-  const errors = validatePlaylist(shown.queue, n);
-  const guestsNotReady = room.players.filter((p) => !p.isBot && !p.isHost && !p.ready).length;
-  const offline = room.players.some((p) => !p.isBot && p.connection !== "online");
-  const canStart = me.isHost && errors.length === 0 && guestsNotReady === 0 && !offline && draft.queue.join() === (server?.queue ?? []).join();
-  const hint = errors.length
-    ? errors[0]
-    : offline
-      ? "Waiting for everyone to reconnect"
-      : guestsNotReady
-        ? t("waitingFor", { n: guestsNotReady })
-        : `${shown.queue.length} games · one room · first up: ${shown.queue[0] ? gameById(shown.queue[0]).name : "—"}`;
-
-  const actions = me.isHost ? (
-    <div className="flex flex-col gap-2">
-      <Button variant="party" size="lg" full icon="trophy" disabled={!canStart} onClick={() => client.send("startParty")} data-testid="start-party">
-        {t("startParty")}
-      </Button>
-      <p className="text-center text-sm font-semibold text-ink-3" aria-live="polite" data-testid="party-hint">
-        {hint}
-      </p>
-    </div>
-  ) : (
-    <div className="flex flex-col gap-2">
-      <Button variant={me.ready ? "outline" : "primary"} size="lg" full icon={me.ready ? "check" : undefined} onClick={() => client.send("ready", { ready: !me.ready })} aria-pressed={me.ready} data-testid="ready">
-        {me.ready ? t("ready") : t("imReady")}
-      </Button>
-      <p className="text-center text-sm font-semibold text-ink-3">{t("hostWillStart")}</p>
-    </div>
+    const timer = setTimeout(send, 250);
+    return () => clearTimeout(timer);
+  }, [draft, client]);
+  useEffect(
+    () => () => {
+      const d = unsent.current;
+      if (d) client.send("partySetup", { title: d.title, queue: d.queue, targetMinutes: d.targetMinutes });
+    },
+    [client],
   );
 
+  if (!me.isHost) return null;
+  const shown = { ...draft, players: n };
+
   return (
-    <div className="flex min-h-dvh flex-col" data-testid="party-room">
-      <RoomHeader
-        room={room}
-        onLeave={() => navigate(`/room/${room.code}`)}
-        center={
-          <>
-            <div className="flex items-center gap-1.5 text-base leading-tight font-bold">
-              <Icon name="trophy" size={16} className="text-rani-text" /> {t("partyShort")}
-            </div>
-            <div className="truncate text-xs font-semibold text-ink-3">
-              {room.name} · <span className="font-display tracking-[0.12em] text-accent-text">{room.code}</span>
-            </div>
-          </>
-        }
-      />
+    <div className="flex min-h-dvh flex-col" data-testid="party-editor">
+      <RoomHeader room={room} onLeave={lobby} />
       <ConnectionBanner room={room} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-8 lg:px-6">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl leading-tight font-extrabold">{shown.title || (me.isHost ? t("builderTitle") : "Tonight's Game Party")}</h1>
-            <p className="text-ink-2">{t("partyTagline")}</p>
-          </div>
-          <Button variant="ghost" icon="chevronLeft" onClick={() => navigate(`/room/${room.code}`)}>
-            Single game instead
-          </Button>
-        </div>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-32 lg:px-6 lg:pb-8">
+        <h1 className="mb-5 text-2xl leading-tight font-extrabold">{t("tonightsGames")}</h1>
         <PartyBuilder
           draft={shown}
-          onChange={setDraft}
+          onChange={change}
           playersFixed
-          readOnly={!me.isHost}
           side={
             <>
-              <div className="hidden lg:block">{actions}</div>
-              <InviteCard room={room} />
-              {me.isHost && <FavouritesPanel draft={shown} onLoad={(p) => setDraft({ title: p.title, queue: p.queue, targetMinutes: p.targetMinutes, players: n, mood: p.mood, editing: p.id })} />}
+              <ActionBar>
+                <Button variant="primary" size="lg" full icon="check" onClick={lobby} data-testid="party-done">
+                  {t("done")}
+                </Button>
+              </ActionBar>
+              <FavouritesPanel draft={shown} onLoad={(p) => change({ title: p.title, queue: p.queue, targetMinutes: p.targetMinutes, players: n, mood: p.mood, editing: p.id })} />
             </>
           }
         />
-        <section aria-labelledby="pp-h" className="mt-8">
-          <h2 id="pp-h" className="mb-3 text-xl font-extrabold">
-            {t("players")} <span className="text-ink-3">{n}/{room.maxPlayers}</span>
-          </h2>
-          <PlayerGrid room={room} isHost={me.isHost} />
-          <BotPanel room={room} isHost={me.isHost} />
-        </section>
       </main>
-      <div className="lg:hidden">
-        <BottomBar>{actions}</BottomBar>
-      </div>
     </div>
   );
 }

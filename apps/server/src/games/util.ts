@@ -1,8 +1,11 @@
 import type { RoomData, SPlayer } from "../types";
 
+/** Everyone in this game: still in the room, and not resting this round of a party. */
+export const inGame = (data: RoomData) => data.players.filter((p) => !p.left && !data.resting.includes(p.id));
+
 /** Who plays when a game has fewer seats than the room: people first (by when they joined), then computers. */
 export function participants(data: RoomData, max: number): SPlayer[] {
-  const active = data.players.filter((p) => !p.left);
+  const active = inGame(data);
   const humans = active.filter((p) => !p.isBot).sort((a, b) => a.joinedAt - b.joinedAt);
   const bots = active.filter((p) => p.isBot).sort((a, b) => a.joinedAt - b.joinedAt);
   return [...humans, ...bots].slice(0, max);

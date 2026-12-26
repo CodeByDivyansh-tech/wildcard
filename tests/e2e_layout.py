@@ -146,7 +146,7 @@ with sync_playwright() as p:
             pg.wait_for_timeout(150)
         pg.locator("[data-testid=create-party-room]").locator("visible=true").first.click()
         guest(pg, "Asha")
-        pg.wait_for_url(re.compile(r"/room/\w+/party"), timeout=9000)
+        pg.wait_for_url(re.compile(r"/room/\w+$"), timeout=9000)
         code = pg.evaluate("location.hash").split("/")[2]
         # Back must not make a second room.
         pg.go_back(); pg.wait_for_timeout(1500)
@@ -167,7 +167,7 @@ with sync_playwright() as p:
             host.locator("ul[aria-label='Games to add'] li", has_text=n).locator("button").first.click()
             host.wait_for_timeout(120)
         host.locator("[data-testid=create-party-room]").locator("visible=true").first.click()
-        host.wait_for_url(re.compile(r"/room/\w+/party"), timeout=9000)
+        host.wait_for_url(re.compile(r"/room/\w+$"), timeout=9000)
         code = host.evaluate("location.hash").split("/")[2]
         friend.goto(BASE + f"#/join/{code}"); guest(friend, "Bilal")
         friend.locator("[data-testid=ready]").locator("visible=true").first.wait_for(timeout=9000)

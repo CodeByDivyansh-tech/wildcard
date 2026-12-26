@@ -287,6 +287,12 @@ export interface RoomState {
   partyDraft: PartyDraft | null;
   /** Lobby votes for the next game: player id → game. */
   votes: Record<string, GameId>;
+  /** Friends can vote only after the host asks them to. */
+  voteOpen: boolean;
+  /** Friends sitting out the current party game. They can watch. */
+  resting: string[];
+  /** Game Parties won in this room tonight, by player id. */
+  partyWins: Record<string, number>;
   /** This room's session stats and achievements (kept only while the room is open). */
   stats: Record<string, PlayerStats>;
   achievements: Record<string, string[]>;
@@ -322,7 +328,9 @@ export type ClientMessage =
   | { type: "nextParty" }
   | { type: "skipParty" }
   | { type: "endParty" }
-  | { type: "replayParty" }
+  /** Same friends again: the same games, or a new hand of them. */
+  | { type: "replayParty"; queue?: GameId[] }
+  | { type: "askVote"; open: boolean }
   | { type: "vote"; game: GameId | null }
   | { type: "react"; emoji: string }
   | { type: "chat"; text: string }

@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { Imposter, type ImposterMatch, type RoomState } from "@toli/shared";
 import type { GameContext, GameController, SPlayer } from "../types";
-import { fmt } from "./util";
+import { fmt, inGame } from "./util";
 
 const REVEAL_MS = 7000;
 const RESULT_MS = 6000;
@@ -28,7 +28,7 @@ export class ImposterGame implements GameController {
   constructor(private ctx: GameContext) {}
 
   start() {
-    const people = this.ctx.data.players.filter((p) => !p.left);
+    const people = inGame(this.ctx.data);
     const ids = people.map((p) => p.id);
     // Shuffle clue order so the host isn't always first.
     for (let i = ids.length - 1; i > 0; i--) {

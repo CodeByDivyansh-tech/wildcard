@@ -185,7 +185,7 @@ export function ChallengeView({
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {!mine ? (
             <p className="m-3 rounded-[16px] bg-surface-2 p-4 text-sm font-semibold text-ink-2">
-              You joined after this round started, so you're watching. You'll
+              You're watching this round. You'll
               play the next one.
             </p>
           ) : !playing ? (
