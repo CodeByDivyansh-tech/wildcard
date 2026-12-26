@@ -30,7 +30,9 @@ results = []
 OUTSIDE = """() => {
   const vw = document.documentElement.clientWidth, bad = [];
   const seen = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.visibility !== 'hidden' && s.display !== 'none' && r.width > 1 && r.height > 1; };
-  const inScroller = (e) => {               // a row that scrolls sideways on purpose is fine if the row itself fits
+  const inScroller = (e) => {
+    const strip = e.closest('.marquee');      // the moving row of games is wider than the screen on purpose; the row itself must fit
+    if (strip) { const r = strip.getBoundingClientRect(); return r.left >= -1 && r.right <= vw + 1; }               // a row that scrolls sideways on purpose is fine if the row itself fits
     for (let p = e.parentElement; p; p = p.parentElement) {
       const o = getComputedStyle(p).overflowX, r = p.getBoundingClientRect();
       if ((o === 'auto' || o === 'scroll') && p.scrollWidth > p.clientWidth + 1) return r.left >= -1 && r.right <= vw + 1 && p.tagName !== 'MAIN' && !p.querySelector('table');

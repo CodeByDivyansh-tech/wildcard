@@ -45,16 +45,18 @@ One family, **Anek**, for headings, text and Hindi. Eight sizes: 13, 15, 17, 20,
 | `PosterCard` | A game in the library: suit, real picture, name, players and minutes |
 | `GameCard` | Picking a game in a room or a party. Says why when it can't be picked |
 | `Suit`, `WildCard`, `HandArt` | The identity pieces |
-| `GameTable` | The homepage's 3D table: a picture first, 3D when the device can. Homepage only |
+| `HeroTitle`, `ShaderCanvas`, `GlowGroup` | The homepage's moving headline, moving backgrounds and lit card edges. Homepage only |
 | `Hand` | Three games fanned like cards: a Game Party before it starts. Homepage |
 | `SlowServerNote` | Says why, when the server takes more than 4 seconds |
 | `SiteHeader` | Header, plus the tab bar on phones |
 
-## The night table
+## The homepage
 
-The homepage's first screen and header are dark in both themes (`data-theme="dark"` on that part of the page), because the table is lit by a lamp at night. The rest of the site follows the chosen theme. Every object on the table is a real game. Do not add objects that open nothing.
+The homepage is dark in both themes, because its backgrounds are made of light. The rest of the site follows the chosen theme, so the theme button is on the other pages.
 
-Limits, checked by `tests/e2e_table.py`: picture 60 KB, 3D code 240 KB compressed, 40,000 triangles, no drawing while idle or off screen.
+- The light is always the four suit colours. On a game's card it is the colour of its family.
+- Words come first: the background is dimmed behind the headline. `tests/e2e_home.py` measures it (3:1 or better for the headline, 4.5:1 for small text).
+- One moving background on screen at a time. Nothing else on the site glows.
 
 ## Pictures
 

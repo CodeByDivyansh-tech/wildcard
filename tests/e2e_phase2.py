@@ -108,9 +108,8 @@ with sync_playwright() as p:
             expect(pg.locator(f"[data-testid={sel}]")).to_be_visible()
         # The hand and the covers are real captures of the games.
         pg.wait_for_function("() => [...document.querySelectorAll('[data-testid=hand] img, #games [data-poster] img')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
-        # Redesign phase 3 put a 3D game table here on purpose. The page must never wait for it: a real picture comes first.
-        pg.wait_for_function("() => { const i = document.querySelector('[data-testid=game-table] img'); return i && i.complete && i.naturalWidth > 0 }", timeout=15000)
-        assert pg.locator("[data-thing]").count() == 5, "five games on the table"
+        # The homepage has a moving background on purpose. The page must never wait for it.
+        assert pg.locator("canvas[data-shader]").count() == 2, "hero and party backgrounds"
         assert pg.locator("text=take-off").count() == 0, "the jet opening is gone"
         pg.wait_for_timeout(500)
         pg.screenshot(path=f"{args.shots}/01-home.png")
@@ -122,7 +121,7 @@ with sync_playwright() as p:
         assert len(ids) == 15 and len(set(ids)) == 15, ids
         pg.locator("[data-poster]").last.scroll_into_view_if_needed()
         pg.context.close()
-        return "hand of 3, library with 15 covers once each (14 from real gameplay), no jet, game table with 5 games"
+        return "hand of 3, library with 15 covers once each (14 from real gameplay), no jet, moving background"
 
     # ------------------------------------------------------------------ 2
     @check("2. Light theme is the default")
@@ -141,11 +140,11 @@ with sync_playwright() as p:
     @check("3. Dark theme works and is remembered")
     def t3():
         pg = ctx(label="dark")
-        pg.goto(NORMAL)
+        pg.goto(NORMAL + "#/games")  # the homepage is dark in both themes, so the switch lives on the other pages
         pg.get_by_role("button", name="Switch to dark theme").click()
         assert pg.evaluate("document.documentElement.dataset.theme") == "dark"
         pg.reload()
-        pg.wait_for_selector("[data-testid=hand]")
+        pg.wait_for_selector("[data-testid=arcade]")
         assert pg.evaluate("document.documentElement.dataset.theme") == "dark"
         bg = pg.evaluate("getComputedStyle(document.documentElement).backgroundColor")
         pg.screenshot(path=f"{args.shots}/03-home-dark.png")
@@ -519,7 +518,7 @@ with sync_playwright() as p:
             for gid in ids:
                 pg.goto(NORMAL)
                 pg.locator(f"#games [data-value={tab}]").click()
-                pg.locator(f"#games [data-poster={gid}] button[aria-label]").click()
+                pg.locator(f"#games [data-poster={gid}]").click()  # on the homepage the whole card is the button
                 pg.wait_for_selector("[data-testid=detail-actions]")
                 opened += 1
         for gid in ["pool", "ludo", "race", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf"]:

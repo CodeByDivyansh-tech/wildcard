@@ -89,13 +89,11 @@ const en = {
   leave: "Leave",
 
   // Home page
-  heroTitle: "Game night starts here.",
+  heroTitle: "Game night with your friends.",
+  heroBig: "Game night",
+  heroWith: "with the whole gang|with your hostel floor|with your cousins|with the group chat",
   playFriends: "Play with friends",
   playSolo: "Play solo",
-  tapTable: "Tap a game on the table",
-  dieRolled: "You rolled {n}",
-  tableLabel: "A game table. Each game on it can be played.",
-  closeLabel: "Close",
   handTitle: "Tonight's hand",
   handBody: "{games}. One room, one champion.",
   playHand: "Play this hand",
@@ -283,13 +281,11 @@ const hi: Partial<Record<StringKey, string>> = {
   leave: "छोड़ें",
 
   // Home page
-  heroTitle: "गेम नाइट यहीं से शुरू।",
+  heroTitle: "दोस्तों के साथ गेम नाइट।",
+  heroBig: "गेम नाइट",
+  heroWith: "पूरे ग्रुप के साथ|हॉस्टल वालों के साथ|कज़िन्स के साथ|यारों के साथ",
   playFriends: "दोस्तों के साथ खेलें",
   playSolo: "अकेले खेलें",
-  tapTable: "टेबल पर कोई गेम चुनें",
-  dieRolled: "आपका पासा: {n}",
-  tableLabel: "एक गेम टेबल। इस पर रखा हर गेम खेला जा सकता है।",
-  closeLabel: "बंद करें",
   handTitle: "आज रात के गेम",
   handBody: "{games}। एक रूम, एक चैंपियन।",
   playHand: "यही गेम खेलें",

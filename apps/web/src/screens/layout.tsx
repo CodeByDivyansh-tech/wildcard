@@ -112,13 +112,13 @@ export function LangButton() {
 
 /* ---------- Site header: home, games and the party builder ---------- */
 
-/** `night`: the homepage keeps a dark header in both themes, so it belongs to the table under it. */
+/** `night`: the homepage is dark in both themes, and its header lets the moving background through. */
 export function SiteHeader({ night }: { night?: boolean } = {}) {
   const { t } = useSettings();
   const link = "inline-flex h-11 items-center rounded-control px-3.5 hover:bg-surface-3 hover:text-ink";
   return (
     <>
-      <header data-theme={night ? "dark" : undefined} className={cn("sticky top-0 z-30 border-b bg-bg text-ink", night ? "border-transparent" : "border-line")}>
+      <header data-theme={night ? "dark" : undefined} className={cn("sticky top-0 z-30 text-ink", night ? "bg-linear-to-b from-[#111316] from-55% to-[#111316]/0" : "border-b border-line bg-bg")}>
         <div className={cn("mx-auto flex h-16 items-center gap-1 px-4 sm:px-5", night ? "max-w-[1320px]" : "max-w-6xl")}>
           <a href="#/" aria-label="Wildcard home" className="mr-auto">
             <Logo />
@@ -134,9 +134,12 @@ export function SiteHeader({ night }: { night?: boolean } = {}) {
               {t("joinRoom")}
             </a>
           </nav>
-          <span className="hidden sm:block">
-            <ThemeButton />
-          </span>
+          {/* The homepage is dark in both themes, so a theme button there would seem to do nothing. */}
+          {!night && (
+            <span className="hidden sm:block">
+              <ThemeButton />
+            </span>
+          )}
           <SettingsButton withLanguage />
         </div>
       </header>

@@ -28,5 +28,9 @@
   },
   "include": [
     "src"
+  ],
+  "exclude": [
+    "src/three/table",
+    "src/design/GameTable.tsx"
   ]
 }
