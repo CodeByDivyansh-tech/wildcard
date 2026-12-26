@@ -5,6 +5,7 @@ import { ConnectionPill, Logo, Modal, Toggle } from "../design/primitives";
 import { useMuted } from "../lib/sound";
 import { cn } from "../lib/cn";
 import { navigate, useRoute } from "../lib/router";
+import { useSlowServer } from "../lib/server";
 import { useSettings } from "../lib/settings";
 import type { RoomState } from "../room/types";
 
@@ -171,6 +172,17 @@ function TabBar() {
         ))}
       </ul>
     </nav>
+  );
+}
+
+/** Shown when the game server is slow to answer, so a long wait has a reason. */
+export function SlowServerNote({ waiting }: { waiting: boolean }) {
+  const { t } = useSettings();
+  if (!useSlowServer(waiting)) return null;
+  return (
+    <p role="status" className="rounded-control bg-marigold-soft px-4 py-3 text-left text-sm font-medium text-marigold-text" data-testid="slow-server">
+      {t("slowServer")}
+    </p>
   );
 }
 

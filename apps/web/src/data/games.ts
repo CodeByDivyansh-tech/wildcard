@@ -40,24 +40,6 @@ export const FAMILIES: Record<Family, ReturnType<typeof family>> = {
   puzzle: family("Puzzles", "Puzzle", "leaf"),
 };
 
-/** Labels for how a game can be played. Only modes a game actually has are ever shown. */
-export const MODE_LABEL: Record<Mode, string> = {
-  solo: "SOLO",
-  daily: "DAILY",
-  cpu: "VS COMPUTER",
-  local: "1 VS 1",
-  online: "ONLINE MULTIPLAYER",
-  party: "PARTY GAME",
-};
-export const MODE_HELP: Record<Mode, string> = {
-  solo: "Play on your own; your best score is kept on this device",
-  daily: "Today's deal, the same for everyone",
-  cpu: "You against computer players (Easy, Medium or Hard)",
-  local: "Two people taking turns on one device",
-  online: "Friends join with a room code; the server runs the game",
-  party: "Can be a round in a Game Party",
-};
-
 /** Words for each game. Numbers (players, minutes, live) come from the shared rules, so the server and the site agree. */
 const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "controls">> = {
   ludo: {
@@ -234,7 +216,7 @@ export const gameById = (id: GameId) => GAMES.find((g) => g.id === id)!;
 export const playersLabel = (g: GameMeta) =>
   g.partyKind === "challenge"
     ? g.modes.includes("solo")
-      ? `1 player · up to ${g.maxPlayers} in a room`
+      ? `1 player, or up to ${g.maxPlayers} in a room`
       : `${g.minPlayers}–${g.maxPlayers} players`
     : g.exact
       ? `${g.exact.join(" or ")} players`
@@ -243,5 +225,5 @@ export const playersLabel = (g: GameMeta) =>
         : `${g.minPlayers}–${g.maxPlayers} players`;
 /** Short player text for a poster card. */
 export const playersShort = (g: GameMeta) => (g.partyKind === "challenge" ? "1+" : g.exact ? g.exact.join("/") : g.minPlayers === g.maxPlayers ? `${g.minPlayers}` : `${g.minPlayers}–${g.maxPlayers}`);
-export const minutesLabel = (g: GameMeta) => `~${g.minutes} min`;
+export const minutesLabel = (g: GameMeta) => `${g.minutes} min`;
 export const catOf = (g: GameMeta) => FAMILIES[g.family];

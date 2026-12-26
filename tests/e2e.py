@@ -108,17 +108,17 @@ def main():
             raise AssertionError("Ludo match did not finish in time")
 
         # ---------------------------------------------------------- 1
-        @check("1. Homepage loads (featured game, actions, no errors)")
+        @check("1. Homepage loads (hand of games, actions, no errors)")
         def t1():
             pg = ctx(1280, 820, label="home")
             pg.goto(NORMAL)
             expect(pg.locator("h1")).to_contain_text("Game night")
             expect(pg.locator("[data-testid=cta-create]")).to_be_visible()
-            pg.wait_for_selector("[data-testid=featured] img", timeout=15000)  # real capture of the featured game
+            pg.wait_for_function("() => { const i = [...document.querySelectorAll('[data-testid=hand] img')]; return i.length === 3 && i.every(x => x.complete && x.naturalWidth > 0) }", timeout=15000)  # real captures of three games
             pg.wait_for_timeout(800)
             pg.screenshot(path=f"{args.shots}/01-home.png")
             pg.context.close()
-            return "featured game rendered"
+            return "hand of three real games rendered"
         t1()
 
         # ---------------------------------------------------------- 2

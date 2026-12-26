@@ -1,14 +1,7 @@
 import { Client, type Room } from "@colyseus/sdk";
 import type { GameId, JoinCheck, PartyDraft, RoomState as ServerRoomState } from "@toli/shared";
+import { serverUrl } from "../lib/server";
 import type { GuestProfile, JoinFailure, JoinResult, RaceSnapshot, RoomClient, RoomEvent, RoomState } from "./types";
-
-/** Where the game server lives. Same origin in production; port 2567 next to the Vite dev server. */
-export function serverUrl(): string {
-  const env = import.meta.env.VITE_SERVER_URL as string | undefined;
-  if (env) return env.replace(/\/$/, "");
-  if (import.meta.env.DEV) return `${location.protocol}//${location.hostname}:2567`;
-  return location.origin;
-}
 
 function session(key: string, value?: string | null): string | null {
   try {

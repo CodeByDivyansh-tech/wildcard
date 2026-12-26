@@ -5,7 +5,7 @@ plays into a typical moment, screenshots only the play area and crops it to a
 this again.
 
 Run (servers up, see README): python3 tests/capture_posters.py
-Output: apps/web/public/posters/<game>.webp (+ a wide featured image for pool)
+Output: apps/web/public/posters/<game>.webp
 """
 import argparse, io, os, random
 from PIL import Image
@@ -52,7 +52,7 @@ with sync_playwright() as p:
 
     # ---- solo games, run in the browser
     if want("pool"):
-        for (w, h, name, ratio, width) in [(480, 760, "pool", 3 / 4, 480), (1280, 760, "pool-wide", 16 / 9, 1200)]:
+        for (w, h, name, ratio, width) in [(480, 760, "pool", 3 / 4, 480)]:
             pg = page(w, h)
             pg.goto(BASE + "#/arcade/pool")
             pg.wait_for_selector("[data-testid=pool-canvas]")

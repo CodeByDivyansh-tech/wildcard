@@ -45,11 +45,13 @@ One family, **Anek**, for headings, text and Hindi. Eight sizes: 13, 15, 17, 20,
 | `PosterCard` | A game in the library: suit, real picture, name, players and minutes |
 | `GameCard` | Picking a game in a room or a party. Says why when it can't be picked |
 | `Suit`, `WildCard`, `HandArt` | The identity pieces |
+| `Hand` | Three games fanned like cards: a Game Party before it starts. Homepage and link preview |
+| `SlowServerNote` | Says why, when the server takes more than 4 seconds |
 | `SiteHeader` | Header, plus the tab bar on phones |
 
 ## Pictures
 
-Covers are real captures of the games, made by `tests/capture_posters.py`. Run it again whenever a game's look changes. `GameArt` holds small line icons for places under 48 px, where a picture can't be read.
+Covers are real captures of the games, made by `tests/capture_posters.py`. Run it again whenever a game's look changes, then `tests/capture_share_image.py` for the picture shown in WhatsApp. `GameArt` holds small line icons for places under 48 px, where a picture can't be read.
 
 ## Motion
 

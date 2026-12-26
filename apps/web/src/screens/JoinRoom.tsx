@@ -9,7 +9,7 @@ import { cn } from "../lib/cn";
 import { loadProfile, preloadRoomClient, useRoomClient } from "../room/RoomProvider";
 import type { JoinFailure } from "../room/types";
 import { goCreate } from "./Landing";
-import { FlowHeader, StateScreen } from "./layout";
+import { FlowHeader, SlowServerNote, StateScreen } from "./layout";
 
 type Failure = JoinFailure;
 
@@ -151,6 +151,7 @@ export function JoinRoom({ code: fromLink }: { code?: string }) {
           <Spinner size={28} />
           <p className="text-lg font-bold">{t("joiningRoom", { code: value })}</p>
           <p className="text-sm text-ink-3">as {profile?.name}</p>
+          <SlowServerNote waiting />
         </div>
       </Page>
     );
@@ -181,6 +182,7 @@ export function JoinRoom({ code: fromLink }: { code?: string }) {
           <Button type="submit" variant="primary" size="lg" full disabled={!check.ok} loading={busy}>
             {t("join")}
           </Button>
+          <SlowServerNote waiting={busy} />
         </form>
       </main>
     </Page>

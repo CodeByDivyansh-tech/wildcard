@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, type ReactNode } from "react";
+import { wakeServer } from "./lib/server";
 import { Avatar } from "./design/Avatar";
 import { ToastProvider, useToast } from "./design/Toast";
 import { navigate, navKey, useRoute, type Route } from "./lib/router";
@@ -52,6 +53,7 @@ export function App() {
 
 function Screens() {
   const route = useRoute();
+  useEffect(wakeServer, []);
   useEffect(() => {
     document.title = titleFor(route);
   }, [route]);
@@ -67,7 +69,7 @@ function Screens() {
     case "quick":
       return <QuickStart key={`${route.id}-${navKey()}`} id={route.id} level={route.level} />;
     case "partyBuilder":
-      return <PartyBuilderPage add={route.add} createNow={route.create} />;
+      return <PartyBuilderPage add={route.add} games={route.games} createNow={route.create} />;
     case "guest":
       return <GuestEntry next={route.next} />;
     case "create":

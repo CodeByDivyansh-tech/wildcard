@@ -1,31 +1,7 @@
 import { incompatibility } from "@toli/shared";
 import { GameCard } from "../design/GameCard";
 import { Icon } from "../design/Icon";
-import { Suit } from "../design/Suit";
-import { FAMILIES, GAMES, type Family, type GameId, type GameMeta } from "../data/games";
-import { cn } from "../lib/cn";
-
-type Filter = "all" | Family;
-
-export function CategoryFilter({ value, onChange }: { value: Filter; onChange: (f: Filter) => void }) {
-  const opts: Array<[Filter, string]> = [["all", "All"], ...(Object.entries(FAMILIES) as Array<[Family, { label: string }]>).map(([k, v]) => [k, v.label] as [Filter, string])];
-  return (
-    <div role="radiogroup" aria-label="Category" className="scroll-soft -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-      {opts.map(([k, label]) => (
-        <button
-          key={k}
-          role="radio"
-          aria-checked={value === k}
-          onClick={() => onChange(k)}
-          className={cn("inline-flex h-10 shrink-0 items-center gap-2 rounded-full border-2 px-4 text-sm font-semibold", value === k ? "border-primary bg-primary text-primary-ink" : "border-line bg-surface text-ink-2 hover:border-line-strong")}
-        >
-          {k !== "all" && <Suit family={k} size={14} color={value === k ? "currentColor" : FAMILIES[k].color} />}
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
+import { GAMES, type GameId, type GameMeta } from "../data/games";
 
 /** Why a game can't be picked right now, if it can't. */
 export function unavailableReason(g: GameMeta, players: number, inParty = false): string | undefined {

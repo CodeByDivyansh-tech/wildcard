@@ -114,17 +114,15 @@ with sync_playwright() as p:
         assert pg.locator(until_sel).count(), "memory game didn't end"
 
     # ------------------------------------------------------------- library
-    @check("A1. Arcade library: a cover for every game, rows that scroll sideways, real labels")
+    @check("A1. Library: every game once, two facts on each card, ways to play on its page")
     def a1():
         pg = ctx(label="arcade")
         pg.goto(NORMAL + "#/games")
         pg.wait_for_selector("[data-testid=arcade]")
-        ids = set(pg.locator("[data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)"))
-        assert len(ids) == 15, sorted(ids)
-        assert pg.locator("[data-testid=row-new] [data-poster]").count() == 6
-        # Rows scroll sideways rather than wrapping
-        ov = pg.evaluate("getComputedStyle(document.querySelector('[data-testid=row-new] ul')).overflowX")
-        assert ov == "auto", ov
+        ids = pg.locator("[data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
+        assert len(ids) == 15 and len(set(ids)) == 15, sorted(ids)  # no game is listed twice
+        groups = pg.locator("[data-group]").evaluate_all("es => es.map(e => [e.dataset.group, e.querySelectorAll('[data-poster]').length])")
+        assert groups == [["board", 4], ["party", 4], ["action", 4], ["puzzle", 3]], groups
         draw = pg.locator("[data-poster=draw]").first
         expect(draw).to_contain_text("Next planned")
         # Single-player games never claim VS CPU; room games never claim SOLO
@@ -134,19 +132,17 @@ with sync_playwright() as p:
         for g in ("runner", "ludo"):
             d = ctx(label=f"ways-{g}")
             d.goto(NORMAL + f"#/game/{g}")
-            ways[g] = d.locator("[data-testid=detail-modes]").inner_text()
+            d.wait_for_selector("[data-testid=detail-actions]")
+            ways[g] = [t for t in ("play-solo", "play-cpu", "play-friends") if d.locator(f"[data-testid={t}]").count() == 1]
             d.context.close()
-        assert "SOLO" in ways["runner"] and "VS COMPUTER" not in ways["runner"], ways
-        assert "SOLO" not in ways["ludo"] and "VS COMPUTER" in ways["ludo"], ways
-        stats = pg.evaluate("fetch('/api/stats').then(r => r.json())")
-        n = stats["plays"].get("runner", 0)
-        assert ("plays" in runner) == (n > 0), (runner, n)  # a count only when the server has one
+        assert ways == {"runner": ["play-solo", "play-friends"], "ludo": ["play-cpu", "play-friends"]}, ways
+        assert "1+" in runner and "3 min" in runner and "play" not in runner.lower(), runner
         pg.screenshot(path=f"{args.shots}/a1-arcade.png")
         pg.screenshot(path=f"{args.shots}/a1-arcade-full.png", full_page=True)
         pg.context.close()
         return f"{len(ids)} covers; Draw & Guess marked next planned; modes match each game"
 
-    @check("A2. Search and filters (name, category, players, mode)")
+    @check("A2. Search, and 'How many of you?' (with one or two players split by how you play)")
     def a2():
         pg = ctx(label="filters")
         pg.goto(NORMAL + "#/games")
@@ -154,19 +150,25 @@ with sync_playwright() as p:
         names = lambda: pg.locator("[data-testid=arcade-results] [data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
         assert names() == ["golf"], names()
         pg.fill("[data-testid=arcade-search]", "")
-        pg.locator("[data-testid=filter-mode] [data-value=solo]").click()
-        assert sorted(names()) == sorted(["pool", "runner", "freecell", "golf", "tiles", "memory"]), names()  # pool practice is solo too
-        pg.locator("[data-testid=filter-mode] [data-value=local]").click()
-        assert names() == ["four"], names()
-        pg.locator("[data-testid=filter-mode] [data-value=all]").click()
+        # Family names work in the search box
+        pg.fill("[data-testid=arcade-search]", "puzzle")
+        assert sorted(names()) == ["freecell", "memory", "tiles"], names()
+        pg.fill("[data-testid=arcade-search]", "zzz")
+        expect(pg.locator("[data-testid=arcade-results]")).to_contain_text("No game matches")
+        pg.get_by_role("button", name="Show every game").click()
+        assert len(names()) == 15, names()
+        inside = lambda g: pg.locator(f"[data-group={g}] [data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
+        pg.locator("[data-testid=filter-players] [data-value='1']").click()
+        assert sorted(inside("solo")) == sorted(["pool", "runner", "freecell", "golf", "tiles", "memory"]), inside("solo")  # pool practice is solo too
+        assert "ludo" in inside("cpu") and "imposter" not in names(), names()
+        pg.locator("[data-testid=filter-players] [data-value='2']").click()
+        assert inside("local") == ["four"], inside("local")
+        assert "imposter" not in names() and "draw" not in names(), names()
         pg.locator("[data-testid=filter-players] [data-value='5+']").click()
         five = names()
         assert "four" not in five and "carrom" not in five and "pool" not in five and "quiz" in five, five
-        pg.locator("[data-testid=filter-players] [data-value=any]").click()
-        pg.locator("[data-testid=filter-category] [data-value=puzzle]").click()
-        assert sorted(names()) == ["freecell", "memory", "tiles"], names()
         pg.context.close()
-        return "search 'golf' → Mini Golf; SOLO → 5; 1 VS 1 → Four in a Row; 5+ excludes 2-player games; Puzzle → 3"
+        return "search by name and family; just me → 6 solo games; 2 → Four in a Row on one phone; 5+ leaves out 2-player games"
 
     @check("A3. Game detail screens show only the modes each game really has")
     def a3():
@@ -214,7 +216,7 @@ with sync_playwright() as p:
         assert pg.locator("[data-testid=runner-final]").count() == 0
         return f"scored {score}; best kept on this device"
 
-    @check("A5. FreeCell: a move, undo, restart; the game in progress shows under Continue playing")
+    @check("A5. FreeCell: a move, undo, restart; the game in progress shows first under Your games and on the homepage")
     def a5():
         pg = solo
         pg.goto(NORMAL + "#/arcade/freecell")
@@ -232,9 +234,15 @@ with sync_playwright() as p:
         pg.click("[data-testid=cell-1]")
         pg.wait_for_timeout(400)
         pg.goto(NORMAL + "#/games")
-        pg.wait_for_selector("[data-testid=row-continue]")
-        expect(pg.locator("[data-testid=row-continue]")).to_contain_text("FreeCell")
-        expect(pg.locator("[data-testid=row-recent]")).to_contain_text("Rooftop Run")
+        row = pg.locator("[data-testid=row-yours] [data-poster]")
+        row.first.wait_for()
+        assert row.first.get_attribute("data-poster") == "freecell", row.first.get_attribute("data-poster")
+        assert "Played lately" in pg.locator("[data-testid=row-yours] [data-poster=runner]").inner_text()
+        pg.goto(NORMAL)
+        expect(pg.locator("[data-testid=home-continue]")).to_contain_text("FreeCell")
+        pg.locator("[data-testid=home-continue] button").first.click()
+        pg.wait_for_selector("[data-testid=freecell-game]")
+        assert pg.locator("[data-testid=cell-1] [data-card]").count() == 1, "the saved move is still there"
         return "move, undo and saved progress work"
 
     @check("A6. Tile Trio, Memory Match and Mini Golf play to the end on their own screens")
@@ -280,30 +288,34 @@ with sync_playwright() as p:
         m.context.close()
         return "Player 1 connects four"
 
-    @check("A8. Favourites: heart a game, it shows in Your favourites and survives a reload")
+    @check("A8. Favourites: heart a game, it is marked under Your games and survives a reload")
     def a8():
         pg = solo
         pg.goto(NORMAL + "#/game/golf")
         pg.click("[data-testid=detail-fav]")
         pg.goto(NORMAL + "#/games")
         pg.reload()
-        pg.wait_for_selector("[data-testid=row-favourites]")
-        expect(pg.locator("[data-testid=row-favourites]")).to_contain_text("Mini Golf")
+        expect(pg.locator("[data-testid=row-yours] [data-poster=golf]")).to_contain_text("Favourite")
         pg.goto(NORMAL + "#/game/golf")
         pg.click("[data-testid=detail-fav]")
         pg.goto(NORMAL + "#/games")
         pg.wait_for_selector("[data-testid=arcade]")
-        expect(pg.locator("[data-testid=row-favourites]")).to_have_count(0)
+        expect(pg.locator("[data-testid=row-yours] [data-poster=golf]")).not_to_contain_text("Favourite")
         return "saved on this device"
 
-    @check("A9. Popular games come from real plays counted by the server")
+    @check("A9. Play counts on a game page are real plays counted by the server")
     def a9():
         pg = solo
         stats = pg.evaluate("fetch('/api/stats').then(r => r.json())")
         assert stats["plays"].get("runner", 0) >= 1, stats
-        pg.goto(NORMAL + "#/games")
-        pg.wait_for_selector("[data-testid=row-popular]")
-        expect(pg.locator("[data-testid=row-popular]")).to_contain_text("real plays on this server")
+        n = stats["plays"]["runner"]
+        pg.goto(NORMAL + "#/game/runner")
+        expect(pg.locator("[data-testid=detail-facts]")).to_contain_text(f"{n} play")
+        # A game nobody has played shows no count at all.
+        never = next(g for g in ("snakes", "imposter", "carrom") if not stats["plays"].get(g))
+        pg.goto(NORMAL + f"#/game/{never}")
+        pg.wait_for_timeout(600)
+        assert "play" not in pg.inner_text("[data-testid=detail-facts]").replace("players", ""), pg.inner_text("[data-testid=detail-facts]")
         return f"server counts: {stats['plays']}"
 
     solo.context.close()

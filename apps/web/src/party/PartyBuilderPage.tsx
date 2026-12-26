@@ -5,7 +5,7 @@ import { HandArt } from "../design/Suit";
 import { navigate } from "../lib/router";
 import { useSettings } from "../lib/settings";
 import { loadProfile, preloadRoomClient, useRoomClient } from "../room/RoomProvider";
-import { SiteFooter, SiteHeader } from "../screens/layout";
+import { SiteFooter, SiteHeader, SlowServerNote } from "../screens/layout";
 import { FavouritesPanel } from "./Favourites";
 import { loadBuilderDraft, saveBuilderDraft, type BuilderDraft, type SavedParty } from "./favourites";
 import { PartyBuilder } from "./PartyBuilder";
@@ -17,11 +17,13 @@ const START: BuilderDraft = { title: "", queue: [], targetMinutes: 30, players: 
  * this browser while you build; "Create the party room" makes a room on the
  * server with the playlist attached, and the server checks it again.
  */
-export function PartyBuilderPage({ add, createNow }: { add?: GameId; createNow?: boolean }) {
+export function PartyBuilderPage({ add, games, createNow }: { add?: GameId; games?: GameId[]; createNow?: boolean }) {
   const { t } = useSettings();
   const client = useRoomClient();
   const [draft, setDraft] = useState<BuilderDraft>(() => {
     const d = loadBuilderDraft() ?? START;
+    // Arrived with a hand of games from the homepage: that is the playlist.
+    if (games) return { ...START, queue: games };
     // Arrived from a game's page: put that game in the playlist.
     if (add && !d.queue.includes(add) && d.queue.length < 6) return { ...d, queue: [...d.queue, add] };
     return d;
@@ -30,6 +32,12 @@ export function PartyBuilderPage({ add, createNow }: { add?: GameId; createNow?:
   const [error, setError] = useState<string | null>(null);
   useEffect(() => preloadRoomClient(), []);
   useEffect(() => saveBuilderDraft(draft), [draft]);
+
+  // The hand is in the draft now. Drop it from the address, so a reload keeps later changes.
+  useEffect(() => {
+    if (games) navigate("/party", { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const errors = validatePlaylist(draft.queue, draft.players);
 
@@ -94,6 +102,7 @@ export function PartyBuilderPage({ add, createNow }: { add?: GameId; createNow?:
                 <p className="text-center text-xs font-semibold text-ink-3">
                   {errors.length > 0 ? errors[0] : "You'll get one room code for the whole party. Friends join, the host starts."}
                 </p>
+                <SlowServerNote waiting={busy} />
                 {error && (
                   <p role="alert" className="rounded-control bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
                     {error}

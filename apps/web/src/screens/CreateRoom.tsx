@@ -6,7 +6,7 @@ import { Field, Input, Segmented, Toggle } from "../design/primitives";
 import { navigate } from "../lib/router";
 import { useSettings } from "../lib/settings";
 import { loadProfile, preloadRoomClient, useRoomClient } from "../room/RoomProvider";
-import { FlowHeader } from "./layout";
+import { FlowHeader, SlowServerNote } from "./layout";
 import { gameById, type GameId } from "../data/games";
 
 const SIZES = [2, 4, 6, 8, 12] as const;
@@ -96,6 +96,7 @@ export function CreateRoom({ game }: { game?: GameId }) {
           <Button type="submit" variant="primary" size="lg" full loading={busy} disabled={usePassword && (!password || !!pwError)}>
             {t("createCta")}
           </Button>
+          <SlowServerNote waiting={busy} />
           {error && (
             <p role="alert" className="rounded-control bg-danger-soft px-4 py-3 text-sm font-semibold text-danger">
               {error}

@@ -53,10 +53,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {loading ? (
         <span className="anim-spin inline-block rounded-full border-2 border-current border-t-transparent" style={{ width: iconSize, height: iconSize }} />
       ) : (
-        icon && <Icon name={icon} size={iconSize} />
+        icon && <Icon className="shrink-0" name={icon} size={iconSize} />
       )}
       {children}
-      {iconRight && !loading && <Icon name={iconRight} size={iconSize} />}
+      {iconRight && !loading && <Icon className="shrink-0" name={iconRight} size={iconSize} />}
     </button>
   );
 });
@@ -79,7 +79,7 @@ export function IconButton({
       style={{ width: size, height: size }}
       {...rest}
     >
-      <Icon name={icon} size={Math.round(size * 0.45)} />
+      <Icon className="shrink-0" name={icon} size={Math.round(size * 0.45)} />
     </button>
   );
 }

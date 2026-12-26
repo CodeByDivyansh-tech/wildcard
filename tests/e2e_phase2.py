@@ -99,24 +99,28 @@ with sync_playwright() as p:
         raise AssertionError("game did not finish in time")
 
     # ------------------------------------------------------------------ 1
-    @check("1. Homepage: brand, headline, Create/Join, Game Party, featured game, every cover")
+    @check("1. Homepage: brand, headline, Create/Join, Game Party, a hand of real games; every cover in the library")
     def t1():
         pg = ctx(1366, 820, label="home")
         pg.goto(NORMAL)
         expect(pg.locator("h1")).to_contain_text("Game night")
-        for sel in ["cta-create", "cta-join", "cta-party", "featured"]:
+        for sel in ["cta-create", "cta-join", "cta-party", "hand"]:
             expect(pg.locator(f"[data-testid={sel}]")).to_be_visible()
-        # The featured image and covers are real captures of the games.
-        pg.wait_for_function("() => [...document.querySelectorAll('[data-testid=featured] img, #games [data-poster] img')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
+        # The hand and the covers are real captures of the games.
+        pg.wait_for_function("() => [...document.querySelectorAll('[data-testid=hand] img, #games [data-poster] img')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
         assert pg.locator("canvas").count() == 0, "the old WebGL hero is gone"
         assert pg.locator("text=take-off").count() == 0, "the jet opening is gone"
-        cards = pg.locator("#games [data-poster]").count()
-        assert cards == 15, f"{cards} game covers"
         pg.wait_for_timeout(500)
         pg.screenshot(path=f"{args.shots}/01-home.png")
         pg.screenshot(path=f"{args.shots}/01-home-full.png", full_page=True)
+        # The whole collection lives in the library, each game exactly once.
+        pg.click("[data-testid=all-games]")
+        pg.wait_for_selector("[data-testid=arcade]")
+        ids = pg.locator("[data-testid=arcade-results] [data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
+        assert len(ids) == 15 and len(set(ids)) == 15, ids
+        pg.locator("[data-poster]").last.scroll_into_view_if_needed()
         pg.context.close()
-        return "featured game, 15 covers (14 from real gameplay), no jet, no WebGL hero"
+        return "hand of 3, library with 15 covers once each (14 from real gameplay), no jet, no WebGL hero"
 
     # ------------------------------------------------------------------ 2
     @check("2. Light theme is the default")
@@ -139,7 +143,7 @@ with sync_playwright() as p:
         pg.get_by_role("button", name="Switch to dark theme").click()
         assert pg.evaluate("document.documentElement.dataset.theme") == "dark"
         pg.reload()
-        pg.wait_for_selector("[data-testid=featured]")
+        pg.wait_for_selector("[data-testid=hand]")
         assert pg.evaluate("document.documentElement.dataset.theme") == "dark"
         bg = pg.evaluate("getComputedStyle(document.documentElement).backgroundColor")
         pg.screenshot(path=f"{args.shots}/03-home-dark.png")
@@ -151,7 +155,7 @@ with sync_playwright() as p:
         return f"dark background {bg}, kept after reload"
 
     # ------------------------------------------------------------------ 4
-    @check("4. Game Party is reachable from home (hero card, nav, section, game library)")
+    @check("4. Game Party is reachable from home (hand, nav, own games, game library)")
     def t4():
         pg = ctx(label="party-entry")
         routes = []
@@ -472,7 +476,7 @@ with sync_playwright() as p:
     def t20():
         m = ctx(375, 760, mobile=True, label="mobile")
         m.goto(NORMAL)
-        m.wait_for_selector("[data-testid=featured]")
+        m.wait_for_selector("[data-testid=hand]")
         no_overflow(m, "home")
         m.screenshot(path=f"{args.shots}/20-home-375.png")
         m.screenshot(path=f"{args.shots}/20-home-375-full.png", full_page=True)
@@ -504,13 +508,21 @@ with sync_playwright() as p:
         pg = ctx(label="buttons")
         pg.goto(NORMAL)
         opened = 0
-        pg.locator("[data-testid=featured] button").click()
-        pg.wait_for_url("**/game/pool")
-        expect(pg.locator("[data-testid=detail-title]")).to_be_visible()
-        opened += 1
-        for gid in ["pool", "ludo", "race", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf"]:
+        # Every pick on the homepage opens its page.
+        for tab in ["pick2", "pickGang", "pick5", "pick1"]:
             pg.goto(NORMAL)
-            pg.locator(f"#games [data-poster={gid}] button[aria-label]").first.click()
+            pg.locator(f"#games [data-value={tab}]").click()
+            ids = pg.locator("#games [data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
+            assert len(ids) == 4, (tab, ids)
+            for gid in ids:
+                pg.goto(NORMAL)
+                pg.locator(f"#games [data-value={tab}]").click()
+                pg.locator(f"#games [data-poster={gid}] button[aria-label]").click()
+                pg.wait_for_selector("[data-testid=detail-actions]")
+                opened += 1
+        for gid in ["pool", "ludo", "race", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf"]:
+            pg.goto(NORMAL + "#/games")
+            pg.locator(f"[data-poster={gid}] button[aria-label]").first.click()
             pg.wait_for_selector("[data-testid=detail-actions]")
             opened += 1
         pg.goto(NORMAL + "#/game/draw")
@@ -520,7 +532,7 @@ with sync_playwright() as p:
         pg.click("[data-testid=play-friends]")
         pg.wait_for_url("**/guest**")
         pg.context.close()
-        return f"{opened} featured/covers opened a game page with working actions; Draw & Guess offers none"
+        return f"{opened} covers opened a game page with working actions; Draw & Guess offers none"
 
     builder.context.close()
     for k in ("host", "guest"):

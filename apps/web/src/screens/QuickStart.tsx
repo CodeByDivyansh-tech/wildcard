@@ -5,7 +5,7 @@ import { Spinner } from "../design/primitives";
 import { gameById, type GameId } from "../data/games";
 import { navigate } from "../lib/router";
 import { loadProfile, useRoom, useRoomClient } from "../room/RoomProvider";
-import { FlowHeader } from "./layout";
+import { FlowHeader, SlowServerNote } from "./layout";
 
 /** How many computer players each game gets for "Play vs computer". */
 const OPPONENTS: Partial<Record<GameId, number>> = { ludo: 3, race: 3, pool: 1, carrom: 1, snakes: 3, quiz: 3, four: 1, clash: 3 };
@@ -71,6 +71,7 @@ export function QuickStart({ id, level }: { id: GameId; level: "easy" | "medium"
             <p className="text-ink-2">
               A private room with {n} computer player{n > 1 ? "s" : ""} on {level}. Nobody else can join without the code.
             </p>
+            <SlowServerNote waiting />
           </>
         )}
       </main>

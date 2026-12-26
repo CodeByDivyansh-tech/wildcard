@@ -46,7 +46,7 @@ CHECKS = [
     ("2.10 Quiz 4 answers across in short landscape", W + "games/quiz/QuizView.tsx", "(orientation:landscape)_and_(max-height:480px)]:grid-cols-4"),
     ("2.10 Quick Clash pad flexes", W + "games/quickClash/ClashPad.tsx", "min-h-[150px] w-full flex-1"),
     ("2.10 overlays compact on short screens", W + "design/GameShell.tsx", "[@media(max-height:480px)]:py-3"),
-    ("2.11 neutral detail hero", W + "screens/GameDetailPage.tsx", "border-b border-line bg-bg-2"),
+    ("2.11 neutral detail page, no tint", W + "screens/GameDetailPage.tsx", '<main className="mx-auto max-w-6xl px-5 pt-4'),  # the hero band itself is gone since redesign phase 2
     ("2.11 shaded Ludo tokens", W + "games/ludo/LudoBoard.tsx", "ludo-shine"),
     ("2.11 3-across lobby tiles", W + "screens/Lobby.tsx", "lg:grid-cols-3"),
     ("2.11 team headline for doubles", W + "screens/Results.tsx", "Your team wins!"),

@@ -2,7 +2,7 @@
 
 Browser party games for friend groups. Make a room, share the 6-character code or link, and play together live: **8 Ball Pool** (real cue-ball physics, singles or doubles), **Ludo**, **Kerb Rush** (3D kart racing), **Carrom**, **Snakes & Ladders**, **Quiz Battle**, **Imposter**, **Four in a Row** and **Quick Clash** (Draw & Guess is planned next). You can add computer players when friends are short.
 
-**Arcade:** a poster-style game library (`#/games`) with search, filters, favourites, recently played and continue playing, a detail page for every game, and five games you can also play alone: **Rooftop Run**, **FreeCell** (with a daily deal), **Memory Match**, **Tile Trio** and **Mini Golf**. In a room or a Game Party they become challenge rounds: everyone plays the same seeded challenge and the server replays each result before ranking it. See `ARCADE_REPORT.md`.
+**Arcade:** a game library (`#/games`) that asks how many of you there are, with search and your own saved, favourite and recent games first, a detail page for every game, and five games you can also play alone: **Rooftop Run**, **FreeCell** (with a daily deal), **Memory Match**, **Tile Trio** and **Mini Golf**. In a room or a Game Party they become challenge rounds: everyone plays the same seeded challenge and the server replays each result before ranking it. See `ARCADE_REPORT.md`.
 
 **Game Party:** build a playlist of 2–6 games, play them all in one room, and crown a champion. Each game's places become Party Points (10 / 7 / 5 / 2). See `PHASE_2_REPORT.md`.
 
@@ -77,6 +77,7 @@ Behind a reverse proxy (Nginx, Render, Railway, Fly.io), forward WebSocket upgra
 | `MISS_LIMIT` | server | 25 | Wrong codes per IP per 10 minutes before it's blocked |
 | `TOLI_FAST` | server | off | `1` = quick computer turns and countdowns. **For automated tests only.** |
 | `VITE_SERVER_URL` | web build | same origin | Game server URL if the web app is hosted elsewhere |
+| `SITE_URL` | web build | Vercel's own address | Full address of the site, used for the picture in link previews. Not needed on Vercel |
 
 ## Tests
 
@@ -96,7 +97,7 @@ python3 tests/e2e_phase2.py --chrome "$(which google-chrome)"  # Phase 2: the 23
 python3 tests/e2e_arcade.py --chrome "$(which google-chrome)"  # Arcade: 14 checks
 python3 tests/e2e_mobile_pool.py --chrome "$(which google-chrome)"  # Mobile + 8 Ball Pool: 11 checks
 python3 tests/e2e_platform.py      # Phase 1 gate: 16 checks with separate real browsers
-python3 tests/e2e_layout.py        # Layout: every element fits the screen from 320 px up, contrast, one-press party create, phone tab bar, text size: 7 checks
+python3 tests/e2e_layout.py        # Layout: every element fits the screen from 320 px up, contrast, one-press party create, phone tab bar, text size, hand of games, slow server, link preview: 11 checks
 python3 tests/e2e_phase2_final.py  # Phase 2 gate: 12 checks (four-browser Pool doubles, strict viewport sweep, screenshots, F8–F12)
 ```
 

@@ -265,6 +265,69 @@ with sync_playwright() as p:
         pg.context.close()
         assert not bad, bad[:8]
         return f"{len(PAGES) + 1} screens"
+    @check("L8. The hand: deals three playable games, never the same twice, and becomes the playlist")
+    def _():
+        pg = person()
+        pg.goto(BASE)
+        hand = lambda: pg.locator("[data-hand]").evaluate_all("es => es.map(e => e.dataset.hand)")
+        seen = [hand()]
+        assert seen[0] == ["race", "carrom", "ludo"], seen
+        for _i in range(12):
+            pg.click("[data-testid=deal-again]")
+            h = hand()
+            assert len(set(h)) == 3 and sorted(h) != sorted(seen[-1]), (h, seen[-1])
+            seen.append(h)
+        names = pg.locator("[data-hand]").evaluate_all("es => es.map(e => e.querySelector('.truncate').innerText)")
+        pg.click("[data-testid=cta-party]")
+        pg.wait_for_selector("[data-testid=playlist]")
+        got = pg.inner_text("[data-testid=playlist]")
+        at = [got.find(n) for n in names]
+        assert min(at) >= 0 and at == sorted(at), (names, got)
+        assert pg.evaluate("location.hash") == "#/party"
+        assert pg.locator("[data-testid=create-party-room]").locator("visible=true").first.is_enabled()
+        pg.context.close()
+        return f"12 deals; {' > '.join(names)} arrived in the same order"
+
+    @check("L9. Phones: on a game's page the main button is on the first screen")
+    def _():
+        for g, t in (("ludo", "play-friends"), ("runner", "play-solo"), ("pool", "play-solo"), ("imposter", "play-friends"), ("snakes", "play-friends")):
+            for w, h in ((360, 640), (390, 844)):
+                pg = person(w, h)
+                pg.goto(BASE + f"#/game/{g}"); pg.wait_for_selector("[data-testid=detail-actions]"); pg.wait_for_timeout(400)
+                r = pg.locator(f"[data-testid={t}]").bounding_box(); bar = pg.locator("[data-testid=tab-bar]").bounding_box()
+                assert r["y"] + r["height"] <= bar["y"], f"{g} at {w}x{h}: button ends at {r['y'] + r['height']:.0f}, tab bar starts at {bar['y']:.0f}"
+                pg.context.close()
+        return "5 games at 360x640 and 390x844"
+
+    @check("L10. A sleeping server: the site knocks on arrival, and a long wait is explained")
+    def _():
+        pg = person()
+        knocks = []
+        pg.on("request", lambda r: knocks.append(r.url) if r.url.endswith("/api/health") else None)
+        pg.goto(BASE); pg.wait_for_timeout(500)
+        assert len(knocks) == 1, knocks
+        # Hold the answer to "make a room" for 7 s, as a waking server would.
+        pg.evaluate("() => { const f = window.fetch; window.fetch = (u, o) => String(u).endsWith('/api/rooms') ? new Promise(r => setTimeout(r, 7000)).then(() => f(u, o)) : f(u, o) }")
+        pg.evaluate("location.hash = '#/guest?next=/create'"); guest(pg, "Asha"); pg.wait_for_url("**/create**")
+        pg.click("button[type=submit]")
+        pg.wait_for_timeout(1500)
+        assert pg.locator("[data-testid=slow-server]").count() == 0, "said slow too early"
+        pg.wait_for_selector("[data-testid=slow-server]", timeout=5000)
+        pg.screenshot(path=f"{args.shots}/slow-server.png")
+        pg.wait_for_selector("[data-testid=room-code]", timeout=15000)
+        pg.context.close()
+        return "one knock; the note appears after 4 s and the room still opens"
+
+    @check("L11. Link preview: title, text and a 1200x630 picture under 300 KB")
+    def _():
+        pg = person()
+        pg.goto(BASE)
+        m = pg.evaluate("Object.fromEntries([...document.querySelectorAll('meta[property]')].map(x => [x.getAttribute('property'), x.content]))")
+        assert m["og:title"] and m["og:description"] and "%SITE%" not in m["og:image"], m
+        size = pg.evaluate("(u) => fetch(u).then(r => r.blob()).then(async b => { const i = await createImageBitmap(b); return [b.type, b.size, i.width, i.height] })", BASE + "share.jpg")
+        assert size[0] == "image/jpeg" and size[1] < 300_000 and size[2:] == [1200, 630], size
+        pg.context.close()
+        return f"{m['og:image']}, {size[1] // 1024} KB"
     b.close()
 
 json.dump([{"name": n, "ok": o, "detail": d} for n, o, d in results], open(f"{args.shots}/results.json", "w"), indent=1)

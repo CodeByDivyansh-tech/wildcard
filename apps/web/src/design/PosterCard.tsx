@@ -1,7 +1,6 @@
 import { catOf, minutesLabel, playersShort, type GameMeta } from "../data/games";
 import { cn } from "../lib/cn";
 import { navigate } from "../lib/router";
-import { fmtPlays } from "../lib/playStats";
 import { Icon } from "./Icon";
 import { Poster } from "./Posters";
 import { Suit } from "./Suit";
@@ -11,7 +10,7 @@ import { Suit } from "./Suit";
  * in the corner, a real picture of the game, its name and two facts (how many
  * can play, how long it takes). Ways to play and favourites are on its page.
  */
-export function PosterCard({ game, plays, note }: { game: GameMeta; plays?: number; note?: string }) {
+export function PosterCard({ game, note }: { game: GameMeta; note?: string }) {
   const cat = catOf(game);
   const soon = game.status === "soon";
   return (
@@ -41,7 +40,6 @@ export function PosterCard({ game, plays, note }: { game: GameMeta; plays?: numb
                   {playersShort(game)}
                 </span>
                 <span>{minutesLabel(game)}</span>
-                {plays ? <span>{fmtPlays(plays)} {plays === 1 ? "play" : "plays"}</span> : null}
               </>
             )}
           </span>
@@ -60,7 +58,7 @@ export function Heart({ filled, size = 18 }: { filled: boolean; size?: number })
 }
 
 /** A horizontally scrolling row of posters with a title and scroll buttons. */
-export function PosterRow({ title, sub, games, plays, notes, testid }: { title: string; sub?: string; games: GameMeta[]; plays?: Partial<Record<string, number>>; notes?: Partial<Record<string, string>>; testid?: string }) {
+export function PosterRow({ title, sub, games, notes, testid }: { title: string; sub?: string; games: GameMeta[]; notes?: Partial<Record<string, string>>; testid?: string }) {
   if (!games.length) return null;
   const id = `row-${title.replace(/\W+/g, "-").toLowerCase()}`;
   const scroll = (d: number) => document.getElementById(id)?.scrollBy({ left: d * 360, behavior: "smooth" });
@@ -85,7 +83,7 @@ export function PosterRow({ title, sub, games, plays, notes, testid }: { title: 
       <ul id={id} className="scroll-soft -mx-5 flex snap-x gap-4 overflow-x-auto px-5 pt-2 pb-3">
         {games.map((g) => (
           <li key={g.id} className="snap-start">
-            <PosterCard game={g} plays={plays?.[g.id]} note={notes?.[g.id]} />
+            <PosterCard game={g} note={notes?.[g.id]} />
           </li>
         ))}
       </ul>
