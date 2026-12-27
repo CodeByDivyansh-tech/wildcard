@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Race } from "@toli/shared";
 import { PLAYER_HEX } from "../../three/colors";
 import { LOOKS } from "./looks";
@@ -10,18 +10,14 @@ import type { RaceStore } from "./raceStore";
  * low-data mode. Same server, same physics, same controls; only the drawing
  * differs. The view turns with your car so "up" is always ahead.
  */
-export default function RaceCanvas2D({ store, racers, follow, trackId }: { store: RaceStore; racers: RacerLook[]; follow: string | null; trackId: Race.TrackId }) {
+export default memo(function RaceCanvas2D({ store, racers, follow, trackId }: { store: RaceStore; racers: RacerLook[]; follow: string | null; trackId: Race.TrackId }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!;
     const g = c.getContext("2d")!;
     const look = LOOKS[trackId];
     let raf = 0;
-    let last = performance.now();
-    const draw = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      store.settle(dt);
+    const draw = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = c.clientWidth, h = c.clientHeight;
       if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
@@ -115,4 +111,4 @@ export default function RaceCanvas2D({ store, racers, follow, trackId }: { store
     return () => cancelAnimationFrame(raf);
   }, [store, racers, follow, trackId]);
   return <canvas ref={ref} className="block h-full w-full" aria-label="Race track, top-down view" />;
-}
+});

@@ -129,10 +129,14 @@ export function PoolTable({
       let list = shown.current;
       const a = anim.current;
       if (a) {
-        const idx = Math.min(a.frames.length - 1, Math.floor(((performance.now() - a.t0) / 1000) * 62.5));
+        const at = ((performance.now() - a.t0) / 1000) * 62.5;
+        const idx = Math.min(a.frames.length - 1, Math.floor(at));
         const f = a.frames[idx];
         const prev = idx > 0 ? a.frames[idx - 1] : f;
-        list = a.ids.map((id, i) => ({ id, x: f[i * 2], y: f[i * 2 + 1], on: !Number.isNaN(f[i * 2]) }));
+        // Between two saved positions, so the balls glide on any screen.
+        const to = a.frames[Math.min(idx + 1, a.frames.length - 1)], part = Math.min(1, at - idx);
+        const mix = (k: number) => (Number.isNaN(to[k]) ? f[k] : f[k] + (to[k] - f[k]) * part);
+        list = a.ids.map((id, i) => ({ id, x: mix(i * 2), y: mix(i * 2 + 1), on: !Number.isNaN(f[i * 2]) }));
         // Pocket drops and clicks, from the frames themselves.
         for (const p of a.pocketed) {
           if (a.dropped.has(p.id) || p.step > idx * 8) continue;

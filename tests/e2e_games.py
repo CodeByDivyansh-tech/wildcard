@@ -323,8 +323,35 @@ with sync_playwright() as p:
             g.screenshot(path=f"{args.shots}/g7-race-{w}.png")
         close(h, g)
 
-    @check("G8. No console errors in any browser")
+    @check("G8. Kerb Rush: the Left button moves the car left and Right moves it right, as the driver sees it, in 3D and top-down")
     def g8():
+        import math
+        out = []
+        for low in (False, True):
+            for way, sign in (("right", 1), ("left", -1)):
+                h, code = host_room("Asha", "race", w=390, h=780, low=low, driver=True)
+                h.evaluate("window.__track = null")  # nobody presses the keys: only the buttons below
+                h.click("[data-testid=open-options]"); h.get_by_role("radio", name="Meadow Loop").click(); h.click("[data-testid=options-done]")
+                h.click("[data-testid=add-bot]"); start(h)
+                h.wait_for_function("() => window.__room?.match?.stage === 'racing'", timeout=30000)
+                cdp = h.context.new_cdp_session(h)
+                def finger(k, n):
+                    b = h.locator(f"[data-control={k}]").bounding_box()
+                    return {"x": b["x"] + b["width"] / 2, "y": b["y"] + b["height"] / 2, "id": n}
+                gas = finger("gas", 1)
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [gas]}); h.wait_for_timeout(1500)
+                a = h.evaluate("window.__car")
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [gas, finger(way, 2)]}); h.wait_for_timeout(500)
+                z = h.evaluate("window.__car")
+                right = (z[0] - a[0]) * -math.cos(a[2]) + (z[1] - a[1]) * math.sin(a[2])
+                assert right * sign > 0.8, (low, way, right)
+                assert z[3] > 15, ("too slow", z[3])
+                out.append(f"{way} {abs(right):.1f} m")
+                close(h)
+        return ", ".join(out)
+
+    @check("G9. No console errors in any browser")
+    def g9():
         assert not errors, errors[:5]
 
     browser.close()

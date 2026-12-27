@@ -30,7 +30,7 @@ describe("Kerb Rush track and physics", () => {
     const car = { ...gridSlot(0), v: 36 };
     const flat = { ...TRACK, halfWidth: 900 }; // open ground, so only the drift matters
     for (let i = 0; i < 12; i++) stepCar(car, { t: 1, b: 0, s: 1, d: 1 }, DT, flat);
-    expect(car.charge).toBeGreaterThan(PHYS.chargeMin);
+    expect(Math.abs(car.charge)).toBeGreaterThan(PHYS.chargeMin);
     stepCar(car, { t: 1, b: 0, s: 0, d: 0 }, DT, flat);
     expect(car.charge).toBe(0);
     expect(car.boost).toBeGreaterThan(0.4);
@@ -42,6 +42,20 @@ describe("Kerb Rush track and physics", () => {
     for (let i = 0; i < 3; i++) stepCar(short, { t: 1, b: 0, s: 1, d: 1 }, DT, flat);
     stepCar(short, { t: 1, b: 0, s: 0, d: 0 }, DT, flat);
     expect(short.boost).toBe(0);
+  });
+
+  it("steering right goes to the driver's right, and left to the left, at any heading", () => {
+    const flat = { ...TRACK, halfWidth: 9000, pads: [] };
+    for (const h of [0, 1, 2, 3, -1, -2])
+      for (const [s, d] of [[1, 0], [-1, 0], [1, 1], [-1, 1]] as const) {
+        const car = { ...gridSlot(0), h, v: 25 };
+        const [x, z] = [car.x, car.z];
+        for (let i = 0; i < 15; i++) stepCar(car, { t: 1, b: 0, s, d }, DT, flat);
+        // Up is +y, so the driver's right is forward x up = (-cos h, sin h) on the ground.
+        const toRight = (car.x - x) * -Math.cos(h) + (car.z - z) * Math.sin(h);
+        expect(Math.sign(toRight), `heading ${h}, steer ${s}, drift ${d}`).toBe(s);
+        expect(Math.abs(toRight)).toBeGreaterThan(1);
+      }
   });
 
   it("weaving down a straight to farm boosts is no faster than just driving", () => {

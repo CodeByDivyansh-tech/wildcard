@@ -34,6 +34,13 @@ function keepCourse(n: number) {
   }
 }
 
+/** The ball between two points of its path. */
+function along(path: Array<[number, number]>, i: number): [number, number] {
+  const k = Math.min(Math.floor(i), path.length - 1);
+  const a = path[k], b = path[Math.min(k + 1, path.length - 1)], f = Math.min(1, i - k);
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+}
+
 /**
  * Mini Golf. Drag back from the ball like a slingshot and let go; or use the
  * sliders. Every shot is rolled by the shared physics, and a challenge sends
@@ -103,10 +110,11 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
     if (lowData) return end();
     setRolling(true);
     anim.current = { path: r.path, i: 0 };
+    const t0 = performance.now();
     const step = () => {
       const a = anim.current;
       if (!a) return;
-      a.i += 2;
+      a.i = ((performance.now() - t0) / 1000) * 120; // by the clock, so the ball rolls at the same speed on every screen
       if (a.i >= a.path.length - 1) {
         anim.current = null;
         return end();
@@ -215,7 +223,7 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
         ctx.fill();
         // Ball
         const a = anim.current;
-        const p = a ? a.path[Math.min(a.i, a.path.length - 1)] : [ball.x, ball.y];
+        const p = a ? along(a.path, a.i) : [ball.x, ball.y];
         if (!a && !holeDone && !finished) {
           // Aim guide
           const len = Math.sqrt(aim.dx * aim.dx + aim.dy * aim.dy) || 1;

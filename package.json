@@ -11,7 +11,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "npm run build -w apps/web",
     "start": "npm run start -w apps/server",
-    "test": "npm run test -w packages/shared && npm run test -w apps/server",
+    "test": "npm run test -w packages/shared && npm run test -w apps/server && npm run test -w apps/web",
     "typecheck": "npm run typecheck -w packages/shared && npm run typecheck -w apps/server && npm run typecheck -w apps/web",
     "test:e2e": "python3 tests/e2e.py"
   }

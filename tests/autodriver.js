@@ -63,7 +63,7 @@
     const a = T.tan[(idx + 4) % N], b = T.tan[(idx + 16) % N];
     const bend = Math.acos(Math.max(-1, Math.min(1, a.x * b.x + a.z * b.z)));
     const safe = T.maxSpeed * 0.8 * (1 - Math.min(0.55, bend * 0.9));
-    const s = d * 2.4;
+    const s = -d * 2.4; // a bigger heading is a turn to the left, as seen from behind the car
     press("ArrowRight", s > 0.22);
     press("ArrowLeft", s < -0.22);
     const drift = Math.abs(car[7]) > 0 ? bend > 0.15 : bend > 0.35;
@@ -82,10 +82,16 @@
         if (b[0] !== 13) return;
         let m;
         try { m = unpack(b.subarray(1)); } catch { return; }
-        if (m.type === "state") window.__room = m.data;
-        if (m.type === "race.snap" && window.__track && window.__room) {
+        if (m.type === "state") {
+          // A new match starts with nothing pressed, as in the app.
+          if (m.data.matchNo !== window.__room?.matchNo) for (const k of Object.keys(held)) press(k, false);
+          window.__room = m.data;
+        }
+        if (m.type === "race.snap" && window.__room) {
           const me = window.__room.players.find((p) => p.isYou);
-          if (me && m.data.cars[me.id]) drive((window.__last = m.data.cars[me.id]));
+          const car = me && m.data.cars[me.id];
+          if (car) window.__car = car;
+          if (car && window.__track) drive((window.__last = car));
         }
       });
     }

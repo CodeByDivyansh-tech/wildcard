@@ -208,7 +208,10 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
         if (s.crashed || s.tick >= maxTicks) finish();
       } else acc = 0;
       last = now;
-      scene.current?.draw(s, fx.current, now, ph === "run" || ph === "ending");
+      // Draw the part of a step that has passed since the last whole one, or the rooftops shake at any speed but exactly 60.
+      const part = ph === "run" && !s.crashed ? acc / (1000 / Run.TPS) : 0;
+      const seen = part ? { ...s, dist: s.dist + (s.speed / Run.TPS) * part, laneT: s.laneT + part, jump: s.jump && Math.max(0.01, s.jump - part) } : s;
+      scene.current?.draw(seen, fx.current, now, ph === "run" || ph === "ending");
       if (s.tick % 6 === 0 || ph !== "run") writeHud();
       raf = requestAnimationFrame(loop);
     };

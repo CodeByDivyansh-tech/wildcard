@@ -27,7 +27,7 @@ export interface Track {
   /** Sample indices of checkpoints 1..K-1 (the start line is the last one of each lap). */
   checkpoints: number[];
   length: number;
-  /** Boost pads: a sample index and how far left (+) or right (−) of the centre line. */
+  /** Boost pads: a sample index and how far right (+) or left (−) of the centre line. */
   pads: Array<{ idx: number; side: number }>;
 }
 
@@ -166,6 +166,10 @@ export const PHYS = {
   padBoost: 0.8,
 };
 
+/** The server runs the race at this rate, and so does each phone for its own car. */
+export const TICK_HZ = 30;
+export const DT = 1 / TICK_HZ;
+
 export const NO_INPUT: CarInput = { t: 0, b: 0, s: 0, d: 0 };
 
 export function sanitizeInput(raw: unknown): CarInput {
@@ -190,9 +194,14 @@ export function nearestIndex(track: Track, x: number, z: number, hint: number, w
   return best;
 }
 
+/** Is this spot off the road? */
+export function isOff(track: Track, x: number, z: number, idx: number): boolean {
+  return Math.abs(lateralOffset(track, x, z, idx)) > track.halfWidth;
+}
+
 function lateralOffset(track: Track, x: number, z: number, i: number): number {
   const p = track.pts[i], t = track.tan[i];
-  // left normal = (-t.z, t.x)
+  // The driver's right-hand side = (-t.z, t.x)
   return (x - p.x) * -t.z + (z - p.z) * t.x;
 }
 
@@ -210,8 +219,10 @@ function crossed(N: number, a: number, b: number, target: number): boolean {
  */
 export function stepCar(car: Car, input: CarInput, dt: number, track = TRACK, maxSpeed = PHYS.maxSpeed): boolean {
   const P = PHYS;
+  // Seen from behind the car, turning right makes the heading smaller (x points left on screen when driving along +z).
+  const turnTo = -input.s;
   // Drift: only at speed, on the road, and started by steering. Changing direction starts the charge again.
-  const side = Math.sign(input.s);
+  const side = Math.sign(turnTo);
   const drifting = !!input.d && !car.off && car.v > P.driftMin && (car.charge === 0 ? Math.abs(input.s) > 0.2 : side === 0 || Math.sign(car.charge) === side);
   if (!drifting && car.charge !== 0) {
     const c = Math.min(P.chargeMax, Math.abs(car.charge));
@@ -231,7 +242,7 @@ export function stepCar(car: Car, input: CarInput, dt: number, track = TRACK, ma
   car.v = Math.max(-P.reverseMax, car.v);
 
   const grip = Math.min(1, Math.abs(car.v) / 10) * (1 - 0.3 * Math.min(1, Math.abs(car.v) / P.maxSpeed));
-  const turn = input.s * P.turnRate * (drifting ? P.driftTurn : 1) * grip * dt * Math.sign(car.v || 1);
+  const turn = turnTo * P.turnRate * (drifting ? P.driftTurn : 1) * grip * dt * Math.sign(car.v || 1);
   car.h += turn;
   if (drifting) car.charge = Math.max(-P.chargeMax, Math.min(P.chargeMax, car.charge + turn));
   car.x += Math.sin(car.h) * car.v * dt;
@@ -343,12 +354,12 @@ export function botInput(car: Car, level: keyof typeof BOT_PACE, track = TRACK, 
   // How sharp is the road further ahead?
   const t0 = track.tan[(car.idx + 4) % N], t1 = track.tan[(car.idx + 16) % N];
   const bend = Math.acos(Math.max(-1, Math.min(1, t0.x * t1.x + t0.z * t1.z)));
-  const s = Math.max(-1, Math.min(1, diff * 2.4 + wobble));
+  const to = Math.max(-1, Math.min(1, diff * 2.4 + wobble)); // the way the heading has to turn
   // Hard drivers drift the long corners: tighter, so they can carry more speed, and out with a boost.
-  const d = level === "hard" && (car.charge !== 0 ? bend > 0.15 && Math.sign(s) === Math.sign(car.charge) : bend > 0.35) && car.v > PHYS.driftMin ? 1 : 0;
+  const d = level === "hard" && (car.charge !== 0 ? bend > 0.15 && Math.sign(to) === Math.sign(car.charge) : bend > 0.35) && car.v > PHYS.driftMin ? 1 : 0;
   const cornerSpeed = PHYS.maxSpeed * BOT_PACE[level] * (1 - Math.min(0.55, bend * (d ? 0.62 : 0.9)));
   const tooFast = car.v > cornerSpeed + 2;
-  return { t: tooFast ? 0 : 1, b: tooFast && car.v > cornerSpeed + 6 ? 1 : 0, s, d: tooFast ? 0 : d };
+  return { t: tooFast ? 0 : 1, b: tooFast && car.v > cornerSpeed + 6 ? 1 : 0, s: -to, d: tooFast ? 0 : d };
 }
 
 /* ------------------------------------------------------------------ */
@@ -359,12 +370,12 @@ export function botInput(car: Car, level: keyof typeof BOT_PACE, track = TRACK, 
 export type CarSnap = [number, number, number, number, number, number, number, number, number];
 
 export interface RaceSnapshot {
-  t: number; // server time ms
+  t: number; // race time on the server, ms: exactly 1/30 s for every step
   cars: Record<string, CarSnap>;
   order: string[];
   /** For each car, the sequence number of the last control message the server applied (for client prediction). */
   acks: Record<string, number>;
 }
 
-export const snap = (c: Car): CarSnap => [Math.round(c.x * 100) / 100, Math.round(c.z * 100) / 100, Math.round(c.h * 1000) / 1000, Math.round(c.v * 10) / 10, c.lap, c.next, c.idx, Math.round(c.charge * 100) / 100, Math.round(c.boost * 100) / 100];
+export const snap = (c: Car): CarSnap => [Math.round(c.x * 100) / 100, Math.round(c.z * 100) / 100, Math.round(c.h * 10000) / 10000, Math.round(c.v * 100) / 100, c.lap, c.next, c.idx, Math.round(c.charge * 1000) / 1000, Math.round(c.boost * 1000) / 1000];
 export const unsnap = (s: CarSnap): Car => ({ x: s[0], z: s[1], h: s[2], v: s[3], lap: s[4], next: s[5], idx: s[6], off: false, offFor: 0, charge: s[7] ?? 0, boost: s[8] ?? 0 });

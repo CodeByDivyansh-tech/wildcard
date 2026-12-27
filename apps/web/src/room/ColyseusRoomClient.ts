@@ -170,7 +170,11 @@ export class ColyseusRoomClient implements RoomClient {
     this.leaving = false;
     session(`toli.rt.${code}`, room.reconnectionToken);
     room.onMessage("state", (s: ServerRoomState) => {
-      this.set({ ...s, connection: "online", clockOffset: s.serverNow - Date.now() });
+      // The message that travelled fastest gives the truest clock. A slow one must not shift every countdown.
+      const seen = s.serverNow - Date.now();
+      const was = this.state?.clockOffset;
+      const clockOffset = was === undefined || Math.abs(seen - was) > 3000 ? seen : Math.max(seen, was);
+      this.set({ ...s, connection: "online", clockOffset });
     });
     room.onMessage("event", (e: RoomEvent) => {
       for (const cb of this.eventSubs) cb(e);

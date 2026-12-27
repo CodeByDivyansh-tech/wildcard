@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Race } from "@toli/shared";
 import { Avatar } from "../../design/Avatar";
 import { Icon } from "../../design/Icon";
@@ -36,7 +36,6 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
   const me = room.players.find((p) => p.isYou)!;
   const racing = match.grid.includes(me.id);
   const store = useMemo(() => new RaceStore(racing ? me.id : null, Race.TRACKS[match.track]), [racing, me.id, match.track]);
-  store.clockOffset = room.clockOffset;
   const nextCheckpoint = useRef(1);
   const use3D = !lowData && hasWebGL();
 
@@ -51,9 +50,15 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
     [match.grid.join(",")],
   );
 
-  // Snapshots from the server.
-  const [hud, setHud] = useState({ order: [] as string[], lap: 0, next: 1, speed: 0, charge: 0, boost: false, wrongWay: false, off: false });
+  // What React draws. Speed and drift charge change on every frame, so those are written straight to the page instead.
+  const [hud, setHud] = useState({ order: [] as string[], lap: 0, ready: false, boost: false, wrongWay: false, off: false });
+  const speedEl = useRef<HTMLSpanElement>(null);
+  const chargeEl = useRef<HTMLSpanElement>(null);
   useEffect(() => client.onRaceSnap((s) => store.onSnapshot(s)), [client, store]);
+
+  const reset = useCallback(() => {
+    if (racing) store.reset();
+  }, [racing, store]);
 
   // Controls: keyboard + touch write into one ref.
   const keys = useRef<Keys>({ ...NO_KEYS });
@@ -92,69 +97,76 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reset]);
 
-  const reset = () => {
-    if (!racing) return;
-    client.send("race.reset");
-    if (store.pred) Race.respawn(store.pred, store.track);
-  };
-
-  // 30 Hz local loop: read controls, predict our car, send controls to the server.
-  const stageRef = useRef(match.stage);
-  stageRef.current = match.stage;
-  const goAtRef = useRef(match.goAt);
-  goAtRef.current = match.goAt;
-  const finishedRef = useRef(false);
-  finishedRef.current = match.finishers.some((f) => f.id === me.id);
+  // Read the controls, drive our car and send each step to the server.
+  const live = useRef({ stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: false, muted });
+  live.current = { stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: match.finishers.some((f) => f.id === me.id), muted };
   useEffect(() => {
-    let stuckFor = 0;
-    const id = window.setInterval(() => {
-      const serverNow = Date.now() + room.clockOffset;
+    const driving = () => {
+      const l = live.current;
+      return racing && l.stage === "racing" && Date.now() + l.offset >= l.goAt && !l.finished;
+    };
+    let input: Race.CarInput = Race.NO_INPUT;
+    store.controls = () => (driving() ? input : null);
+    store.onStep = (used, q, wasReset) => {
+      if (wasReset) client.send("race.reset");
+      client.sendRaceInput({ ...used, q });
+      readKeys();
+    };
+    // The wheel turns quickly but not instantly, so a tap is a small correction.
+    const readKeys = () => {
       const k = keys.current;
       const want = (k.right ? 1 : 0) - (k.left ? 1 : 0);
-      steer.current += (want - steer.current) * (want === 0 ? 0.35 : 0.25);
+      steer.current += (want - steer.current) * (want === 0 ? 0.5 : 0.34);
       if (Math.abs(steer.current) < 0.02) steer.current = 0;
-      const live = racing && stageRef.current === "racing" && serverNow >= goAtRef.current && !finishedRef.current;
-      if (live) {
-        const input = { t: (k.gas ? 1 : 0) as 0 | 1, b: (k.brake ? 1 : 0) as 0 | 1, s: Math.round(steer.current * 100) / 100, d: (k.drift ? 1 : 0) as 0 | 1 };
-        const q = store.stepLocal(input);
-        client.sendRaceInput({ ...input, q });
-        if (!muted) {
-          engine.start();
-          engine.set(Math.min(1, Math.abs(store.pred?.v ?? 0) / Race.PHYS.maxSpeed), k.gas || k.drift);
-        }
+      input = { t: k.gas ? 1 : 0, b: k.brake ? 1 : 0, s: Math.round(steer.current * 100) / 100, d: k.drift ? 1 : 0 };
+    };
+    let raf = 0, last: number | null = null, stuckFor = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(0.25, (now - (last ?? now)) / 1000);
+      last = now;
+      store.frame(now);
+      const k = keys.current;
+      const on = driving();
+      if (on && !live.current.muted) {
+        engine.start();
+        engine.set(Math.min(1, Math.abs(store.pred?.v ?? 0) / Race.PHYS.maxSpeed), k.gas || k.drift);
       } else engine.set(0, false);
 
       const car = store.pred;
-      const s = store.latest();
+      const order = store.latest()?.order;
       if (car) {
         const t = store.track.tan[car.idx];
         const fwd = Math.sin(car.h) * t.x + Math.cos(car.h) * t.z;
         const wrongWay = fwd < -0.35 && Math.abs(car.v) > 3;
-        stuckFor = live && Math.abs(car.v) < 1.5 && (k.gas || k.drift) ? stuckFor + 1 / 30 : 0;
+        stuckFor = on && Math.abs(car.v) < 1.5 && (k.gas || k.drift) ? stuckFor + dt : 0;
         nextCheckpoint.current = car.next;
-        setHud((h) => {
-          const n = { order: s?.order ?? h.order, lap: car.lap, next: car.next, speed: Math.round(Math.abs(car.v) * 3.6), charge: Math.min(1, Math.abs(car.charge) / Race.PHYS.chargeMin), boost: car.boost > 0, wrongWay, off: car.off || stuckFor > 2 };
-          return n.lap === h.lap && n.next === h.next && n.speed === h.speed && Math.abs(n.charge - h.charge) < 0.08 && (n.charge >= 1) === (h.charge >= 1) && (n.charge === 0) === (h.charge === 0) && n.boost === h.boost && n.wrongWay === h.wrongWay && n.off === h.off && n.order.join() === h.order.join() ? h : n;
-        });
-      } else if (s) setHud((h) => (s.order.join() === h.order.join() ? h : { ...h, order: s.order }));
-    }, 1000 / 30);
+        const speed = `${Math.round(Math.abs(store.pose(me.id)?.v ?? car.v) * 3.6)} km/h`;
+        if (speedEl.current && speedEl.current.textContent !== speed) speedEl.current.textContent = speed;
+        const charge = Math.min(1, Math.abs(car.charge) / Race.PHYS.chargeMin);
+        if (chargeEl.current) chargeEl.current.style.transform = `scaleX(${charge.toFixed(2)})`;
+        const n = { order: order ?? [], lap: car.lap, ready: charge >= 1, boost: car.boost > 0, wrongWay, off: car.off || stuckFor > 2 };
+        setHud((h) => (n.lap === h.lap && n.ready === h.ready && n.boost === h.boost && n.wrongWay === h.wrongWay && n.off === h.off && n.order.join() === h.order.join() ? h : n));
+      } else if (order) setHud((h) => (order.join() === h.order.join() ? h : { ...h, order }));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
     return () => {
-      window.clearInterval(id);
+      cancelAnimationFrame(raf);
       engine.stop();
     };
-  }, [client, store, racing, room.clockOffset, muted]);
+  }, [client, store, racing, me.id]);
 
   // A drift that's ready, and the push when you let go.
   const was = useRef({ ready: false, boost: false });
   useEffect(() => {
-    const ready = hud.charge >= 1;
+    const { ready } = hud;
     if (ready && !was.current.ready) sfx.beep();
     if (hud.boost && !was.current.boost) sfx.boost();
     was.current = { ready, boost: hud.boost };
-  }, [hud.charge, hud.boost]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud.ready, hud.boost]);
 
   // Your best lap on each circuit, kept on this device.
   const mine = match.lapTimes[me.id];
@@ -177,9 +189,6 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
     lastLap.current = hud.lap;
   }, [hud.lap]);
 
-  const now = useServerNow(room.clockOffset, 100);
-  const toGo = match.goAt - now;
-  const elapsed = now - match.goAt;
   const myFinish = match.finishers.find((f) => f.id === me.id);
   const myPos = hud.order.indexOf(me.id) + 1;
   const follow = racing ? me.id : null;
@@ -206,7 +215,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
             </HudBox>
           )}
           <HudBox label="Time">
-            <span className="tabular">{clock(myFinish ? myFinish.ms : toGo > 0 ? 0 : elapsed)}</span>
+            <span className="tabular">{myFinish ? clock(myFinish.ms) : <RaceClock from={match.goAt} offset={room.clockOffset} />}</span>
           </HudBox>
         </div>
         <MiniMap store={store} racers={racers} me={me.id} />
@@ -229,10 +238,10 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       </ol>
 
       {/* Countdown */}
-      {match.stage === "countdown" || toGo > -700 ? <Countdown toGo={toGo} name={Race.TRACK_NAMES[match.track]} best={racing ? best?.label : undefined} /> : null}
+      {(match.stage === "countdown" || Date.now() + room.clockOffset - match.goAt < 3000) && <Countdown goAt={match.goAt} offset={room.clockOffset} name={Race.TRACK_NAMES[match.track]} best={racing ? best?.label : undefined} />}
 
       {/* Warnings */}
-      {racing && !myFinish && match.stage === "racing" && (hud.wrongWay || hud.off) && toGo < 0 && (
+      {racing && !myFinish && match.stage === "racing" && (hud.wrongWay || hud.off) && (
         <div className="pointer-events-none absolute inset-x-0 top-1/3 flex justify-center">
           <span className="rounded-full bg-marigold px-5 py-2 font-display text-lg font-extrabold text-marigold-ink shadow-2">{hud.wrongWay ? "Wrong way!" : "Off the road. Tap Reset"}</span>
         </div>
@@ -262,12 +271,12 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       )}
       {match.endsAt && !myFinish && racing && match.stage === "racing" && (
         <div className="pointer-events-none absolute inset-x-0 top-20 flex justify-center">
-          <span className="rounded-full bg-marigold px-4 py-1.5 text-sm font-bold text-marigold-ink">Leader finished · {Math.max(0, Math.ceil((match.endsAt - now) / 1000))}s to cross the line</span>
+          <span className="rounded-full bg-marigold px-4 py-1.5 text-sm font-bold text-marigold-ink">Leader finished · <SecondsLeft until={match.endsAt} offset={room.clockOffset} />s to cross the line</span>
         </div>
       )}
 
       {/* Controls */}
-      {racing && !myFinish && <TouchControls keys={keys} onReset={reset} speed={hud.speed} charge={hud.charge} boost={hud.boost} />}
+      {racing && !myFinish && <TouchControls keys={keys} onReset={reset} speedEl={speedEl} chargeEl={chargeEl} ready={hud.ready} boost={hud.boost} />}
     </div>
   );
 }
@@ -281,7 +290,16 @@ function HudBox({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function Countdown({ toGo, name, best }: { toGo: number; name: string; best?: string }) {
+/* These tick by themselves, so the rest of the race screen doesn't have to. */
+function RaceClock({ from, offset }: { from: number; offset: number }) {
+  return <>{clock(useServerNow(offset, 100) - from)}</>;
+}
+function SecondsLeft({ until, offset }: { until: number; offset: number }) {
+  return <>{Math.max(0, Math.ceil((until - useServerNow(offset, 200)) / 1000))}</>;
+}
+
+function Countdown({ goAt, offset, name, best }: { goAt: number; offset: number; name: string; best?: string }) {
+  const toGo = goAt - useServerNow(offset, 50);
   const n = toGo > 0 ? Math.ceil(toGo / 1000) : 0;
   const last = useRef<number | null>(null);
   useEffect(() => {
@@ -354,7 +372,7 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
 type Keys = { left: boolean; right: boolean; gas: boolean; brake: boolean; drift: boolean };
 
 /** Big thumb controls. Each button tracks its own finger, so steering and gas work together. */
-function TouchControls({ keys, onReset, speed, charge, boost }: { keys: React.MutableRefObject<Keys>; onReset: () => void; speed: number; charge: number; boost: boolean }) {
+function TouchControls({ keys, onReset, speedEl, chargeEl, ready, boost }: { keys: React.MutableRefObject<Keys>; onReset: () => void; speedEl: RefObject<HTMLSpanElement | null>; chargeEl: RefObject<HTMLSpanElement | null>; ready: boolean; boost: boolean }) {
   const hold = (k: keyof Keys, label: string, icon: React.ReactNode, cls: string) => (
     <button
       type="button"
@@ -373,6 +391,10 @@ function TouchControls({ keys, onReset, speed, charge, boost }: { keys: React.Mu
         keys.current[k] = false;
         delete e.currentTarget.dataset.on;
       }}
+      onLostPointerCapture={(e) => {
+        keys.current[k] = false;
+        delete e.currentTarget.dataset.on;
+      }}
       onContextMenu={(e) => e.preventDefault()}
       className={cn("pointer-events-auto grid touch-none place-items-center rounded-[22px] border-2 border-white/15 bg-[#171a1f]/80 text-[#f5f2e9] select-none data-[on]:scale-95 data-[on]:bg-[#171a1f]", cls)}
     >
@@ -388,8 +410,8 @@ function TouchControls({ keys, onReset, speed, charge, boost }: { keys: React.Mu
       </div>
       <div className="flex flex-col items-center gap-2 max-[639px]:absolute max-[639px]:bottom-full max-[639px]:left-1/2 max-[639px]:-translate-x-1/2 max-[639px]:flex-row">
         <span className={cn("relative min-w-[78px] overflow-hidden rounded-full px-2.5 py-1 text-center font-display text-sm font-bold whitespace-nowrap tabular", boost ? "bg-marigold text-marigold-ink" : "bg-[#171a1f]/80 text-[#f5f2e9]")}>
-          {charge > 0 && <span className={cn("absolute inset-y-0 left-0", charge >= 1 ? "bg-marigold/60" : "bg-white/25")} style={{ width: `${charge * 100}%` }} aria-hidden />}
-          <span className="relative">{speed} km/h</span>
+          <span ref={chargeEl} className={cn("absolute inset-0 origin-left", ready ? "bg-marigold/60" : "bg-white/25")} style={{ transform: "scaleX(0)" }} aria-hidden />
+          <span ref={speedEl} className="relative">0 km/h</span>
         </span>
         <button type="button" onClick={onReset} className="pointer-events-auto rounded-full bg-[#171a1f]/80 px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#f5f2e9]">
           Reset
@@ -397,7 +419,7 @@ function TouchControls({ keys, onReset, speed, charge, boost }: { keys: React.Mu
       </div>
       <div className="flex items-end gap-1.5 min-[420px]:gap-2.5">
         <div className="flex flex-col gap-1.5 min-[420px]:gap-2.5 [@media(max-height:480px)]:flex-row">
-        {hold("drift", "Drift", <span className="font-display text-sm font-extrabold">DRIFT</span>, cn("h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]", charge >= 1 && "!bg-marigold !text-marigold-ink"))}
+        {hold("drift", "Drift", <span className="font-display text-sm font-extrabold">DRIFT</span>, cn("h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]", ready && "!bg-marigold !text-marigold-ink"))}
         {hold("brake", "Brake", <span className="font-display text-sm font-extrabold">BRAKE</span>, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]")}
         </div>
         {hold("gas", "Accelerate", <span className="font-display text-sm font-extrabold">GAS</span>, "h-[72px] w-[60px] min-[360px]:h-[84px] min-[360px]:w-[70px] !bg-accent !text-accent-ink data-[on]:!bg-accent min-[420px]:h-[96px] min-[420px]:w-[84px] sm:h-24 sm:w-24")}

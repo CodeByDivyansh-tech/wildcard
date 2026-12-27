@@ -42,6 +42,7 @@ export function CarromView({ room, match }: { room: RoomState; match: CarromMatc
   const [animating, setAnimating] = useState(false);
   const frames = useRef<Float32Array[] | null>(null);
   const frameAt = useRef(0);
+  const replayFrom = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const lastTurn = useRef(s.turnNo);
   const dragging = useRef<null | "aim" | "slide">(null);
@@ -64,6 +65,7 @@ export function CarromView({ room, match }: { room: RoomState; match: CarromMatc
     let raf = 0;
     let lastClick = 0;
     const t0 = performance.now();
+    replayFrom.current = t0;
     const n = sim.frames?.[0]?.length ? sim.frames[0].length / 2 : 0;
     const total = sim.frames?.length ?? 0;
     const tick = () => {
@@ -147,7 +149,15 @@ export function CarromView({ room, match }: { room: RoomState; match: CarromMatc
     ctx.restore();
 
     // Discs: replay frame, or the server state
-    const f = frames.current?.[Math.min(frameAt.current, (frames.current?.length ?? 1) - 1)];
+    const all = frames.current;
+    let f: ArrayLike<number> | undefined;
+    if (all?.length) {
+      // Between two saved positions, so the pieces glide on any screen.
+      const at = Math.max(0, ((performance.now() - replayFrom.current) / 1000) * 60);
+      const i = Math.min(Math.floor(at), all.length - 1);
+      const a = all[i], b = all[Math.min(i + 1, all.length - 1)], part = Math.min(1, at - i);
+      f = a.map((x, k) => (Number.isNaN(b[k]) ? x : x + (b[k] - x) * part));
+    }
     const discs: Disc[] = s.discs.map((d, i) => (f ? { ...d, x: f[i * 2], y: f[i * 2 + 1], on: !Number.isNaN(f[i * 2]) } : d));
     for (const d of discs) {
       if (!d.on || d.id === 0) continue;

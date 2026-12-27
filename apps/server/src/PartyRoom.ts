@@ -58,7 +58,7 @@ export interface CreateOptions {
  * the room state (with `isYou` marked) and sends only intentions back.
  */
 export class PartyRoom extends Room {
-  maxMessagesPerSecond = 45; // race controls arrive ~20 times a second
+  maxMessagesPerSecond = 120; // race controls arrive 30 times a second, and in a bunch after a slow moment
   data!: RoomData;
   private salt = randomBytes(8).toString("hex");
   private game: GameController | null = null;
@@ -692,7 +692,11 @@ export class PartyRoom extends Room {
         }, ms);
         return track(t);
       },
-      every: (ms, fn) => track(this.clock.setInterval(fn, ms)),
+      every: (ms, fn) => {
+        // Not the room's own clock: that one only looks 20 times a second, too slow for a race.
+        const t = setInterval(fn, ms);
+        return track({ clear: () => clearInterval(t) });
+      },
       dirty: () => this.dirty(),
       event: (e, to) => this.event(e, to),
       broadcast: (type, payload) => this.broadcast(type, payload),

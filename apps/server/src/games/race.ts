@@ -2,19 +2,36 @@ import { Race, type RaceMatch } from "@toli/shared";
 import type { GameContext, GameController } from "../types";
 import { fmtTime, participants } from "./util";
 
-const TICK_HZ = 30;
 const SNAP_EVERY = 2; // 30 Hz / 2 = 15 snapshots a second (clients interpolate between them)
 const CAR_RADIUS = 1.7;
+const STEP_MS = 1000 / Race.TICK_HZ;
+/** After this many steps without a word from a phone, its car rolls on by itself. */
+const QUIET_STEPS = 15;
+/** A phone can be at most this many steps behind; older controls are dropped. */
+const MAX_QUEUE = 30;
+
+interface Driver {
+  /** Numbered controls waiting for their step. Each one moves the car exactly once, as it did on the phone. */
+  queue: Array<{ q: number; input: Race.CarInput; reset: boolean }>;
+  /** The last control. Used every step for a client that doesn't number them. */
+  held: Race.CarInput;
+  numbered: boolean;
+  lastQ: number;
+  /** Steps this car may still take: one is earned per server step, so nobody can drive faster than time. */
+  budget: number;
+  quiet: number;
+  reset: boolean;
+}
 
 /**
  * Kerb Rush, run on the server. Phones send only their controls
- * (throttle, brake, steer). The server moves every car, checks checkpoints in
+ * (throttle, brake, steer), one numbered control for each 1/30 s. The server moves every car, checks checkpoints in
  * order, counts laps, works out positions and decides the finishing order.
  */
 export class RaceGame implements GameController {
   private m!: RaceMatch;
   private cars = new Map<string, Race.Car>();
-  private inputs = new Map<string, Race.CarInput>();
+  private drivers = new Map<string, Driver>();
   private acks = new Map<string, number>();
   private lapStart = new Map<string, number>();
   private bestLap = new Map<string, number>();
@@ -22,6 +39,8 @@ export class RaceGame implements GameController {
   private track!: Race.Track;
   private stopTick: (() => void) | null = null;
   private tickNo = 0;
+  /** When step 0 was, so steps follow real time even if the timer is late. */
+  private t0 = 0;
 
   constructor(private ctx: GameContext) {}
 
@@ -49,7 +68,7 @@ export class RaceGame implements GameController {
     this.track = Race.TRACKS[track];
     racers.forEach((id, i) => {
       this.cars.set(id, Race.gridSlot(i, this.track));
-      this.inputs.set(id, Race.NO_INPUT);
+      this.drivers.set(id, { queue: [], held: Race.NO_INPUT, numbered: false, lastQ: -1, budget: 0, quiet: 0, reset: false });
     });
     const now = this.ctx.now();
     const countdown = this.ctx.fast ? 1200 : 3800;
@@ -72,26 +91,44 @@ export class RaceGame implements GameController {
       for (const id of racers) this.lapStart.set(id, this.ctx.now());
       this.ctx.dirty();
     });
-    this.stopTick = this.ctx.every(1000 / TICK_HZ, () => this.tick());
+    this.t0 = now;
+    this.stopTick = this.ctx.every(STEP_MS / 2, () => this.catchUp());
   }
 
-  /** Controls from a phone: sanitised, latest one wins. Ignored for anyone not racing. */
+  /** Controls from a phone, sanitised. Ignored for anyone not racing. */
   input(playerId: string, raw: unknown) {
-    if (!this.cars.has(playerId) || this.isAuto(playerId)) return;
-    this.inputs.set(playerId, Race.sanitizeInput(raw));
+    const d = this.drivers.get(playerId);
+    if (!d || this.isAuto(playerId)) return;
+    const input = Race.sanitizeInput(raw);
     const q = (raw as { q?: unknown } | null)?.q;
-    if (typeof q === "number" && Number.isInteger(q) && q > (this.acks.get(playerId) ?? -1)) this.acks.set(playerId, q);
+    d.quiet = 0;
+    d.held = input;
+    d.numbered = typeof q === "number" && Number.isSafeInteger(q);
+    if (typeof q !== "number" || !d.numbered) return;
+    if (q <= d.lastQ || this.m.stage !== "racing") return;
+    d.lastQ = q;
+    d.queue.push({ q, input, reset: d.reset });
+    d.reset = false;
+    if (d.queue.length > MAX_QUEUE) d.queue.shift();
   }
 
   action(playerId: string, msg: { type: string }) {
     if (msg.type !== "race.reset") return;
-    const car = this.cars.get(playerId);
-    if (car && this.m.stage === "racing" && !this.finished(playerId)) Race.respawn(car, this.track);
+    const car = this.cars.get(playerId), d = this.drivers.get(playerId);
+    if (!car || !d || this.m.stage !== "racing" || this.finished(playerId)) return;
+    // Together with the control that follows it, at the same moment as on the phone.
+    if (d.numbered) d.reset = true;
+    else Race.respawn(car, this.track);
   }
 
   presence(playerId: string) {
     const p = this.ctx.data.players.find((x) => x.id === playerId);
-    if (p && p.connection !== "online") this.inputs.set(playerId, { t: 0, b: 1, s: 0, d: 0 }); // stop, don't drive blind
+    const d = this.drivers.get(playerId);
+    if (!d || !p || p.connection === "online") return;
+    d.queue = [];
+    d.held = { t: 0, b: 1, s: 0, d: 0 }; // stop, don't drive blind
+    d.numbered = true;
+    d.quiet = QUIET_STEPS;
   }
 
   private isAuto(id: string) {
@@ -103,25 +140,18 @@ export class RaceGame implements GameController {
     return this.m.finishers.some((f) => f.id === id);
   }
 
+  /** Run every step that is due. A busy server runs two together instead of slowing the race down. */
+  private catchUp() {
+    const due = Math.floor((this.ctx.now() - this.t0) / STEP_MS);
+    if (due - this.tickNo > Race.TICK_HZ) this.t0 += (due - this.tickNo - 1) * STEP_MS; // stopped for over a second: carry on from here
+    for (let n = Math.min(Race.TICK_HZ, due - this.tickNo); n > 0 && this.stopTick; n--) this.tick();
+  }
+
   private tick() {
     this.tickNo += 1;
-    const dt = 1 / TICK_HZ;
     const now = this.ctx.now();
     if (this.m.stage === "racing") {
-      for (const [id, car] of this.cars) {
-        let input = this.inputs.get(id) ?? Race.NO_INPUT;
-        let maxSpeed = Race.PHYS.maxSpeed;
-        if (this.finished(id)) input = { t: 0, b: 1, s: 0 };
-        else if (this.isAuto(id)) {
-          const level = this.ctx.data.players.find((p) => p.id === id)?.botLevel ?? "medium";
-          if (this.tickNo % 45 === 0) this.wobble.set(id, (Math.random() - 0.5) * (level === "easy" ? 0.5 : level === "medium" ? 0.25 : 0.08));
-          input = Race.botInput(car, level, this.track, this.wobble.get(id) ?? 0);
-          maxSpeed *= Race.BOT_PACE[level];
-          if (car.offFor > 2.5) Race.respawn(car, this.track);
-        }
-        const lapDone = Race.stepCar(car, input, dt, this.track, maxSpeed);
-        if (lapDone && !this.finished(id)) this.lap(id, car, now);
-      }
+      for (const [id, car] of this.cars) this.drive(id, car, now);
       this.collide();
       if (this.m.endsAt && now >= this.m.endsAt) return this.end();
       if (now - this.m.goAt > this.m.laps * 150_000) return this.end(); // safety cap
@@ -129,8 +159,38 @@ export class RaceGame implements GameController {
     if (this.tickNo % SNAP_EVERY === 0) {
       const cars: Record<string, Race.CarSnap> = {};
       for (const [id, car] of this.cars) cars[id] = Race.snap(car);
-      const snap: Race.RaceSnapshot = { t: now, cars, order: Race.standings(this.cars, this.m.finishers.map((f) => f.id), this.track), acks: Object.fromEntries(this.acks) };
+      const snap: Race.RaceSnapshot = { t: Math.round(this.t0 + this.tickNo * STEP_MS), cars, order: Race.standings(this.cars, this.m.finishers.map((f) => f.id), this.track), acks: Object.fromEntries(this.acks) };
       this.ctx.broadcast("race.snap", snap);
+    }
+  }
+
+  /** One server step for one car. */
+  private drive(id: string, car: Race.Car, now: number) {
+    const step = (input: Race.CarInput, maxSpeed?: number) => {
+      if (Race.stepCar(car, input, Race.DT, this.track, maxSpeed) && !this.finished(id)) this.lap(id, car, now);
+    };
+    const d = this.drivers.get(id)!;
+    if (this.finished(id)) return step({ t: 0, b: car.v > 0.5 ? 1 : 0, s: 0 });
+    if (this.isAuto(id)) {
+      const level = this.ctx.data.players.find((p) => p.id === id)?.botLevel ?? "medium";
+      if (this.tickNo % 45 === 0) this.wobble.set(id, (Math.random() - 0.5) * (level === "easy" ? 0.5 : level === "medium" ? 0.25 : 0.08));
+      const input = Race.botInput(car, level, this.track, this.wobble.get(id) ?? 0);
+      step(input, Race.PHYS.maxSpeed * Race.BOT_PACE[level]);
+      if (car.offFor > 2.5) Race.respawn(car, this.track);
+      return;
+    }
+    d.budget = Math.min(QUIET_STEPS, d.budget + 1);
+    if (!d.numbered) return step(d.held);
+    d.quiet += 1;
+    // One control per step; two when a few have piled up after a slow moment.
+    let left = Math.min(d.queue.length > 3 ? 2 : 1, d.budget);
+    if (!d.queue.length && d.quiet > QUIET_STEPS) step({ t: 0, b: d.held.b && car.v > 0.5 ? 1 : 0, s: 0 });
+    while (left-- > 0 && d.queue.length && !this.finished(id)) {
+      const c = d.queue.shift()!;
+      d.budget -= 1;
+      if (c.reset) Race.respawn(car, this.track);
+      step(c.input);
+      this.acks.set(id, c.q);
     }
   }
 
