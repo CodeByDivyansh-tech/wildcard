@@ -134,7 +134,7 @@ export const CHALLENGE_GOAL: Record<ChallengeGame, string> = {
   freecell: "Solve the same deal as everyone else. Solved first wins; otherwise most cards home.",
   memory: "Find every pair. Fastest to finish wins; fewer flips breaks ties.",
   tiles: "Clear the board three at a time without filling your tray. Fastest clear wins.",
-  golf: "Three holes, fewest strokes wins. 8 strokes is the most a hole can cost.",
+  golf: "Three holes from eighteen, fewest strokes wins. 8 strokes is the most a hole can cost.",
 };
 
 /**

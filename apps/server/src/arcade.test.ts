@@ -147,7 +147,7 @@ function playOut(seats: Seat[], level: "easy" | "hard" = "hard") {
 }
 
 describe("challenge rounds over the network", () => {
-  it("Rooftop Run: same seed for everyone, scores come from the server's replay, a bad result is out", async () => {
+  it("Terrace Dash: same seed for everyone, scores come from the server's replay, a bad result is out", async () => {
     const { seats, host } = await room(3, 1);
     host.room.send("select", { game: "runner" });
     host.room.send("start", {});

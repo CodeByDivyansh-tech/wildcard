@@ -83,6 +83,9 @@ with sync_playwright() as p:
                     roll = pg.locator("[data-testid=snakes-roll]:enabled")
                     if roll.count():
                         roll.click(timeout=500)
+                    pick = pg.locator("[data-testid=snakes-pick-0]")  # two dice: use the first
+                    if pick.count():
+                        pick.click(timeout=500)
                     shoot = pg.locator("[data-testid=carrom-shoot]:enabled")
                     if shoot.count():
                         shoot.click(timeout=500)
@@ -196,7 +199,7 @@ with sync_playwright() as p:
     def t6():
         pg = builder
         items = lambda: pg.locator("[data-testid=playlist] [data-item]").evaluate_all("es => es.map(e => e.dataset.item)")
-        names = {"ludo": "Ludo", "race": "Kerb Rush", "carrom": "Carrom", "snakes": "Snakes & Ladders", "quiz": "Quiz Battle", "imposter": "Imposter", "four": "Four in a Row", "clash": "Quick Clash", "runner": "Rooftop Run", "freecell": "FreeCell", "memory": "Memory Match", "tiles": "Tile Trio", "golf": "Mini Golf"}
+        names = {"ludo": "Ludo", "race": "Kerb Rush", "carrom": "Carrom", "snakes": "Snakes & Ladders", "quiz": "Quiz Battle", "imposter": "Imposter", "four": "Four in a Row", "clash": "Quick Clash", "runner": "Terrace Dash", "freecell": "FreeCell", "memory": "Memory Match", "tiles": "Tile Trio", "golf": "Mini Golf"}
         for g in items():
             pg.get_by_role("button", name=f"Remove {names[g]}", exact=True).click()
         assert items() == [], items()

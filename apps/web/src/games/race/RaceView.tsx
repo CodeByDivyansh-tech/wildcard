@@ -5,10 +5,12 @@ import { Icon } from "../../design/Icon";
 import { Spinner } from "../../design/primitives";
 import { cn } from "../../lib/cn";
 import { useSettings } from "../../lib/settings";
+import { saveBest, useArcade } from "../../lib/arcadeStore";
 import { engine, sfx, useMuted } from "../../lib/sound";
 import { useRoomClient, useServerNow } from "../../room/RoomProvider";
 import type { RaceMatch, RoomState } from "../../room/types";
 import { hasWebGL } from "../../three/support";
+import { LOOKS } from "./looks";
 import { RaceStore } from "./raceStore";
 import type { RacerLook } from "./RaceCanvas3D";
 
@@ -16,6 +18,7 @@ const RaceCanvas3D = lazy(() => import("./RaceCanvas3D"));
 const RaceCanvas2D = lazy(() => import("./RaceCanvas2D"));
 
 const ORD = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
+const NO_KEYS: Keys = { left: false, right: false, gas: false, brake: false, drift: false };
 const clock = (ms: number) => {
   const m = Math.floor(Math.max(0, ms) / 60000);
   const s = (Math.max(0, ms) % 60000) / 1000;
@@ -32,7 +35,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
   const [muted] = useMuted();
   const me = room.players.find((p) => p.isYou)!;
   const racing = match.grid.includes(me.id);
-  const store = useMemo(() => new RaceStore(racing ? me.id : null), [racing, me.id]);
+  const store = useMemo(() => new RaceStore(racing ? me.id : null, Race.TRACKS[match.track]), [racing, me.id, match.track]);
   store.clockOffset = room.clockOffset;
   const nextCheckpoint = useRef(1);
   const use3D = !lowData && hasWebGL();
@@ -49,11 +52,11 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
   );
 
   // Snapshots from the server.
-  const [hud, setHud] = useState({ order: [] as string[], lap: 0, next: 1, speed: 0, wrongWay: false, off: false });
+  const [hud, setHud] = useState({ order: [] as string[], lap: 0, next: 1, speed: 0, charge: 0, boost: false, wrongWay: false, off: false });
   useEffect(() => client.onRaceSnap((s) => store.onSnapshot(s)), [client, store]);
 
   // Controls: keyboard + touch write into one ref.
-  const keys = useRef({ left: false, right: false, gas: false, brake: false });
+  const keys = useRef<Keys>({ ...NO_KEYS });
   const steer = useRef(0);
   useEffect(() => {
     const map: Record<string, keyof typeof keys.current> = {
@@ -65,7 +68,9 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       KeyW: "gas",
       ArrowDown: "brake",
       KeyS: "brake",
-      Space: "brake",
+      Space: "drift",
+      ShiftLeft: "drift",
+      ShiftRight: "drift",
     };
     const down = (e: KeyboardEvent) => {
       if (e.code === "KeyR") return reset();
@@ -80,7 +85,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    const blur = () => (keys.current = { left: false, right: false, gas: false, brake: false });
+    const blur = () => (keys.current = { ...NO_KEYS });
     window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", down);
@@ -93,7 +98,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
   const reset = () => {
     if (!racing) return;
     client.send("race.reset");
-    if (store.pred) Race.respawn(store.pred);
+    if (store.pred) Race.respawn(store.pred, store.track);
   };
 
   // 30 Hz local loop: read controls, predict our car, send controls to the server.
@@ -113,26 +118,26 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       if (Math.abs(steer.current) < 0.02) steer.current = 0;
       const live = racing && stageRef.current === "racing" && serverNow >= goAtRef.current && !finishedRef.current;
       if (live) {
-        const input = { t: (k.gas ? 1 : 0) as 0 | 1, b: (k.brake ? 1 : 0) as 0 | 1, s: Math.round(steer.current * 100) / 100 };
+        const input = { t: (k.gas ? 1 : 0) as 0 | 1, b: (k.brake ? 1 : 0) as 0 | 1, s: Math.round(steer.current * 100) / 100, d: (k.drift ? 1 : 0) as 0 | 1 };
         const q = store.stepLocal(input);
         client.sendRaceInput({ ...input, q });
         if (!muted) {
           engine.start();
-          engine.set(Math.min(1, Math.abs(store.pred?.v ?? 0) / Race.PHYS.maxSpeed), !!k.gas);
+          engine.set(Math.min(1, Math.abs(store.pred?.v ?? 0) / Race.PHYS.maxSpeed), k.gas || k.drift);
         }
       } else engine.set(0, false);
 
       const car = store.pred;
       const s = store.latest();
       if (car) {
-        const t = Race.TRACK.tan[car.idx];
+        const t = store.track.tan[car.idx];
         const fwd = Math.sin(car.h) * t.x + Math.cos(car.h) * t.z;
         const wrongWay = fwd < -0.35 && Math.abs(car.v) > 3;
-        stuckFor = live && Math.abs(car.v) < 1.5 && k.gas ? stuckFor + 1 / 30 : 0;
+        stuckFor = live && Math.abs(car.v) < 1.5 && (k.gas || k.drift) ? stuckFor + 1 / 30 : 0;
         nextCheckpoint.current = car.next;
         setHud((h) => {
-          const n = { order: s?.order ?? h.order, lap: car.lap, next: car.next, speed: Math.round(Math.abs(car.v) * 3.6), wrongWay, off: car.off || stuckFor > 2 };
-          return n.lap === h.lap && n.next === h.next && n.speed === h.speed && n.wrongWay === h.wrongWay && n.off === h.off && n.order.join() === h.order.join() ? h : n;
+          const n = { order: s?.order ?? h.order, lap: car.lap, next: car.next, speed: Math.round(Math.abs(car.v) * 3.6), charge: Math.min(1, Math.abs(car.charge) / Race.PHYS.chargeMin), boost: car.boost > 0, wrongWay, off: car.off || stuckFor > 2 };
+          return n.lap === h.lap && n.next === h.next && n.speed === h.speed && Math.abs(n.charge - h.charge) < 0.08 && (n.charge >= 1) === (h.charge >= 1) && (n.charge === 0) === (h.charge === 0) && n.boost === h.boost && n.wrongWay === h.wrongWay && n.off === h.off && n.order.join() === h.order.join() ? h : n;
         });
       } else if (s) setHud((h) => (s.order.join() === h.order.join() ? h : { ...h, order: s.order }));
     }, 1000 / 30);
@@ -141,6 +146,29 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       engine.stop();
     };
   }, [client, store, racing, room.clockOffset, muted]);
+
+  // A drift that's ready, and the push when you let go.
+  const was = useRef({ ready: false, boost: false });
+  useEffect(() => {
+    const ready = hud.charge >= 1;
+    if (ready && !was.current.ready) sfx.beep();
+    if (hud.boost && !was.current.boost) sfx.boost();
+    was.current = { ready, boost: hud.boost };
+  }, [hud.charge, hud.boost]);
+
+  // Your best lap on each circuit, kept on this device.
+  const mine = match.lapTimes[me.id];
+  const best = useArcade().best[`race:${match.track}`];
+  const [newBest, setNewBest] = useState(false);
+  useEffect(() => {
+    if (!mine) return;
+    if (saveBest(`race:${match.track}`, mine.last, clock(mine.last), (a, b) => a < b)) {
+      setNewBest(true);
+      const t = window.setTimeout(() => setNewBest(false), 2600);
+      return () => window.clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mine?.last, hud.lap]);
 
   // Lap sound
   const lastLap = useRef(0);
@@ -157,9 +185,9 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
   const follow = racing ? me.id : null;
 
   return (
-    <div className="relative h-[calc(100dvh-64px)] w-full overflow-hidden bg-[#9fc7d8] no-callout" data-testid="race-view">
+    <div className="relative h-[calc(100dvh-64px)] w-full overflow-hidden no-callout" style={{ background: LOOKS[match.track].sky }} data-testid="race-view" data-track={match.track}>
       <Suspense fallback={<div className="grid h-full place-items-center"><Spinner size={36} /></div>}>
-        {use3D ? <RaceCanvas3D store={store} racers={racers} follow={follow} nextCheckpoint={nextCheckpoint} /> : <RaceCanvas2D store={store} racers={racers} follow={follow} />}
+        {use3D ? <RaceCanvas3D store={store} racers={racers} follow={follow} nextCheckpoint={nextCheckpoint} trackId={match.track} /> : <RaceCanvas2D store={store} racers={racers} follow={follow} trackId={match.track} />}
       </Suspense>
 
       {/* HUD: top */}
@@ -201,12 +229,18 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       </ol>
 
       {/* Countdown */}
-      {match.stage === "countdown" || toGo > -700 ? <Countdown toGo={toGo} /> : null}
+      {match.stage === "countdown" || toGo > -700 ? <Countdown toGo={toGo} name={Race.TRACK_NAMES[match.track]} best={racing ? best?.label : undefined} /> : null}
 
       {/* Warnings */}
       {racing && !myFinish && match.stage === "racing" && (hud.wrongWay || hud.off) && toGo < 0 && (
         <div className="pointer-events-none absolute inset-x-0 top-1/3 flex justify-center">
           <span className="rounded-full bg-marigold px-5 py-2 font-display text-lg font-extrabold text-marigold-ink shadow-2">{hud.wrongWay ? "Wrong way!" : "Off the road. Tap Reset"}</span>
+        </div>
+      )}
+
+      {racing && !myFinish && newBest && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/4 flex justify-center">
+          <span className="anim-pop rounded-full bg-marigold px-5 py-2 font-display text-lg font-extrabold text-marigold-ink shadow-2">New best lap: {best?.label}</span>
         </div>
       )}
 
@@ -233,7 +267,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       )}
 
       {/* Controls */}
-      {racing && !myFinish && <TouchControls keys={keys} onReset={reset} speed={hud.speed} />}
+      {racing && !myFinish && <TouchControls keys={keys} onReset={reset} speed={hud.speed} charge={hud.charge} boost={hud.boost} />}
     </div>
   );
 }
@@ -247,7 +281,7 @@ function HudBox({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function Countdown({ toGo }: { toGo: number }) {
+function Countdown({ toGo, name, best }: { toGo: number; name: string; best?: string }) {
   const n = toGo > 0 ? Math.ceil(toGo / 1000) : 0;
   const last = useRef<number | null>(null);
   useEffect(() => {
@@ -263,12 +297,18 @@ function Countdown({ toGo }: { toGo: number }) {
       <span key={label} className={cn("anim-count font-display font-extrabold drop-shadow-[0_6px_0_rgba(0,0,0,0.35)]", n > 3 ? "text-5xl text-[#f5f2e9]" : n > 0 ? "text-[120px] text-[#f5f2e9]" : "text-[120px] text-accent")}>
         {label}
       </span>
+      {n > 0 && (
+        <p className="absolute top-[24%] rounded-control bg-[#171a1f]/88 px-4 py-2 text-center font-display text-xl font-extrabold text-[#f5f2e9]" data-testid="race-track">
+          {name}
+          {best && <span className="block font-sans text-sm font-semibold text-[#cdc9bf]">Your best lap: {best}</span>}
+        </p>
+      )}
     </div>
   );
 }
 
 function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[]; me: string }) {
-  const { pts } = Race.TRACK;
+  const { pts } = store.track;
   const box = useMemo(() => {
     const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
     return { minX: Math.min(...xs) - 10, maxX: Math.max(...xs) + 10, minZ: Math.min(...zs) - 10, maxZ: Math.max(...zs) + 10 };
@@ -311,10 +351,10 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
   );
 }
 
-type Keys = { left: boolean; right: boolean; gas: boolean; brake: boolean };
+type Keys = { left: boolean; right: boolean; gas: boolean; brake: boolean; drift: boolean };
 
 /** Big thumb controls. Each button tracks its own finger, so steering and gas work together. */
-function TouchControls({ keys, onReset, speed }: { keys: React.MutableRefObject<Keys>; onReset: () => void; speed: number }) {
+function TouchControls({ keys, onReset, speed, charge, boost }: { keys: React.MutableRefObject<Keys>; onReset: () => void; speed: number; charge: number; boost: boolean }) {
   const hold = (k: keyof Keys, label: string, icon: React.ReactNode, cls: string) => (
     <button
       type="button"
@@ -347,13 +387,19 @@ function TouchControls({ keys, onReset, speed }: { keys: React.MutableRefObject<
         {hold("right", "Steer right", <Icon name="chevronRight" size={34} />, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[78px] min-[420px]:w-[78px] sm:h-20 sm:w-20")}
       </div>
       <div className="flex flex-col items-center gap-2 max-[639px]:absolute max-[639px]:bottom-full max-[639px]:left-1/2 max-[639px]:-translate-x-1/2 max-[639px]:flex-row">
-        <span className="min-w-[78px] rounded-full bg-[#171a1f]/80 px-2.5 py-1 text-center font-display text-sm font-bold whitespace-nowrap text-[#f5f2e9] tabular">{speed} km/h</span>
+        <span className={cn("relative min-w-[78px] overflow-hidden rounded-full px-2.5 py-1 text-center font-display text-sm font-bold whitespace-nowrap tabular", boost ? "bg-marigold text-marigold-ink" : "bg-[#171a1f]/80 text-[#f5f2e9]")}>
+          {charge > 0 && <span className={cn("absolute inset-y-0 left-0", charge >= 1 ? "bg-marigold/60" : "bg-white/25")} style={{ width: `${charge * 100}%` }} aria-hidden />}
+          <span className="relative">{speed} km/h</span>
+        </span>
         <button type="button" onClick={onReset} className="pointer-events-auto rounded-full bg-[#171a1f]/80 px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#f5f2e9]">
           Reset
         </button>
       </div>
       <div className="flex items-end gap-1.5 min-[420px]:gap-2.5">
+        <div className="flex flex-col gap-1.5 min-[420px]:gap-2.5 [@media(max-height:480px)]:flex-row">
+        {hold("drift", "Drift", <span className="font-display text-sm font-extrabold">DRIFT</span>, cn("h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]", charge >= 1 && "!bg-marigold !text-marigold-ink"))}
         {hold("brake", "Brake", <span className="font-display text-sm font-extrabold">BRAKE</span>, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]")}
+        </div>
         {hold("gas", "Accelerate", <span className="font-display text-sm font-extrabold">GAS</span>, "h-[72px] w-[60px] min-[360px]:h-[84px] min-[360px]:w-[70px] !bg-accent !text-accent-ink data-[on]:!bg-accent min-[420px]:h-[96px] min-[420px]:w-[84px] sm:h-24 sm:w-24")}
       </div>
     </div>

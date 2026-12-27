@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, type Room } from "@colyseus/sdk";
 import { createHash } from "node:crypto";
-import { Carrom, Ludo, Pool, Race, Snakes, type PoolMatch, type CarromMatch, type ImposterMatch, type QuizMatch, type RoomState, type ServerEvent, type SnakesMatch, type ClashMatch } from "@toli/shared";
+import { Carrom, Ludo, Pool, Race, Snakes, type PoolMatch, type RaceMatch, type FourMatch, type CarromMatch, type ImposterMatch, type QuizMatch, type RoomState, type ServerEvent, type SnakesMatch, type ClashMatch } from "@toli/shared";
 import { rollFromSeed } from "./games/ludo";
 
 process.env.TOLI_FAST = "1";
@@ -72,7 +72,7 @@ async function join(code: string, name: string, as?: string): Promise<Seat> {
   // In a race, each person steers from the last picture the server sent them.
   room.onMessage("race.snap", (snap: Race.RaceSnapshot) => {
     const car = seat.state?.match?.kind === "race" && snap.cars[seat.me().id];
-    if (car && auto.has(seat)) room.send("race.input", Race.botInput(Race.unsnap(car), "hard", Race.TRACK, 0));
+    if (car && auto.has(seat)) room.send("race.input", Race.botInput(Race.unsnap(car), "hard", Race.TRACKS[(seat.state!.match as RaceMatch).track], 0));
   });
   await seat.until(() => true);
   return seat;
@@ -109,7 +109,8 @@ function autoplay(seats: Seat[]) {
         if (!st || st.phase !== "PLAYING" || !st.match) continue;
         const me = s.me().id;
         const m = st.match;
-        if (m.kind === "snakes" && m.state.seats[m.state.turn] === me && m.state.winner === null) s.room.send("snakes.roll", { turnNo: m.state.turnNo });
+        if (m.kind === "snakes" && m.state.seats[m.state.turn] === me && m.state.winner === null)
+          s.room.send(m.state.options ? "snakes.choose" : "snakes.roll", { turnNo: m.state.turnNo, ...(m.state.options ? { which: Snakes.botChoice(m.state, "hard") } : {}) });
         if (m.kind === "carrom" && m.state.seats[m.state.turn] === me && m.state.winner === null)
           s.room.send("carrom.shot", { shot: Carrom.botShot(m.state, "hard"), turnNo: m.state.turnNo });
         if (m.kind === "pool" && m.state.seats[m.state.turn] === me && m.state.winner === null && sent.get(s) !== m.state.turnNo) {
@@ -121,7 +122,10 @@ function autoplay(seats: Seat[]) {
           if (m.state.awaitingMove) s.room.send("ludo.move", { token: Ludo.botChoose(m.state, "medium"), turnNo: m.state.turnNo });
           else s.room.send("ludo.roll", { turnNo: m.state.turnNo });
         }
-        if (m.kind === "clash" && m.stage === "go" && m.times[me] === null) s.room.send("clash.tap", { round: m.round });
+        if (m.kind === "clash" && m.stage === "go" && m.times[me] === null) {
+          if (m.puzzle?.options || m.puzzle?.cells) s.room.send("clash.pick", { round: m.round, choice: Math.floor(Math.random() * 4) });
+          else s.room.send("clash.tap", { round: m.round });
+        }
         if (m.kind === "imposter") {
           if (m.phase === "clues" && m.alive.includes(me) && !m.done.includes(me)) s.room.send("imposter.clue", { text: "Something" });
           if (m.phase === "vote" && m.alive.includes(me) && !m.done.includes(me)) s.room.send("imposter.vote", { target: "skip" });
@@ -158,14 +162,13 @@ describe("new games over the network", () => {
     // The revealed seed matches the commitment and replays every roll to the same board.
     const f = end.lastResult!.fairness!;
     expect(createHash("sha256").update(f.seed).digest("hex")).toBe(f.commit);
-    let replay = Snakes.newSnakes(m0.state.seats);
-    while (replay.winner === null) {
-      const r = Snakes.applyRoll(replay, replay.turn, rollFromSeed(f.seed, replay.rollNo), replay.turnNo);
-      if (!r.ok) throw new Error(r.error);
-      replay = r.state;
-    }
-    expect(replay.rollNo).toBe(f.rolls);
-    expect(end.lastResult!.placings[0].playerId).toBe(replay.seats[replay.winner!]);
+    // Every pair anyone was shown is the pair the seed makes for that roll.
+    const shown = host.raw.map((x) => JSON.parse(x) as RoomState).flatMap((x) => (x.match?.kind === "snakes" && x.match.state.options ? [x.match.state] : []));
+    expect(shown.length).toBeGreaterThan(5);
+    for (const st of shown) expect(st.options).toEqual([rollFromSeed(f.seed, (st.rollNo - 1) * 2), rollFromSeed(f.seed, (st.rollNo - 1) * 2 + 1)]);
+    const final = host.raw.map((x) => JSON.parse(x) as RoomState).flatMap((x) => (x.match?.kind === "snakes" ? [x.match.state] : [])).at(-1)!;
+    expect(f.rolls).toBe(final.rollNo * 2);
+    expect(end.lastResult!.placings[0].playerId).toBe(final.seats[final.winner!]);
     for (const s of seats) await s.room.leave();
   }, 90000);
 
@@ -305,6 +308,106 @@ describe("new games over the network", () => {
     expect(end.secret).toBeNull();
     for (const s of seats) await s.room.leave();
   }, 90000);
+});
+
+describe("Phase 5: a reason to play again", () => {
+  it("Quick Clash: three different challenges, the other three in the rematch, and no answer in the messages before a round ends", async () => {
+    const { seats, host } = await room(2, 1);
+    host.room.send("select", { game: "clash" });
+    host.room.send("start", {});
+    const first = (await host.until((s) => s.match?.kind === "clash")).match as ClashMatch;
+    const stop = autoplay(seats);
+    const end = await host.until((s) => s.phase === "FINISHED", 30000);
+    host.room.send("rematch", {});
+    const second = (await host.until((s) => s.match?.kind === "clash" && s.phase !== "FINISHED", 10000)).match as ClashMatch;
+    expect(new Set([...first.modes, ...second.modes]).size).toBe(6);
+    await host.until((s) => s.phase === "FINISHED" && s.lastResult!.matchNo > end.lastResult!.matchNo, 30000);
+    stop();
+    const states = seats.flatMap((x) => x.raw.map((r) => JSON.parse(r) as RoomState)).flatMap((s) => (s.match?.kind === "clash" ? [s.match] : []));
+    for (const m of states) {
+      if (m.stage !== "reveal") expect(m.answer).toBeNull();
+      if (m.stage === "armed") expect(m.puzzle).toBeNull(); // nobody can read ahead
+    }
+    expect(states.some((m) => m.stage === "reveal" && m.answer !== null)).toBe(true);
+    for (const s of seats) await s.room.leave();
+  }, 90000);
+
+  it("Four in a Row is the best of three: two wins end it, and the players take turns to start", async () => {
+    const { seats, host } = await room(2);
+    host.room.send("select", { game: "four" });
+    host.room.send("start", {});
+    const m0 = (await host.until((s) => s.match?.kind === "four" && s.phase === "PLAYING")).match as FourMatch;
+    const [a, b] = m0.seats.map((id) => seats.find((x) => x.me().id === id)!);
+    const starts: number[] = [];
+    // Seat 1 always stacks column 0; seat 2 wastes moves on column 6 then 5. Seat 1 wins twice.
+    for (let g = 1; g <= 2; g++) {
+      const s = (await host.until((x) => x.match?.kind === "four" && x.match.game === g && !x.match.state.winner)).match as FourMatch;
+      starts.push(s.state.turn);
+      let aMoves = 0, bMoves = 0;
+      while (aMoves < 4) {
+        const m = host.state!.match as FourMatch;
+        if (m.game !== g || m.state.winner) break;
+        const turnNo = m.state.turnNo;
+        if (m.state.turn === 1) (a.room.send("four.drop", { col: 0, turnNo }), aMoves++);
+        else b.room.send("four.drop", { col: bMoves++ < 3 ? 6 : 5, turnNo });
+        await host.until((x) => x.match?.kind !== "four" || x.match.state.turnNo !== turnNo);
+      }
+    }
+    const end = await host.until((s) => s.phase === "FINISHED", 10000);
+    expect(starts).toEqual([1, 2]);
+    expect(end.lastResult!.placings[0]).toMatchObject({ playerId: a.me().id, place: 1, detail: "2 of 2 games" });
+    expect(end.lastResult!.placings[1]).toMatchObject({ playerId: b.me().id, place: 2 });
+    for (const s of seats) await s.room.leave();
+  }, 30000);
+
+  it("Quiz: the last question is worth double, and a second quiz asks different questions", async () => {
+    const { seats, host } = await room(2);
+    host.room.send("select", { game: "quiz" });
+    host.room.send("settings", { settings: { quizRounds: 5 } });
+    const asked: string[] = [];
+    let top = 0, topDouble = 0;
+    const off = host.room.onMessage("state", (s: RoomState) => {
+      const m = s.match;
+      if (m?.kind !== "quiz") return;
+      if (m.stage === "ask" && !asked.includes(m.question.id)) asked.push(m.question.id);
+      for (const x of Object.values(m.picks ?? {})) m.double ? (topDouble = Math.max(topDouble, x.points)) : (top = Math.max(top, x.points));
+      expect(m.double).toBe(m.index === m.total - 1 && m.index > 0);
+      if (m.stage === "ask") expect(m.correct).toBeNull();
+    });
+    const stop = autoplay(seats);
+    host.room.send("start", {});
+    for (let g = 0; g < 4; g++) {
+      const n = (await host.until((s) => s.phase === "FINISHED" && s.lastResult!.matchNo > g, 30000)).lastResult!.matchNo;
+      expect(n).toBe(g + 1);
+      if (g < 3) host.room.send("rematch", {});
+      if (g < 3) await host.until((s) => s.phase !== "FINISHED");
+    }
+    stop();
+    off();
+    expect(new Set(asked).size).toBe(20);
+    expect(top).toBeLessThanOrEqual(1000);
+    if (topDouble) expect(topDouble).toBeGreaterThan(1000);
+    for (const s of seats) await s.room.leave();
+  }, 120000);
+
+  it("Kerb Rush: 'surprise us' goes round all three circuits; the host can pick one", async () => {
+    const { seats, host } = await room(2);
+    host.room.send("select", { game: "race" });
+    const tracks: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      if (i === 3) host.room.send("settings", { settings: { raceTrack: "harbour" } });
+      seats[1].room.send("ready", { ready: true });
+      await host.until((s) => s.phase === "READY");
+      host.room.send("start", {});
+      const m = (await host.until((s) => s.match?.kind === "race")).match as RaceMatch;
+      tracks.push(m.track);
+      host.room.send("lobby", {});
+      await host.until((s) => !s.match);
+    }
+    expect(new Set(tracks.slice(0, 3)).size).toBe(3);
+    expect(tracks[3]).toBe("harbour");
+    for (const s of seats) await s.room.leave();
+  }, 60000);
 });
 
 describe("Game Party over the network", () => {

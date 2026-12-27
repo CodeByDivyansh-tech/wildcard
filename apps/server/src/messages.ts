@@ -28,6 +28,7 @@ export const clientMessage = z.discriminatedUnion("type", [
     settings: z.object({
       ludoTokens: z.union([z.literal(2), z.literal(4)]).optional(),
       botLevel: z.enum(["easy", "medium", "hard"]).optional(),
+      raceTrack: z.enum(["random", "meadow", "harbour", "dunes"]).optional(),
       raceLaps: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
       quizCategories: z.array(quizCat).min(1).max(6).optional(),
       quizRounds: z.union([z.literal(5), z.literal(8), z.literal(10)]).optional(),
@@ -55,10 +56,12 @@ export const clientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat"), text: z.enum(QUICK_LINES as [string, ...string[]]) }),
   z.object({ type: z.literal("four.drop"), col: z.number().int().min(0).max(6), turnNo }),
   z.object({ type: z.literal("clash.tap"), round: z.number().int().min(1).max(10), ms: z.number().min(0).max(10_000).optional() }),
+  z.object({ type: z.literal("clash.pick"), round: z.number().int().min(1).max(10), choice: z.number().int().min(0).max(19), ms: z.number().min(0).max(10_000).optional() }),
   z.object({ type: z.literal("ludo.roll"), turnNo }),
   z.object({ type: z.literal("ludo.move"), token: z.number().int().min(0).max(3), turnNo }),
   z.object({ type: z.literal("race.reset") }),
   z.object({ type: z.literal("snakes.roll"), turnNo }),
+  z.object({ type: z.literal("snakes.choose"), which: z.union([z.literal(0), z.literal(1)]), turnNo }),
   z.object({
     type: z.literal("carrom.shot"),
     shot: z.object({ pos: z.number().min(-1).max(1), angle: z.number().min(-1.5).max(1.5), power: z.number().min(0.05).max(1) }),

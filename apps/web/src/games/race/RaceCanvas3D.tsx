@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { Race, type CarModel } from "@toli/shared";
 import { Kart, mat } from "../../three/models";
 import { usePageVisible } from "../../three/support";
+import { LOOKS, type Look } from "./looks";
 import type { RaceStore } from "./raceStore";
 
 export interface RacerLook {
@@ -14,12 +15,13 @@ export interface RacerLook {
 }
 
 /**
- * The 3D race: a low-poly circuit with kerbs, checkpoint gates, a chequered
- * line and trees, a chase camera on your car, and every other car drawn from
+ * The 3D race: a low-poly circuit with kerbs, checkpoint gates, boost pads, a
+ * chequered line and scenery for each circuit, a chase camera on your car, and every other car drawn from
  * the server's snapshots. Everything is built from primitives in code.
  */
-export default function RaceCanvas3D({ store, racers, follow, nextCheckpoint }: { store: RaceStore; racers: RacerLook[]; follow: string | null; nextCheckpoint: MutableRefObject<number> }) {
+export default function RaceCanvas3D({ store, racers, follow, nextCheckpoint, trackId }: { store: RaceStore; racers: RacerLook[]; follow: string | null; nextCheckpoint: MutableRefObject<number>; trackId: Race.TrackId }) {
   const visible = usePageVisible();
+  const look = LOOKS[trackId];
   return (
     <Canvas
       dpr={[1, 1.5]}
@@ -27,24 +29,25 @@ export default function RaceCanvas3D({ store, racers, follow, nextCheckpoint }: 
       camera={{ position: [0, 30, 40], fov: 60, near: 0.5, far: 600 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       onCreated={({ gl, scene }) => {
-        gl.setClearColor("#9fc7d8");
-        scene.fog = new THREE.Fog("#9fc7d8", 90, 260);
+        gl.setClearColor(look.sky);
+        scene.fog = new THREE.Fog(look.sky, 90, 270);
       }}
     >
       <ambientLight intensity={1.0} />
-      <hemisphereLight args={["#fff8e7", "#3b5d3f", 1.2]} />
+      <hemisphereLight args={[look.light, look.ground, 1.2]} />
       <directionalLight position={[40, 80, 30]} intensity={2.0} />
-      <Track nextCheckpoint={nextCheckpoint} />
+      <Track track={store.track} look={look} nextCheckpoint={nextCheckpoint} />
       {racers.map((r) => (
         <Car key={r.id} store={store} look={r} />
       ))}
+      <Smoke store={store} ids={racers.map((x) => x.id)} />
       <ChaseCam store={store} follow={follow} />
     </Canvas>
   );
 }
 
-function ribbon(offsetA: number, offsetB: number, y: number, colors?: (i: number) => THREE.Color) {
-  const { pts, tan } = Race.TRACK;
+function ribbon(track: Race.Track, offsetA: number, offsetB: number, y: number, colors?: (i: number) => THREE.Color) {
+  const { pts, tan } = track;
   const n = pts.length;
   const pos = new Float32Array((n + 1) * 2 * 3);
   const col = colors ? new Float32Array((n + 1) * 2 * 3) : null;
@@ -71,44 +74,18 @@ function ribbon(offsetA: number, offsetB: number, y: number, colors?: (i: number
   return g;
 }
 
-function Track({ nextCheckpoint }: { nextCheckpoint: MutableRefObject<number> }) {
-  const hw = Race.TRACK.halfWidth;
-  const road = useMemo(() => ribbon(hw, -hw, 0.02), [hw]);
-  const coral = new THREE.Color("#ff786e"), ivory = new THREE.Color("#f5f3ed");
-  const kerbL = useMemo(() => ribbon(hw + 1.2, hw, 0.04, (i) => (i % 2 ? coral : ivory)), [hw]);
-  const kerbR = useMemo(() => ribbon(-hw, -hw - 1.2, 0.04, (i) => (i % 2 ? coral : ivory)), [hw]);
-  const centre = useMemo(() => ribbon(0.18, -0.18, 0.03, (i) => (i % 4 < 2 ? ivory : new THREE.Color("#3a3f48"))), []);
+function Track({ track, look, nextCheckpoint }: { track: Race.Track; look: Look; nextCheckpoint: MutableRefObject<number> }) {
+  const hw = track.halfWidth;
+  const road = useMemo(() => ribbon(track, hw, -hw, 0.02), [track, hw]);
+  const [ka, kb] = look.kerb.map((c) => new THREE.Color(c));
+  const ivory = new THREE.Color("#f5f3ed"), road2 = new THREE.Color(look.road);
+  const kerbL = useMemo(() => ribbon(track, hw + 1.2, hw, 0.04, (i) => (i % 2 ? ka : kb)), [track, look, hw]);
+  const kerbR = useMemo(() => ribbon(track, -hw, -hw - 1.2, 0.04, (i) => (i % 2 ? ka : kb)), [track, look, hw]);
+  const centre = useMemo(() => ribbon(track, 0.18, -0.18, 0.03, (i) => (i % 4 < 2 ? ivory : road2)), [track, look]);
   const kerbMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true, side: THREE.DoubleSide }), []);
-  const roadMat = useMemo(() => new THREE.MeshStandardMaterial({ color: "#3a3f48", roughness: 0.95, side: THREE.DoubleSide }), []);
+  const roadMat = useMemo(() => new THREE.MeshStandardMaterial({ color: look.road, roughness: 0.95, side: THREE.DoubleSide }), [look]);
 
-  // Trees: one instanced mesh for all of them, placed off the road from a fixed seed.
-  const trees = useMemo(() => {
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const spots: Array<[number, number, number]> = [];
-    for (let tries = 0; spots.length < 140 && tries < 4000; tries++) {
-      const x = (rnd() - 0.5) * 320, z = (rnd() - 0.5) * 260;
-      let near = Infinity;
-      for (const p of Race.TRACK.pts) near = Math.min(near, (p.x - x) ** 2 + (p.z - z) ** 2);
-      if (near > (hw + 9) ** 2) spots.push([x, z, 0.7 + rnd() * 0.8]);
-    }
-    return spots;
-  }, [hw]);
-  const crown = useRef<THREE.InstancedMesh>(null);
-  const trunk = useRef<THREE.InstancedMesh>(null);
-  useEffect(() => {
-    const m = new THREE.Matrix4();
-    trees.forEach(([x, z, s], i) => {
-      m.compose(new THREE.Vector3(x, 3.2 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s));
-      crown.current?.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(x, 0.9 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s));
-      trunk.current?.setMatrixAt(i, m);
-    });
-    if (crown.current) crown.current.instanceMatrix.needsUpdate = true;
-    if (trunk.current) trunk.current.instanceMatrix.needsUpdate = true;
-  }, [trees]);
-
-  const start = Race.TRACK.pts[Race.TRACK.start], startTan = Race.TRACK.tan[Race.TRACK.start];
+  const start = track.pts[track.start], startTan = track.tan[track.start];
   const startRot = Math.atan2(startTan.x, startTan.z);
   const checker = useMemo(() => {
     const c = document.createElement("canvas");
@@ -126,7 +103,7 @@ function Track({ nextCheckpoint }: { nextCheckpoint: MutableRefObject<number> })
 
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} material={mat("#4f7a4a", 1)}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} material={mat(look.ground, 1)}>
         <planeGeometry args={[700, 600]} />
       </mesh>
       <mesh geometry={road} material={roadMat} />
@@ -141,16 +118,156 @@ function Track({ nextCheckpoint }: { nextCheckpoint: MutableRefObject<number> })
         </mesh>
         <Gate width={hw * 2 + 3} color="#242824" bar="#39b8ad" label />
       </group>
-      {Race.TRACK.checkpoints.map((ci, k) => (
-        <CheckpointGate key={ci} index={ci} n={k + 1} nextCheckpoint={nextCheckpoint} />
+      {track.checkpoints.map((ci, k) => (
+        <CheckpointGate key={ci} track={track} index={ci} n={k + 1} nextCheckpoint={nextCheckpoint} />
       ))}
-      <instancedMesh ref={crown} args={[undefined, undefined, trees.length]} material={mat("#2f6b45", 0.9)}>
-        <coneGeometry args={[2, 4.6, 7]} />
-      </instancedMesh>
-      <instancedMesh ref={trunk} args={[undefined, undefined, trees.length]} material={mat("#6b4f36", 0.9)}>
-        <cylinderGeometry args={[0.35, 0.45, 1.8, 6]} />
-      </instancedMesh>
+      {track.pads.map((pad) => (
+        <Pad key={pad.idx} track={track} pad={pad} />
+      ))}
+      <Scenery track={track} look={look} />
     </group>
+  );
+}
+
+/** Three arrows on the road. Drive over them for a push. */
+function Pad({ track, pad }: { track: Race.Track; pad: Race.Track["pads"][number] }) {
+  const p = track.pts[pad.idx], t = track.tan[pad.idx];
+  const arrow = useMemo(() => {
+    const s = new THREE.Shape();
+    s.moveTo(-2.4, -0.9);
+    s.lineTo(0, 0.7);
+    s.lineTo(2.4, -0.9);
+    s.lineTo(2.4, 0.3);
+    s.lineTo(0, 1.9);
+    s.lineTo(-2.4, 0.3);
+    return new THREE.ShapeGeometry(s);
+  }, []);
+  const glow = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame(({ clock }) => {
+    if (glow.current) glow.current.opacity = 0.7 + 0.3 * Math.sin(clock.elapsedTime * 6);
+  });
+  return (
+    <group position={[p.x - t.z * pad.side, 0.06, p.z + t.x * pad.side]} rotation={[0, Math.atan2(t.x, t.z), 0]}>
+      {[-2.4, 0, 2.4].map((z, i) => (
+        <mesh key={z} geometry={arrow} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}>
+          {i === 0 ? <meshBasicMaterial ref={glow} color="#ffb52b" transparent side={THREE.DoubleSide} /> : <meshBasicMaterial color="#ffb52b" side={THREE.DoubleSide} />}
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+const GEO = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  cone: new THREE.ConeGeometry(2, 4.6, 7),
+  trunk: new THREE.CylinderGeometry(0.35, 0.45, 1.8, 6),
+  rock: new THREE.DodecahedronGeometry(1, 0),
+};
+
+/** One instanced mesh for many copies: cheap on a phone. */
+function Copies({ geo, items }: { geo: THREE.BufferGeometry; items: Array<{ p: [number, number, number]; s: [number, number, number]; ry: number; c: string }> }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const material = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), []);
+  useEffect(() => {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    items.forEach((it, i) => {
+      m.compose(new THREE.Vector3(...it.p), q.setFromAxisAngle(up, it.ry), new THREE.Vector3(...it.s));
+      ref.current?.setMatrixAt(i, m);
+      ref.current?.setColorAt(i, new THREE.Color(it.c));
+    });
+    if (!ref.current) return;
+    ref.current.instanceMatrix.needsUpdate = true;
+    if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true;
+    ref.current.computeBoundingSphere();
+  }, [items]);
+  return <instancedMesh ref={ref} args={[geo, material, items.length]} />;
+}
+
+/** Things beside the road, from a fixed seed so everyone sees the same place. */
+function Scenery({ track, look }: { track: Race.Track; look: Look }) {
+  const spots = useMemo(() => {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const out: Array<{ x: number; z: number; a: number; b: number; c: number }> = [];
+    const clear = look.scenery === "containers" ? 17 : 9;
+    for (let tries = 0; out.length < (look.scenery === "containers" ? 46 : 130) && tries < 5000; tries++) {
+      const x = (rnd() - 0.5) * 340, z = (rnd() - 0.5) * 270;
+      let near = Infinity;
+      for (const p of track.pts) near = Math.min(near, (p.x - x) ** 2 + (p.z - z) ** 2);
+      if (near > (track.halfWidth + clear) ** 2) out.push({ x, z, a: rnd(), b: rnd(), c: rnd() });
+    }
+    return out;
+  }, [track, look]);
+
+  const parts = useMemo(() => {
+    type Item = { p: [number, number, number]; s: [number, number, number]; ry: number; c: string };
+    if (look.scenery === "trees")
+      return [
+        { geo: GEO.cone, items: spots.map(({ x, z, a }): Item => ({ p: [x, 3.2 * (0.7 + a * 0.8), z], s: [0.7 + a * 0.8, 0.7 + a * 0.8, 0.7 + a * 0.8], ry: a * 6, c: look.props[0] })) },
+        { geo: GEO.trunk, items: spots.map(({ x, z, a }): Item => ({ p: [x, 0.9 * (0.7 + a * 0.8), z], s: [0.7 + a * 0.8, 0.7 + a * 0.8, 0.7 + a * 0.8], ry: 0, c: look.props[1] })) },
+      ];
+    if (look.scenery === "containers")
+      return [
+        {
+          geo: GEO.box,
+          // Stacks of one to three containers, in rows along the quay.
+          items: spots.flatMap(({ x, z, a, b, c }): Item[] => Array.from({ length: 1 + Math.floor(a * 3) }, (_, k) => ({ p: [x + (k ? (b - 0.5) * 2 : 0), 1.6 + k * 3.2, z], s: [4, 3.2, 11], ry: b < 0.5 ? 0 : Math.PI / 2, c: look.props[Math.floor(c * 97 + k * 3) % look.props.length] }))),
+        },
+      ];
+    return [
+      { geo: GEO.rock, items: spots.slice(0, 90).map(({ x, z, a, b, c }): Item => ({ p: [x, (0.6 + a * 2.2) * 0.45, z], s: [1.2 + b * 3, 0.6 + a * 2.2, 1.2 + c * 3], ry: b * 6, c: look.props[a > 0.5 ? 0 : 1] })) },
+      { geo: GEO.box, items: spots.slice(90).flatMap(({ x, z, a }): Item[] => [{ p: [x, 1.9 + a, z], s: [0.7, 3.8 + a * 2, 0.7], ry: a, c: look.props[2] }, { p: [x + 0.8, 2.4 + a, z], s: [1.4, 0.5, 0.5], ry: a, c: look.props[2] }]) },
+    ];
+  }, [spots, look]);
+  return (
+    <>
+      {parts.map((x, i) => (
+        <Copies key={i} geo={x.geo} items={x.items} />
+      ))}
+      {look.water && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -206]} material={mat(look.water, 0.3, 0.2)}>
+          <planeGeometry args={[700, 210]} />
+        </mesh>
+      )}
+    </>
+  );
+}
+
+const PUFFS = 48;
+/** Tyre smoke behind anyone drifting: one small pool shared by all the cars. */
+function Smoke({ store, ids }: { store: RaceStore; ids: string[] }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const pool = useRef(Array.from({ length: PUFFS }, () => ({ x: 0, y: -9, z: 0, age: 9 })));
+  const next = useRef(0);
+  const due = useRef(0);
+  const m = useMemo(() => new THREE.Matrix4(), []);
+  useFrame((_, dt) => {
+    due.current += dt;
+    if (due.current > 0.045) {
+      due.current = 0;
+      for (const id of ids) {
+        const p = store.pose(id);
+        if (!p || Math.abs(p.charge) < 0.08) continue;
+        for (const w of [-0.9, 0.9]) {
+          const q = pool.current[next.current++ % PUFFS];
+          const cx = Math.cos(p.h), sx = Math.sin(p.h);
+          Object.assign(q, { x: p.x + cx * w - sx * 1.2, y: 0.4, z: p.z - sx * w - cx * 1.2, age: 0 });
+        }
+      }
+    }
+    pool.current.forEach((q, i) => {
+      q.age += dt;
+      const k = Math.min(1, q.age / 0.5);
+      const s = q.age > 0.5 ? 0 : 0.22 + k * 0.55;
+      m.makeScale(s, s, s).setPosition(q.x, q.y + k * 0.9, q.z);
+      ref.current?.setMatrixAt(i, m);
+    });
+    if (ref.current) ref.current.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={ref} args={[GEO.rock, undefined, PUFFS]} frustumCulled={false}>
+      <meshBasicMaterial color="#ffffff" transparent opacity={0.26} depthWrite={false} />
+    </instancedMesh>
   );
 }
 
@@ -170,9 +287,9 @@ function Gate({ width, color, bar }: { width: number; color: string; bar: string
   );
 }
 
-function CheckpointGate({ index, n, nextCheckpoint }: { index: number; n: number; nextCheckpoint: MutableRefObject<number> }) {
-  const p = Race.TRACK.pts[index], t = Race.TRACK.tan[index];
-  const hw = Race.TRACK.halfWidth;
+function CheckpointGate({ track, index, n, nextCheckpoint }: { track: Race.Track; index: number; n: number; nextCheckpoint: MutableRefObject<number> }) {
+  const p = track.pts[index], t = track.tan[index];
+  const hw = track.halfWidth;
   const barRef = useRef<THREE.Mesh>(null);
   const on = useMemo(() => mat("#39b8ad", 0.5), []);
   const off = useMemo(() => mat("#8a8f98", 0.7), []);
@@ -197,8 +314,11 @@ function CheckpointGate({ index, n, nextCheckpoint }: { index: number; n: number
 
 function Car({ store, look }: { store: RaceStore; look: RacerLook }) {
   const g = useRef<THREE.Group>(null);
+  const lean = useRef<THREE.Group>(null);
+  const flame = useRef<THREE.Group>(null);
+  const spark = useRef<THREE.Mesh>(null);
   const speed = useRef(0);
-  useFrame(() => {
+  useFrame((_, dt) => {
     const p = store.pose(look.id);
     if (!g.current) return;
     g.current.visible = !!p;
@@ -206,10 +326,40 @@ function Car({ store, look }: { store: RaceStore; look: RacerLook }) {
     g.current.position.set(p.x, 0, p.z);
     g.current.rotation.y = p.h;
     speed.current = p.v;
+    // The tail swings out while drifting. The road position is the server's; this is only how the car sits on it.
+    if (lean.current) {
+      const want = p.charge ? Math.sign(p.charge) * Math.min(0.55, 0.22 + Math.abs(p.charge) * 0.25) : 0;
+      lean.current.rotation.y += (want - lean.current.rotation.y) * Math.min(1, dt * 9);
+    }
+    if (flame.current) {
+      flame.current.visible = p.boost > 0;
+      flame.current.scale.z = 0.8 + Math.random() * 0.7;
+    }
+    // Sparks under the back: white while charging, gold once it's worth letting go.
+    if (spark.current) {
+      const c = Math.abs(p.charge);
+      spark.current.visible = c > 0.12;
+      spark.current.position.x = Math.random() < 0.5 ? -0.8 : 0.8;
+      spark.current.scale.setScalar(0.12 + Math.random() * 0.16 + c * 0.1);
+      (spark.current.material as THREE.MeshBasicMaterial).color.set(c >= Race.PHYS.chargeMin ? "#ffb52b" : "#ffffff");
+    }
   });
   return (
     <group ref={g} visible={false}>
-      <Kart model={look.model} color={look.color} speed={speed} />
+      <group ref={lean}>
+        <Kart model={look.model} color={look.color} speed={speed} />
+        <group ref={flame} position={[0, 0.6, -1.5]} visible={false}>
+          {[-0.4, 0.4].map((x) => (
+            <mesh key={x} position={[x, 0, -0.7]} rotation={[-Math.PI / 2, 0, 0]}>
+              <coneGeometry args={[0.24, 1.5, 6]} />
+              <meshBasicMaterial color="#ffb52b" />
+            </mesh>
+          ))}
+        </group>
+        <mesh ref={spark} geometry={GEO.rock} position={[0, 0.18, -1.35]} visible={false}>
+          <meshBasicMaterial color="#ffffff" />
+        </mesh>
+      </group>
       {/* A soft dark blob under the car instead of real shadows (cheap on phones). */}
       <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[1.6, 18]} />
@@ -237,6 +387,13 @@ function ChaseCam({ store, follow }: { store: RaceStore; follow: string | null }
     camera.position.lerp(want, k);
     look.current.lerp(target, ready.current ? 1 - Math.exp(-dt * 10) : 1);
     camera.lookAt(look.current);
+    // A boost pushes the view wider for a moment.
+    const cam = camera as THREE.PerspectiveCamera;
+    const fov = p.boost > 0 ? 72 : 60;
+    if (Math.abs(cam.fov - fov) > 0.1) {
+      cam.fov += (fov - cam.fov) * Math.min(1, dt * 5);
+      cam.updateProjectionMatrix();
+    }
     ready.current = true;
   });
   return null;

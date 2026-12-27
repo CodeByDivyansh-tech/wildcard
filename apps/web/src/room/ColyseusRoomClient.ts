@@ -221,7 +221,7 @@ export class ColyseusRoomClient implements RoomClient {
     this.room?.send(type, payload);
   }
 
-  sendRaceInput(input: { t: 0 | 1; b: 0 | 1; s: number; q: number }) {
+  sendRaceInput(input: Parameters<RoomClient["sendRaceInput"]>[0]) {
     this.room?.send("race.input", input);
   }
 }

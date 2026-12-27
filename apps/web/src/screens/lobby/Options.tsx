@@ -1,6 +1,7 @@
-import { LIVE_GAME_IDS, incompatibility } from "@toli/shared";
+import { LIVE_GAME_IDS, Race, incompatibility } from "@toli/shared";
 import { QUIZ_CATEGORIES, type QuizCategory } from "@toli/shared/games/quizCategories";
 import { Button } from "../../design/Button";
+import { Icon } from "../../design/Icon";
 import { Modal, Segmented, Toggle } from "../../design/primitives";
 import { catOf, gameById, type GameId } from "../../data/games";
 import { cn } from "../../lib/cn";
@@ -57,6 +58,15 @@ export function RoomOptions({ room, isHost, open, onClose }: { room: RoomState; 
   );
 }
 
+function TrackShape({ id }: { id: Race.TrackId }) {
+  const d = Race.TRACKS[id].pts.filter((_, i) => i % 4 === 0).map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(0)} ${p.z.toFixed(0)}`).join("") + "Z";
+  return (
+    <svg viewBox="-150 -110 300 220" className="h-9 w-11 shrink-0" aria-hidden>
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="16" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** The choices one game has. Only the host can change them; everyone can see them. */
 function GameSettings({ id, room, isHost }: { id: GameId; room: RoomState; isHost: boolean }) {
   const client = useRoomClient();
@@ -88,6 +98,18 @@ function GameSettings({ id, room, isHost }: { id: GameId; room: RoomState; isHos
           format={(v) => `${v} lap${v > 1 ? "s" : ""}`}
           disabled={!isHost}
         />
+        <span className="mt-2 text-sm font-semibold">Circuit</span>
+        <div role="radiogroup" aria-label="Circuit" className="grid grid-cols-2 gap-2">
+          {(["random", ...Race.TRACK_IDS] as const).map((id) => {
+            const on = room.settings.raceTrack === id;
+            return (
+              <button key={id} role="radio" aria-checked={on} disabled={!isHost} onClick={() => set({ raceTrack: id })} className={cn("flex h-14 items-center gap-2 rounded-control border-2 px-2 text-left text-sm font-semibold disabled:opacity-60", on ? "border-ink bg-surface-2" : "border-line")}>
+                {id === "random" ? <Icon name="shuffle" size={22} className="mx-2.5 shrink-0" /> : <TrackShape id={id} />}
+                {id === "random" ? "Surprise us" : Race.TRACK_NAMES[id]}
+              </button>
+            );
+          })}
+        </div>
       </div>
     );
   if (id === "quiz") {

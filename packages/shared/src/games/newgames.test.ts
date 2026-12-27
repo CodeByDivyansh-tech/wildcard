@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Carrom from "./carrom";
+import * as Clash from "./clash";
 import * as Imposter from "./imposter";
 import * as Quiz from "./quiz";
 import * as Snakes from "./snakes";
@@ -10,57 +11,107 @@ function rng(seed: number) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
 
-describe("Snakes & Ladders", () => {
+describe("Snakes & Ladders: roll two dice, use one", () => {
+  const ok = (r: ReturnType<typeof Snakes.applyRoll>) => {
+    if (!r.ok) throw new Error(r.error);
+    return r.state;
+  };
   it("climbs ladders, slides down snakes, needs an exact roll for 100", () => {
-    let s = Snakes.newSnakes(["a", "b"]);
-    let r = Snakes.applyRoll(s, 0, 4, 0);
-    if (!r.ok) throw new Error(r.error);
-    expect(r.state.pos[0]).toBe(14); // ladder 4 → 14
-    expect(r.state.last?.via).toBe("ladder");
-    s = { ...r.state, pos: [14, 13], turn: 1 };
-    r = Snakes.applyRoll(s, 1, 3, s.turnNo); // 13 + 3 = 16 → snake to 6
-    if (!r.ok) throw new Error(r.error);
-    expect(r.state.pos[1]).toBe(6);
-    s = { ...r.state, pos: [97, 6], turn: 0 };
-    r = Snakes.applyRoll(s, 0, 5, s.turnNo); // 102: bounce, stay
-    if (!r.ok) throw new Error(r.error);
-    expect(r.state.pos[0]).toBe(97);
-    expect(r.state.last?.bounced).toBe(true);
+    let s = ok(Snakes.applyRoll(Snakes.newSnakes(["a", "b"]), 0, [4, 2], 0));
+    expect(s.options).toEqual([4, 2]);
+    expect(s.pos[0]).toBe(0); // nothing moves until a die is chosen
+    s = ok(Snakes.applyChoice(s, 0, 0, s.turnNo));
+    expect(s.pos[0]).toBe(14); // ladder 4 → 14
+    expect(s.last).toMatchObject({ via: "ladder", dice: 4, other: 2 });
+    expect(s.turn).toBe(1);
+    s = ok(Snakes.applyChoice(ok(Snakes.applyRoll({ ...s, pos: [14, 13] }, 1, [3, 1], s.turnNo)), 1, 0, s.turnNo + 1));
+    expect(s.pos[1]).toBe(6); // 13 + 3 = 16 → snake
+    s = ok(Snakes.applyChoice(ok(Snakes.applyRoll({ ...s, pos: [97, 6] }, 0, [5, 3], s.turnNo)), 0, 0, s.turnNo + 1));
+    expect(s.pos[0]).toBe(97); // 102 is too far: stay
+    expect(s.last?.bounced).toBe(true);
   });
 
-  it("rejects out-of-turn and double taps; a 6 rolls again; three 6s lose the turn", () => {
+  it("the choice matters: the other die would have won", () => {
+    const s = ok(Snakes.applyRoll({ ...Snakes.newSnakes(["a", "b"]), pos: [97, 0] }, 0, [5, 3], 0));
+    expect(Snakes.preview(97, 3).to).toBe(100);
+    expect(ok(Snakes.applyChoice(s, 0, 1, s.turnNo)).winner).toBe(0);
+  });
+
+  it("refuses the wrong person, double taps, choosing before rolling and rolling twice", () => {
     const s = Snakes.newSnakes(["a", "b"]);
-    expect(Snakes.applyRoll(s, 1, 3, 0)).toMatchObject({ ok: false, error: "not_your_turn" });
-    expect(Snakes.applyRoll(s, 0, 3, 5)).toMatchObject({ ok: false, error: "stale_turn" });
-    let st = s;
-    for (let i = 0; i < 2; i++) {
-      const r = Snakes.applyRoll(st, 0, 6, st.turnNo);
-      if (!r.ok) throw new Error();
-      st = r.state;
-      expect(st.turn).toBe(0);
-    }
-    const before = st.pos[0];
-    const r = Snakes.applyRoll(st, 0, 6, st.turnNo);
-    if (!r.ok) throw new Error();
-    expect(r.state.pos[0]).toBe(before);
-    expect(r.state.turn).toBe(1);
+    expect(Snakes.applyRoll(s, 1, [3, 4], 0)).toMatchObject({ ok: false, error: "not_your_turn" });
+    expect(Snakes.applyRoll(s, 0, [3, 4], 5)).toMatchObject({ ok: false, error: "stale_turn" });
+    expect(Snakes.applyChoice(s, 0, 0, 0)).toMatchObject({ ok: false, error: "must_roll" });
+    const r = ok(Snakes.applyRoll(s, 0, [3, 5], 0));
+    expect(Snakes.applyRoll(r, 0, [6, 6], r.turnNo)).toMatchObject({ ok: false, error: "must_choose" });
+    expect(Snakes.applyChoice(r, 1, 0, r.turnNo)).toMatchObject({ ok: false, error: "not_your_turn" });
   });
 
-  it("always finishes and ranks everyone", () => {
+  it("two the same are played at once; moving with a 6 rolls again, at most twice", () => {
+    let s = ok(Snakes.applyRoll(Snakes.newSnakes(["a", "b"]), 0, [2, 2], 0));
+    expect(s.pos[0]).toBe(2);
+    expect(s.turn).toBe(1);
+    for (let i = 0; i < 2; i++) {
+      s = ok(Snakes.applyRoll(s, 1, [6, 6], s.turnNo));
+      expect(s.turn).toBe(1);
+    }
+    s = ok(Snakes.applyRoll(s, 1, [6, 6], s.turnNo));
+    expect(s.pos[1]).toBe(18);
+    expect(s.turn).toBe(0);
+  });
+
+  it("always finishes and ranks everyone, and choosing well beats guessing", () => {
     const rand = rng(3);
-    for (let g = 0; g < 200; g++) {
-      let s = Snakes.newSnakes(["a", "b", "c", "d", "e", "f"]);
+    const d = () => 1 + Math.floor(rand() * 6);
+    let clever = 0;
+    for (let g = 0; g < 300; g++) {
+      let s = Snakes.newSnakes(["hard", "easy"]);
       let n = 0;
-      while (s.winner === null && n++ < 5000) {
-        const r = Snakes.applyRoll(s, s.turn, 1 + Math.floor(rand() * 6), s.turnNo);
-        if (!r.ok) throw new Error(r.error);
-        s = r.state;
-      }
+      while (s.winner === null && n++ < 5000) s = ok(s.options ? Snakes.applyChoice(s, s.turn, Snakes.botChoice(s, s.turn ? "easy" : "hard", rand), s.turnNo) : Snakes.applyRoll(s, s.turn, [d(), d()], s.turnNo));
       expect(s.winner).not.toBeNull();
       const rank = Snakes.ranking(s);
       expect(rank[0]).toEqual({ seat: s.winner, place: 1 });
-      expect(rank).toHaveLength(6);
+      expect(rank).toHaveLength(2);
+      if (s.winner === 0) clever++;
     }
+    console.log(`snakes: choosing well won ${clever}/300`);
+    expect(clever).toBeGreaterThan(180);
+  });
+});
+
+describe("Quick Clash", () => {
+  it("picks three different challenges, and new ones first", () => {
+    const rand = rng(5);
+    for (let i = 0; i < 50; i++) {
+      const a = Clash.pickModes(rand);
+      expect(new Set(a).size).toBe(3);
+      const b = Clash.pickModes(rand, new Set(a));
+      expect(b.some((m) => a.includes(m))).toBe(false);
+    }
+  });
+  it("every puzzle has exactly one right answer", () => {
+    const rand = rng(9);
+    for (let i = 0; i < 400; i++) {
+      const ink = Clash.makePuzzle("ink", rand);
+      expect(Clash.INKS[ink.puzzle!.options![ink.answer]]).toBe(ink.puzzle!.ink);
+      expect(ink.puzzle!.text).not.toBe(ink.puzzle!.options![ink.answer]); // the word is always a trick
+      const sum = Clash.makePuzzle("sum", rand);
+      const [a, op, b] = sum.puzzle!.text!.split(" ");
+      const right = op === "+" ? +a + +b : op === "−" ? +a - +b : +a * +b;
+      expect(sum.puzzle!.options!.map(Number).filter((x) => x === right)).toHaveLength(1);
+      expect(Number(sum.puzzle!.options![sum.answer])).toBe(right);
+      const odd = Clash.makePuzzle("odd", rand).puzzle!.cells!;
+      const counts = odd.reduce<Record<string, number>>((m, c) => ({ ...m, [c]: (m[c] ?? 0) + 1 }), {});
+      expect(Object.values(counts).sort((x, y) => x - y)).toEqual([1, 19]);
+      const count = Clash.makePuzzle("count", rand);
+      expect(Number(count.puzzle!.options![count.answer])).toBe(count.puzzle!.dots!.length);
+      expect(new Set(count.puzzle!.options!).size).toBe(4);
+      for (const [x, y] of count.puzzle!.dots!) expect(x > 3 && x < 97 && y > 3 && y < 97).toBe(true);
+    }
+  });
+  it("five seconds: closest wins, early or late", () => {
+    expect(Clash.score("clock", 4900)).toBeLessThan(Clash.score("clock", 5200));
+    expect(Clash.score("tap", 240)).toBeLessThan(Clash.score("tap", 300));
   });
 });
 
@@ -133,9 +184,11 @@ describe("Carrom", () => {
 });
 
 describe("Quiz", () => {
-  it("has 12 original questions in each of 6 categories, each with 4 different options", () => {
-    for (const c of Object.keys(Quiz.QUIZ_CATEGORIES)) expect(Quiz.QUESTIONS.filter((q) => q.cat === c)).toHaveLength(12);
-    for (const q of Quiz.QUESTIONS) expect(new Set(q.a).size).toBe(4);
+  it("has 40 original questions in each of 6 categories, each with 4 different options and no question twice", () => {
+    for (const c of Object.keys(Quiz.QUIZ_CATEGORIES)) expect(Quiz.QUESTIONS.filter((q) => q.cat === c)).toHaveLength(40);
+    for (const q of Quiz.QUESTIONS) expect(new Set(q.a.map((x) => x.toLowerCase())).size, q.q).toBe(4);
+    expect(new Set(Quiz.QUESTIONS.map((q) => q.q.toLowerCase())).size).toBe(240);
+    for (const q of Quiz.QUESTIONS) expect(q.q.length, q.q).toBeLessThanOrEqual(85); // longer ones don't fit a small phone
     expect(new Set(Quiz.QUESTIONS.map((q) => q.id)).size).toBe(Quiz.QUESTIONS.length);
   });
   it("scores 500 + speed bonus for right answers, 0 for wrong", () => {
@@ -147,6 +200,18 @@ describe("Quiz", () => {
     const qs = Quiz.pickQuestions(["cricket", "science"], 10, rng(2));
     expect(new Set(qs.map((q) => q.id)).size).toBe(10);
     expect(qs.filter((q) => q.cat === "cricket")).toHaveLength(5);
+  });
+  it("a room sees every question once before any comes back", () => {
+    const seen = new Set<string>();
+    const all = Object.keys(Quiz.QUIZ_CATEGORIES) as Quiz.QuizCategory[];
+    for (let game = 0; game < 24; game++) {
+      const qs = Quiz.pickQuestions(all.slice(0, 5), 10, rng(game + 1), seen);
+      for (const q of qs) {
+        if (game < 20) expect(seen.has(q.id)).toBe(false); // 5 categories × 40 = 20 games of 10
+        seen.add(q.id);
+      }
+      expect(qs).toHaveLength(10);
+    }
   });
 });
 
@@ -162,11 +227,14 @@ describe("Imposter", () => {
     expect(Imposter.tallyVotes({ a: "c", b: "a" }).out).toBeNull();
     expect(Imposter.tallyVotes({ a: "skip", b: "skip", c: "a" }).out).toBeNull();
   });
-  it("every category has at least 6 words, each with clues and bluffs", () => {
+  it("has 25 different words in every category, each with clues that never give the word away", () => {
     for (const [cat, words] of Object.entries(Imposter.IMPOSTER_WORDS)) {
-      expect(words.length).toBeGreaterThanOrEqual(6);
+      expect(new Set(words.map((w) => w.word)).size).toBe(25);
       expect(Imposter.BLUFFS[cat].length).toBeGreaterThan(2);
-      for (const w of words) expect(w.clues.length).toBeGreaterThan(2);
+      for (const w of words) {
+        expect(new Set(w.clues).size, w.word).toBe(4);
+        for (const c of w.clues) expect(w.word.toLowerCase().includes(c.toLowerCase()), `${w.word}: ${c}`).toBe(false);
+      }
     }
   });
 });

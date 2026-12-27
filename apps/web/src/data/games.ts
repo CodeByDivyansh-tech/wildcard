@@ -56,14 +56,15 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
   race: {
     tagline: "Arcade kart racing",
-    blurb: "Up to 8 karts on a 3D circuit. Pick a car and a colour, then race laps.",
+    blurb: "Up to 8 karts on three circuits. Drift through the corners, let go for a boost, and beat your best lap.",
     howTo: [
       "Wait for the lights: 3, 2, 1, GO.",
+      "Hold Drift through a corner to turn tighter. When the sparks turn gold, let go for a boost. Gold arrows on the road boost you too.",
       "Drive through every checkpoint in order. Cutting across the grass is slow and skipped checkpoints don't count.",
       "Finish the laps first to win. Once the first car finishes, everyone else has a short time to cross the line.",
       "Stuck or facing the wrong way? Press Reset to go back on the road.",
     ],
-    controls: ["Phone: left/right buttons to steer, pedals to accelerate and brake", "Keyboard: arrows or WASD, Space to brake, R to reset"],
+    controls: ["Phone: left/right buttons to steer, then Gas, Drift and Brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
   },
   pool: {
     tagline: "Break, run the table, sink the 8",
@@ -93,12 +94,12 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
     tagline: "Pure luck, loud groans",
     blurb: "Climb ladders, dodge snakes, land exactly on 100. Fair server dice, up to 6.",
     howTo: [
-      "Roll and move your counter forward. The server rolls the dice and shows proof at the end.",
+      "Roll two dice and choose which one to use. The board shows where each would take you.",
       "Land at the foot of a ladder to climb it. Land on a snake's head to slide down.",
-      "Roll a 6 to roll again. Three 6s in a row and you lose your turn.",
+      "Move with a 6 to roll again, up to twice in one turn.",
       "You must land exactly on 100. Roll too high and you stay where you are.",
     ],
-    controls: ["Tap the dice or press Space to roll"],
+    controls: ["Tap Roll or press Space", "Tap one of the two moves, or press 1 or 2"],
   },
   quiz: {
     tagline: "Fastest right answer wins",
@@ -107,7 +108,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
       "Everyone gets the same question at the same moment, with 15 seconds to answer.",
       "A right answer is worth 500 points, plus up to 500 more the faster you lock it in.",
       "You can't change your answer once it's locked. Wrong answers score nothing.",
-      "Most points after the last question wins. The host picks categories and length in the lobby.",
+      "The last question counts double. The host picks categories and length in the lobby.",
     ],
     controls: ["Tap an answer, or press 1–4"],
   },
@@ -125,18 +126,18 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   four: {
     tagline: "The quick 1-v-1",
     blurb: "Drop discs, line up four while everyone else watches.",
-    howTo: ["Take turns dropping a disc into a column.", "Make a line of four: across, down or diagonal.", "A full board with no line is a draw."],
+    howTo: ["Take turns dropping a disc into a column.", "Make a line of four: across, down or diagonal.", "With friends or the computer it's the best of three games, and you take turns to start."],
     controls: ["Tap a column, or use arrow keys and Enter"],
   },
   clash: {
-    tagline: "Reflexes, three rounds",
-    blurb: "The server starts the clock, so nobody can jump the gun.",
-    howTo: ["Wait for the pad to turn green.", "Tap as fast as you can. Tapping early is a false start.", "Fastest gets 3 points, then 2 and 1. Three rounds."],
-    controls: ["Tap the pad, or press Space"],
+    tagline: "Three quick challenges",
+    blurb: "Three of six mini-challenges, different every time: reflexes, colours, sums, odd one out, counting and guessing five seconds.",
+    howTo: ["Each match picks three challenges out of six. The screen tells you what to do before each one starts.", "You get one answer. A wrong one scores nothing.", "The first right answer gets 3 points, then 2, then 1. Most points wins."],
+    controls: ["Tap the pad or an answer", "Keyboard: Space, or 1–4 for the answers"],
   },
   runner: {
     tagline: "Jump, slide, don't look down",
-    blurb: "Sprint across the rooftops of a city at sunset. Dodge walls, jump the low ones, slide under the high ones and grab every coin.",
+    blurb: "Sprint across the terraces of a city at sunset. Dodge walls, jump the low ones, slide under the high ones and grab every coin.",
     howTo: [
       "You run forward on your own, faster and faster.",
       "Swipe or press left/right to change lane. Swipe up (or ↑ / W / Space) to jump low barriers. Swipe down (↓ / S) to slide under high bars.",
@@ -175,8 +176,8 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
     controls: ["Tap a free tile"],
   },
   golf: {
-    tagline: "Six holes, one putter",
-    blurb: "Bank shots, bumpers and sand traps. Drag back to aim and set power, then let go.",
+    tagline: "Eighteen holes, one putter",
+    blurb: "Three courses of six: garden, pinball hall and desert. Drag back to aim and set power, then let go.",
     howTo: [
       "Drag back from the ball like a slingshot: the line shows your aim, the length sets the power.",
       "Let go to putt. Walls bounce the ball; bumpers bounce it harder; sand slows it right down.",

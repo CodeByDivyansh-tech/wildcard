@@ -24,7 +24,8 @@ export class QuizGame implements GameController {
   start() {
     const ids = inGame(this.ctx.data).map((p) => p.id);
     const { quizCategories, quizRounds } = this.ctx.data.settings;
-    this.questions = Quiz.pickQuestions(quizCategories.length ? quizCategories : (Object.keys(Quiz.QUIZ_CATEGORIES) as Quiz.QuizCategory[]), quizRounds, Math.random);
+    this.questions = Quiz.pickQuestions(quizCategories.length ? quizCategories : (Object.keys(Quiz.QUIZ_CATEGORIES) as Quiz.QuizCategory[]), quizRounds, Math.random, this.ctx.data.seen);
+    for (const q of this.questions) this.ctx.data.seen.add(q.id);
     this.m = {
       kind: "quiz",
       index: -1,
@@ -34,6 +35,7 @@ export class QuizGame implements GameController {
       deadline: 0,
       askedAt: 0,
       answered: [],
+      double: false,
       correct: null,
       picks: null,
       scores: Object.fromEntries(ids.map((id) => [id, 0])),
@@ -61,6 +63,7 @@ export class QuizGame implements GameController {
       askedAt: now,
       deadline: now + this.limit(),
       answered: [],
+      double: i === this.questions.length - 1 && i > 0,
       correct: null,
       picks: null,
     });
@@ -83,7 +86,7 @@ export class QuizGame implements GameController {
     if (this.m.stage !== "ask" || index !== this.m.index || !(id in this.m.scores) || id in this.picks) return;
     const ms = Math.min(this.limit(), this.ctx.now() - this.m.askedAt);
     const right = choice === this.correct;
-    const points = Quiz.answerPoints(right, ms, this.limit());
+    const points = Quiz.answerPoints(right, ms, this.limit()) * (this.m.double ? 2 : 1);
     this.picks[id] = { choice, points, ms };
     this.m.answered.push(id);
     this.ctx.dirty();

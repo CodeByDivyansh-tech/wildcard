@@ -9,6 +9,7 @@ export * as Snakes from "./games/snakes";
 export * as Carrom from "./games/carrom";
 export * as Pool from "./games/pool";
 export * as Quiz from "./games/quiz";
+export * as Clash from "./games/clash";
 export * as Imposter from "./games/imposter";
 export * as Runner from "./games/runner";
 export * as FreeCell from "./games/freecell";

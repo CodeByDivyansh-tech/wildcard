@@ -2,6 +2,8 @@
  * The client–server contract. The server owns every value here; the web app
  * only renders it and sends intentions (see ClientMessage).
  */
+import type { TrackId } from "./games/race";
+import type { ClashMode, ClashPuzzle } from "./games/clash";
 import type { CarromState, Shot } from "./games/carrom";
 import type { PoolState, Shot as PoolShot } from "./games/pool";
 import type { ChallengeGame, ChallengeSpec, Submission } from "./games/challenge";
@@ -48,6 +50,12 @@ export interface FourMatch {
   kind: "four";
   seats: [string, string];
   state: FourState;
+  /** Best of three: games won by each seat, and which game this is. */
+  wins: [number, number];
+  game: number;
+  games: number;
+  /** The whole match is over, not just this game. */
+  over: boolean;
   startedAt: number;
 }
 
@@ -55,9 +63,21 @@ export interface ClashMatch {
   kind: "clash";
   round: number;
   rounds: number;
+  /** The three challenges of this match, in order, and the one on now. */
+  modes: ClashMode[];
+  mode: ClashMode;
+  /** Server time the round started. */
+  goAt: number;
+  /** Sent when the round starts. Null for the plain reaction round, and while people read the instructions. */
+  puzzle: ClashPuzzle | null;
+  /** Only once the round is over: the right answer, and what everyone chose. */
+  answer: number | null;
+  picks: Record<string, number>;
   stage: "armed" | "go" | "reveal";
   /** Server time (ms) when "go" happened, for display only; reaction times are measured on the server. */
-  times: Record<string, number | "early" | null>;
+  times: Record<string, number | "early" | "wrong" | null>;
+  /** Points won in the round just finished. */
+  points: Record<string, number>;
   scores: Record<string, number>;
   bestMs: Record<string, number>;
   startedAt: number;
@@ -78,6 +98,7 @@ export interface LudoMatch {
 
 export interface RaceMatch {
   kind: "race";
+  track: TrackId;
   laps: number;
   stage: "countdown" | "racing" | "finished";
   /** Server time (ms) when the lights go green. */
@@ -86,6 +107,8 @@ export interface RaceMatch {
   grid: string[];
   /** Filled as racers cross the line: id and finish time in ms since the start. */
   finishers: Array<{ id: string; ms: number }>;
+  /** Each racer's last and best lap in this race, in ms. */
+  lapTimes: Record<string, { last: number; best: number }>;
   /** When the race ends for everyone (set once the first racer finishes). */
   endsAt: number | null;
   startedAt: number;
@@ -125,6 +148,8 @@ export interface QuizMatch {
   askedAt: number;
   /** Who has locked in an answer (not what they chose) while the question is open. */
   answered: string[];
+  /** The last question is worth twice as much. */
+  double: boolean;
   /** Only after the question closes. */
   correct: number | null;
   picks: Record<string, { choice: number | null; points: number; ms: number }> | null;
@@ -264,6 +289,8 @@ export interface GameSettings {
   /** Computer difficulty used for bots added from now on. */
   botLevel: Difficulty;
   raceLaps: 1 | 2 | 3;
+  /** "random": a circuit this room hasn't just raced. */
+  raceTrack: TrackId | "random";
   quizCategories: QuizCategory[];
   quizRounds: 5 | 8 | 10;
   imposters: 1 | 2;
@@ -336,10 +363,12 @@ export type ClientMessage =
   | { type: "chat"; text: string }
   | { type: "four.drop"; col: number; turnNo: number }
   | { type: "clash.tap"; round: number; ms?: number }
+  | { type: "clash.pick"; round: number; choice: number; ms?: number }
   | { type: "ludo.roll"; turnNo: number }
   | { type: "ludo.move"; token: number; turnNo: number }
   | { type: "race.reset" }
   | { type: "snakes.roll"; turnNo: number }
+  | { type: "snakes.choose"; which: 0 | 1; turnNo: number }
   | { type: "carrom.shot"; shot: Shot; turnNo: number }
   | { type: "pool.shot"; shot: PoolShot; turnNo: number }
   | { type: "quiz.answer"; index: number; choice: number }

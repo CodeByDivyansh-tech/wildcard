@@ -85,7 +85,7 @@ function LocalFour() {
     car: { model: "sprinter", color: 1 },
     playing: true,
   }));
-  const match: FourMatch = { kind: "four", seats: ["local1", "local2"], state: s, startedAt: 0 };
+  const match: FourMatch = { kind: "four", seats: ["local1", "local2"], state: s, wins: [0, 0], game: 1, games: 1, over: false, startedAt: 0 };
   const drop = (col: number, turnNo: number) => {
     const r = Four.applyMove(s, s.turn as 1 | 2, col, turnNo);
     if (!r.ok) return sfx.bad();

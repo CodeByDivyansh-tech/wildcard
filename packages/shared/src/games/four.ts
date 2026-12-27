@@ -19,8 +19,9 @@ export interface FourState {
 
 export type MoveError = "game_over" | "not_your_turn" | "bad_column" | "column_full" | "stale_turn";
 
-export function newGame(): FourState {
-  return { board: Array.from({ length: ROWS }, () => Array<Cell>(COLS).fill(0)), turn: 1, turnNo: 0, winner: 0, line: null, lastMove: null };
+/** `turnNo` carries on from the last game of a match, so a late tap can never count in the next one. */
+export function newGame(turn: 1 | 2 = 1, turnNo = 0): FourState {
+  return { board: Array.from({ length: ROWS }, () => Array<Cell>(COLS).fill(0)), turn, turnNo, winner: 0, line: null, lastMove: null };
 }
 
 export function legalColumns(s: FourState): number[] {

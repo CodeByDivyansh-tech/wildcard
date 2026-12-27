@@ -95,7 +95,7 @@ export function LudoView({
   }, [myTurn]);
 
   const left = Math.max(0, match.turnDeadline - now);
-  const total = 25_000;
+  const total = s.tokensPerPlayer === 2 ? 12_000 : 20_000;
   const thinking = turnPlayer?.isBot;
 
   let status: string;

@@ -19,6 +19,7 @@ export class RaceGame implements GameController {
   private lapStart = new Map<string, number>();
   private bestLap = new Map<string, number>();
   private wobble = new Map<string, number>();
+  private track!: Race.Track;
   private stopTick: (() => void) | null = null;
   private tickNo = 0;
 
@@ -31,19 +32,36 @@ export class RaceGame implements GameController {
       const j = Math.floor(Math.random() * (i + 1));
       [racers[i], racers[j]] = [racers[j], racers[i]];
     }
+    // "Random" goes round all the circuits before repeating one.
+    const { raceTrack } = this.ctx.data.settings;
+    const seen = this.ctx.data.seen;
+    let track = raceTrack === "random" ? undefined : raceTrack;
+    if (!track) {
+      let left = Race.TRACK_IDS.filter((t) => !seen.has(`track:${t}`));
+      if (!left.length) {
+        for (const t of Race.TRACK_IDS) seen.delete(`track:${t}`);
+        left = Race.TRACK_IDS.filter((t) => t !== this.ctx.data.lastTrack);
+      }
+      track = left[Math.floor(Math.random() * left.length)];
+    }
+    seen.add(`track:${track}`);
+    this.ctx.data.lastTrack = track;
+    this.track = Race.TRACKS[track];
     racers.forEach((id, i) => {
-      this.cars.set(id, Race.gridSlot(i));
+      this.cars.set(id, Race.gridSlot(i, this.track));
       this.inputs.set(id, Race.NO_INPUT);
     });
     const now = this.ctx.now();
     const countdown = this.ctx.fast ? 1200 : 3800;
     this.m = {
       kind: "race",
+      track,
       laps: this.ctx.data.settings.raceLaps,
       stage: "countdown",
       goAt: now + countdown,
       grid: racers,
       finishers: [],
+      lapTimes: {},
       endsAt: null,
       startedAt: now,
     };
@@ -68,12 +86,12 @@ export class RaceGame implements GameController {
   action(playerId: string, msg: { type: string }) {
     if (msg.type !== "race.reset") return;
     const car = this.cars.get(playerId);
-    if (car && this.m.stage === "racing" && !this.finished(playerId)) Race.respawn(car);
+    if (car && this.m.stage === "racing" && !this.finished(playerId)) Race.respawn(car, this.track);
   }
 
   presence(playerId: string) {
     const p = this.ctx.data.players.find((x) => x.id === playerId);
-    if (p && p.connection !== "online") this.inputs.set(playerId, { t: 0, b: 1, s: 0 }); // stop, don't drive blind
+    if (p && p.connection !== "online") this.inputs.set(playerId, { t: 0, b: 1, s: 0, d: 0 }); // stop, don't drive blind
   }
 
   private isAuto(id: string) {
@@ -97,11 +115,11 @@ export class RaceGame implements GameController {
         else if (this.isAuto(id)) {
           const level = this.ctx.data.players.find((p) => p.id === id)?.botLevel ?? "medium";
           if (this.tickNo % 45 === 0) this.wobble.set(id, (Math.random() - 0.5) * (level === "easy" ? 0.5 : level === "medium" ? 0.25 : 0.08));
-          input = Race.botInput(car, level, Race.TRACK, this.wobble.get(id) ?? 0);
+          input = Race.botInput(car, level, this.track, this.wobble.get(id) ?? 0);
           maxSpeed *= Race.BOT_PACE[level];
-          if (car.offFor > 2.5) Race.respawn(car);
+          if (car.offFor > 2.5) Race.respawn(car, this.track);
         }
-        const lapDone = Race.stepCar(car, input, dt, Race.TRACK, maxSpeed);
+        const lapDone = Race.stepCar(car, input, dt, this.track, maxSpeed);
         if (lapDone && !this.finished(id)) this.lap(id, car, now);
       }
       this.collide();
@@ -111,7 +129,7 @@ export class RaceGame implements GameController {
     if (this.tickNo % SNAP_EVERY === 0) {
       const cars: Record<string, Race.CarSnap> = {};
       for (const [id, car] of this.cars) cars[id] = Race.snap(car);
-      const snap: Race.RaceSnapshot = { t: now, cars, order: Race.standings(this.cars, this.m.finishers.map((f) => f.id)), acks: Object.fromEntries(this.acks) };
+      const snap: Race.RaceSnapshot = { t: now, cars, order: Race.standings(this.cars, this.m.finishers.map((f) => f.id), this.track), acks: Object.fromEntries(this.acks) };
       this.ctx.broadcast("race.snap", snap);
     }
   }
@@ -120,7 +138,8 @@ export class RaceGame implements GameController {
     const lapMs = now - (this.lapStart.get(id) ?? this.m.goAt);
     this.lapStart.set(id, now);
     if (lapMs < (this.bestLap.get(id) ?? Infinity)) this.bestLap.set(id, lapMs);
-    if (car.lap < this.m.laps) return;
+    this.m.lapTimes[id] = { last: lapMs, best: this.bestLap.get(id)! };
+    if (car.lap < this.m.laps) return this.ctx.dirty();
     this.m.finishers.push({ id, ms: now - this.m.goAt });
     // First across the line starts a short clock for everyone else.
     if (this.m.endsAt === null) this.m.endsAt = now + (this.ctx.fast ? 4000 : 25_000);
@@ -155,7 +174,7 @@ export class RaceGame implements GameController {
     this.stopTick?.();
     this.stopTick = null;
     const finishedIds = this.m.finishers.map((f) => f.id);
-    const order = Race.standings(this.cars, finishedIds);
+    const order = Race.standings(this.cars, finishedIds, this.track);
     const best = [...this.bestLap.entries()].sort((a, b) => a[1] - b[1])[0];
     const nameOf = (id: string) => this.ctx.data.players.find((p) => p.id === id)?.name ?? "—";
     this.ctx.dirty();
@@ -168,7 +187,7 @@ export class RaceGame implements GameController {
           return { playerId: id, place: i + 1, detail: f ? fmtTime(f.ms) : `DNF · lap ${Math.min(car.lap + 1, this.m.laps)}/${this.m.laps}` };
         }),
         stats: [
-          { label: "Laps", value: String(this.m.laps) },
+          { label: "Circuit", value: `${Race.TRACK_NAMES[this.m.track]}, ${this.m.laps} lap${this.m.laps > 1 ? "s" : ""}` },
           { label: "Winning time", value: this.m.finishers[0] ? fmtTime(this.m.finishers[0].ms) : "—" },
           { label: "Fastest lap", value: best ? `${fmtTime(best[1])} · ${nameOf(best[0])}` : "—" },
         ],

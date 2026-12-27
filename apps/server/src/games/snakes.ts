@@ -4,7 +4,7 @@ import type { GameContext, GameController, SPlayer } from "../types";
 import { rollFromSeed } from "./ludo";
 import { fmt, participants } from "./util";
 
-export const SNAKES_TURN_SECONDS = 20;
+export const SNAKES_TURN_SECONDS = 15;
 
 /**
  * Snakes & Ladders for 2–6. Uses the same provably fair dice as Ludo: the
@@ -40,13 +40,16 @@ export class SnakesGame implements GameController {
     return !p || p.isBot || p.left;
   }
 
-  action(playerId: string, msg: { type: string; turnNo?: unknown }) {
-    if (msg.type !== "snakes.roll") return;
+  action(playerId: string, msg: { type: string; turnNo?: unknown; which?: unknown }) {
+    if (msg.type !== "snakes.roll" && msg.type !== "snakes.choose") return;
     const seat = this.m.state.seats.indexOf(playerId);
     const reject = (reason: string) => this.ctx.event({ type: "rejected", reason }, playerId);
     if (seat < 0) return reject("You're watching this match");
     if (this.automatic(seat)) return;
-    const res = Snakes.applyRoll(this.m.state, seat, rollFromSeed(this.seed, this.m.state.rollNo), msg.turnNo as number);
+    const res =
+      msg.type === "snakes.roll"
+        ? Snakes.applyRoll(this.m.state, seat, this.pair(), msg.turnNo as number)
+        : Snakes.applyChoice(this.m.state, seat, msg.which as 0 | 1, msg.turnNo as number);
     if (!res.ok) {
       if (res.error === "not_your_turn") reject("Wait for your turn");
       return;
@@ -54,11 +57,18 @@ export class SnakesGame implements GameController {
     this.after(res.state);
   }
 
+  /** The next two dice. Only the server can make these. */
+  private pair(): [number, number] {
+    const n = this.m.state.rollNo * 2;
+    return [rollFromSeed(this.seed, n), rollFromSeed(this.seed, n + 1)];
+  }
+
   private after(next: Snakes.SnakesState) {
+    const moved = next.moveNo !== this.m.state.moveNo;
     this.m.state = next;
-    const last = next.last!;
-    // Give every screen time to walk the counter and play the ladder or snake.
-    const walk = last.forfeit ? 900 : 300 + Math.abs(last.landed - last.from) * 110 + (last.via ? 900 : 0) + (last.bounced ? 400 : 0);
+    // The dice tumble, then the choice; after a move, time to walk the counter and play the ladder or snake.
+    const last = next.last;
+    const walk = !moved || !last ? 700 : 300 + (last.landed - last.from) * 110 + (last.via ? 900 : 0) + (last.bounced ? 400 : 0);
     if (next.winner !== null) {
       this.clear();
       this.m.turnDeadline = 0;
@@ -69,6 +79,14 @@ export class SnakesGame implements GameController {
     this.next(this.ctx.fast ? 20 : walk);
   }
 
+  /** Roll, or choose a die, for a computer or for someone who ran out of time. */
+  private auto(turnNo: number, level: "easy" | "medium" | "hard") {
+    const s = this.m.state;
+    if (s.turnNo !== turnNo || s.winner !== null) return;
+    const r = s.options ? Snakes.applyChoice(s, s.turn, Snakes.botChoice(s, level), turnNo) : Snakes.applyRoll(s, s.turn, this.pair(), turnNo);
+    if (r.ok) this.after(r.state);
+  }
+
   private next(delay: number) {
     this.clear();
     const s = this.m.state;
@@ -76,18 +94,15 @@ export class SnakesGame implements GameController {
     this.m.turnDeadline = this.ctx.now() + delay + ms;
     this.ctx.dirty();
     const turnNo = s.turnNo;
-    const go = () => {
-      if (this.m.state.turnNo !== turnNo || this.m.state.winner !== null) return;
-      const r = Snakes.applyRoll(this.m.state, this.m.state.turn, rollFromSeed(this.seed, this.m.state.rollNo), turnNo);
-      if (r.ok) this.after(r.state);
-    };
-    if (this.automatic(s.turn)) this.cancel.push(this.ctx.later(delay + (this.ctx.fast ? 20 : 650 + Math.random() * 600), go));
-    else
+    if (this.automatic(s.turn)) {
+      const level = this.player(s.turn)?.botLevel ?? "medium";
+      this.cancel.push(this.ctx.later(delay + (this.ctx.fast ? 20 : (s.options ? 500 : 450) + Math.random() * 500), () => this.auto(turnNo, level)));
+    } else
       this.cancel.push(
         this.ctx.later(delay + ms, () => {
           const p = this.player(this.m.state.turn);
           if (p) this.ctx.event({ type: "ludo.auto", name: p.name });
-          go();
+          this.auto(turnNo, "medium");
         }),
       );
   }
@@ -109,13 +124,13 @@ export class SnakesGame implements GameController {
       game: "snakes",
       placings: Snakes.ranking(s).map(({ seat, place }) => ({ playerId: s.seats[seat], place, detail: `Square ${s.pos[seat]}` })),
       stats: [
-        { label: "Dice rolls", value: String(s.rollNo) },
+        { label: "Turns", value: String(s.rollNo) },
         { label: "Most ladders", value: most(s.climbs) },
         { label: "Most snake bites", value: most(s.slides) },
         { label: "Match time", value: fmt(this.ctx.now() - this.m.startedAt) },
       ],
       durationMs: this.ctx.now() - this.m.startedAt,
-      fairness: { commit: this.m.diceCommit, seed: this.seed, rolls: s.rollNo },
+      fairness: { commit: this.m.diceCommit, seed: this.seed, rolls: s.rollNo * 2 },
     });
   }
 

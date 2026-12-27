@@ -24,6 +24,9 @@ export interface RoomData {
   history: RoomState["history"];
   party: PartyState | null;
   partyDraft: PartyDraft | null;
+  /** Questions, words and mini-challenges this room has already had. Never sent to phones. */
+  seen: Set<string>;
+  lastTrack?: string;
   votes: Record<string, GameId>;
   voteOpen: boolean;
   /** Player ids sitting out the current party game. Empty for single games. */

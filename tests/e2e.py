@@ -376,7 +376,7 @@ def main():
             a.click("[data-testid=change-game]")
             a.locator("[role=dialog] [data-game=clash]").click()
             visible(a, "[data-testid=start]").click()
-            a.wait_for_selector("text=/Wait for green|TAP!/", timeout=15000)
+            a.wait_for_selector("[data-testid=clash-mode]", timeout=15000)  # three of six challenges; e2e_games.py plays them all
             end = time.time() + 40
             while time.time() < end and not a.locator("[data-testid=results]").count():
                 if a.locator("text=TAP!").count():

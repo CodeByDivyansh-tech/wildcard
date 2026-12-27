@@ -1,6 +1,9 @@
 /**
  * Kerb Rush: arcade racing rules shared by server and client.
  *
+ * Three circuits. Hold Drift through a corner to turn tighter and charge up;
+ * let go and the charge becomes a boost. Boost pads lie on the straights.
+ *
  * The SERVER runs `stepCar` for every car at a fixed 30 Hz from each player's
  * latest controls (throttle, brake, steer), decides checkpoints, laps,
  * positions and the finish order. The CLIENT runs the same `stepCar` for its
@@ -24,13 +27,32 @@ export interface Track {
   /** Sample indices of checkpoints 1..K-1 (the start line is the last one of each lap). */
   checkpoints: number[];
   length: number;
+  /** Boost pads: a sample index and how far left (+) or right (−) of the centre line. */
+  pads: Array<{ idx: number; side: number }>;
 }
 
-/** Control points of the circuit, clockwise seen from above (x right, z down). */
-const CONTROL: Array<[number, number]> = [
-  [-60, -72], [0, -76], [60, -74], [104, -50], [118, -6], [100, 36], [62, 46], [34, 26], [4, 44],
-  [-30, 74], [-78, 70], [-112, 34], [-118, -14], [-100, -54],
-];
+export type TrackId = "meadow" | "harbour" | "dunes";
+export const TRACK_NAMES: Record<TrackId, string> = { meadow: "Meadow Loop", harbour: "Harbour Run", dunes: "Dune Sweep" };
+
+/** Control points of each circuit, clockwise seen from above (x right, z down). */
+const CONTROL: Record<TrackId, Array<[number, number]>> = {
+  meadow: [
+    [-60, -72], [0, -76], [60, -74], [104, -50], [118, -6], [100, 36], [62, 46], [34, 26], [4, 44],
+    [-30, 74], [-78, 70], [-112, 34], [-118, -14], [-100, -54],
+  ],
+  // Long straights and hairpins: brake late, drift out.
+  harbour: [
+    [-70, -78], [0, -80], [70, -78], [118, -62], [122, -28], [84, -14], [30, -16], [6, 6], [30, 28],
+    [88, 28], [122, 44], [116, 76], [60, 84], [0, 80], [-46, 66], [-64, 30], [-88, 4], [-122, -14], [-124, -54],
+  ],
+  // Fast sweepers with one tight corner in the middle.
+  dunes: [
+    [-80, -86], [0, -96], [80, -88], [128, -48], [130, 12], [98, 56], [48, 66], [14, 36], [-14, 4], [-46, 14],
+    [-54, 50], [-82, 84], [-124, 66], [-138, 14], [-128, -46],
+  ],
+};
+/** Where the start line sits along each lap (on a straight). */
+const START_AT: Record<TrackId, number> = { meadow: 0.06, harbour: 0.05, dunes: 0.06 };
 
 function catmull(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {
   const t2 = t * t, t3 = t2 * t;
@@ -38,8 +60,8 @@ function catmull(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {
   return { x: f(p0.x, p1.x, p2.x, p3.x), z: f(p0.z, p1.z, p2.z, p3.z) };
 }
 
-export function buildTrack(spacing = 2.5, halfWidth = 9, checkpointCount = 6): Track {
-  const cps = CONTROL.map(([x, z]) => ({ x, z }));
+export function buildTrack(id: TrackId = "meadow", spacing = 2.5, halfWidth = 9, checkpointCount = 6): Track {
+  const cps = CONTROL[id].map(([x, z]) => ({ x, z }));
   const dense: Vec2[] = [];
   const n = cps.length;
   for (let i = 0; i < n; i++) {
@@ -71,12 +93,30 @@ export function buildTrack(spacing = 2.5, halfWidth = 9, checkpointCount = 6): T
     const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     return { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
   });
-  const start = Math.round(N * 0.06); // on the long top straight
+  const start = Math.round(N * START_AT[id]); // on the long top straight
   const checkpoints = Array.from({ length: checkpointCount - 1 }, (_, j) => (start + Math.round(((j + 1) * N) / checkpointCount)) % N);
-  return { pts, tan, halfWidth, start, checkpoints, length: N * spacing };
+  // Pads go on the three straightest stretches that aren't near the start or each other.
+  const bend = (i: number) => {
+    let b = 0;
+    for (let k = -8; k < 12; k++) {
+      const a = tan[(i + k + N) % N], c = tan[(i + k + 1 + N) % N];
+      b += Math.abs(a.x * c.z - a.z * c.x);
+    }
+    return b;
+  };
+  const gap = (a: number, b: number) => Math.min((a - b + N) % N, (b - a + N) % N);
+  const pads: Track["pads"] = [];
+  for (const { i } of pts.map((_, i) => ({ i, b: bend(i) })).sort((a, b) => a.b - b.b)) {
+    if (pads.length === 3) break;
+    if (gap(i, start) > 30 && pads.every((p) => gap(p.idx, i) > N / 6)) pads.push({ idx: i, side: pads.length % 2 ? -4 : 4 });
+  }
+  return { pts, tan, halfWidth, start, checkpoints, length: N * spacing, pads };
 }
 
-export const TRACK = buildTrack();
+export const TRACKS: Record<TrackId, Track> = { meadow: buildTrack("meadow"), harbour: buildTrack("harbour"), dunes: buildTrack("dunes") };
+export const TRACK_IDS = Object.keys(TRACKS) as TrackId[];
+/** The first circuit, and the default everywhere a track isn't given. */
+export const TRACK = TRACKS.meadow;
 
 /* ------------------------------------------------------------------ */
 /* Cars                                                                */
@@ -86,6 +126,8 @@ export interface CarInput {
   t: 0 | 1; // throttle
   b: 0 | 1; // brake
   s: number; // steer, -1 (left) .. 1 (right)
+  /** Drift: keeps the power on and turns tighter. */
+  d?: 0 | 1;
 }
 
 export interface Car {
@@ -98,6 +140,10 @@ export interface Car {
   lap: number; // laps completed
   off: boolean; // on the grass
   offFor: number; // seconds spent off the road
+  /** Drift charge: radians turned in one direction while drifting. The sign is the direction. */
+  charge: number;
+  /** Seconds of boost left. */
+  boost: number;
 }
 
 export const PHYS = {
@@ -110,14 +156,22 @@ export const PHYS = {
   grassDrag: 2.2,
   turnRate: 2.3,
   reverseMax: 8,
+  driftMin: 15, // slowest speed you can drift at
+  driftTurn: 1.45, // how much tighter a drift turns
+  driftSpeed: 0.99, // a drift holds just under full speed
+  chargeMin: 0.45, // radians before a drift is worth a boost
+  chargeMax: 2,
+  boostPerRad: 1, // seconds of boost for each radian
+  boostSpeed: 1.28,
+  padBoost: 0.8,
 };
 
-export const NO_INPUT: CarInput = { t: 0, b: 0, s: 0 };
+export const NO_INPUT: CarInput = { t: 0, b: 0, s: 0, d: 0 };
 
 export function sanitizeInput(raw: unknown): CarInput {
   const r = (raw ?? {}) as Record<string, unknown>;
   const s = typeof r.s === "number" && Number.isFinite(r.s) ? Math.max(-1, Math.min(1, r.s)) : 0;
-  return { t: r.t ? 1 : 0, b: r.b ? 1 : 0, s };
+  return { t: r.t ? 1 : 0, b: r.b ? 1 : 0, s, d: r.d ? 1 : 0 };
 }
 
 /** Find the nearest sample, searching near the last known one (cheap, and can't jump across the infield). */
@@ -156,16 +210,30 @@ function crossed(N: number, a: number, b: number, target: number): boolean {
  */
 export function stepCar(car: Car, input: CarInput, dt: number, track = TRACK, maxSpeed = PHYS.maxSpeed): boolean {
   const P = PHYS;
-  const top = car.off ? Math.min(maxSpeed, P.grassMax) : maxSpeed;
-  if (input.t && car.v >= 0) car.v += P.accel * dt * (1 - Math.max(0, car.v) / (top * 1.08));
+  // Drift: only at speed, on the road, and started by steering. Changing direction starts the charge again.
+  const side = Math.sign(input.s);
+  const drifting = !!input.d && !car.off && car.v > P.driftMin && (car.charge === 0 ? Math.abs(input.s) > 0.2 : side === 0 || Math.sign(car.charge) === side);
+  if (!drifting && car.charge !== 0) {
+    const c = Math.min(P.chargeMax, Math.abs(car.charge));
+    if (!car.off && c >= P.chargeMin) car.boost = Math.max(car.boost, c * P.boostPerRad);
+    car.charge = 0;
+  }
+  car.boost = car.off ? 0 : Math.max(0, car.boost - dt);
+  const boosted = car.boost > 0;
+  const throttle = input.t || input.d;
+  const road = maxSpeed * (boosted ? P.boostSpeed : drifting ? P.driftSpeed : 1);
+  const top = car.off ? Math.min(maxSpeed, P.grassMax) : road;
+  if (throttle && car.v >= 0) car.v += P.accel * (boosted ? 1.9 : 1) * dt * (1 - Math.max(0, car.v) / (top * 1.08));
   if (input.b) car.v -= (car.v > 0.5 ? P.brake : P.accel * 0.6) * dt;
-  if (!input.t && !input.b) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), P.roll * dt);
+  if (!throttle && !input.b) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), P.roll * dt);
   car.v -= car.v * (car.off ? P.grassDrag : P.drag) * dt;
   if (car.v > top) car.v += (top - car.v) * Math.min(1, 3 * dt);
   car.v = Math.max(-P.reverseMax, car.v);
 
   const grip = Math.min(1, Math.abs(car.v) / 10) * (1 - 0.3 * Math.min(1, Math.abs(car.v) / P.maxSpeed));
-  car.h += input.s * P.turnRate * grip * dt * Math.sign(car.v || 1);
+  const turn = input.s * P.turnRate * (drifting ? P.driftTurn : 1) * grip * dt * Math.sign(car.v || 1);
+  car.h += turn;
+  if (drifting) car.charge = Math.max(-P.chargeMax, Math.min(P.chargeMax, car.charge + turn));
   car.x += Math.sin(car.h) * car.v * dt;
   car.z += Math.cos(car.h) * car.v * dt;
 
@@ -183,6 +251,11 @@ export function stepCar(car: Car, input: CarInput, dt: number, track = TRACK, ma
     car.z = p.z + t.x * side * (track.halfWidth + 10);
     car.v *= 0.6;
   }
+
+  // Boost pads: drive over one.
+  if (!car.off && car.v > 5)
+    for (const pad of track.pads)
+      if (Math.abs(((car.idx - pad.idx + N + N / 2) % N) - N / 2) <= 2 && Math.abs(lateralOffset(track, car.x, car.z, car.idx) - pad.side) < 3.2) car.boost = Math.max(car.boost, P.padBoost);
 
   // Checkpoints in order, then the finish line.
   const K = track.checkpoints.length + 1;
@@ -207,6 +280,8 @@ export function respawn(car: Car, track = TRACK) {
   car.v = 0;
   car.off = false;
   car.offFor = 0;
+  car.charge = 0;
+  car.boost = 0;
 }
 
 /** Grid slot i: two columns, staggered, behind the start line. */
@@ -227,6 +302,8 @@ export function gridSlot(i: number, track = TRACK): Car {
     lap: 0,
     off: false,
     offFor: 0,
+    charge: 0,
+    boost: 0,
   };
 }
 
@@ -252,7 +329,7 @@ export function standings(cars: Map<string, Car>, finished: string[], track = TR
 /* Computer drivers                                                    */
 /* ------------------------------------------------------------------ */
 
-export const BOT_PACE = { easy: 0.8, medium: 0.9, hard: 0.98 } as const;
+export const BOT_PACE = { easy: 0.8, medium: 0.9, hard: 0.94 } as const;
 
 /** Look ahead along the racing line and steer for it; lift and brake for tight corners. */
 export function botInput(car: Car, level: keyof typeof BOT_PACE, track = TRACK, wobble = 0): CarInput {
@@ -266,18 +343,20 @@ export function botInput(car: Car, level: keyof typeof BOT_PACE, track = TRACK, 
   // How sharp is the road further ahead?
   const t0 = track.tan[(car.idx + 4) % N], t1 = track.tan[(car.idx + 16) % N];
   const bend = Math.acos(Math.max(-1, Math.min(1, t0.x * t1.x + t0.z * t1.z)));
-  const cornerSpeed = PHYS.maxSpeed * BOT_PACE[level] * (1 - Math.min(0.55, bend * 0.9));
   const s = Math.max(-1, Math.min(1, diff * 2.4 + wobble));
+  // Hard drivers drift the long corners: tighter, so they can carry more speed, and out with a boost.
+  const d = level === "hard" && (car.charge !== 0 ? bend > 0.15 && Math.sign(s) === Math.sign(car.charge) : bend > 0.35) && car.v > PHYS.driftMin ? 1 : 0;
+  const cornerSpeed = PHYS.maxSpeed * BOT_PACE[level] * (1 - Math.min(0.55, bend * (d ? 0.62 : 0.9)));
   const tooFast = car.v > cornerSpeed + 2;
-  return { t: tooFast ? 0 : 1, b: tooFast && car.v > cornerSpeed + 6 ? 1 : 0, s };
+  return { t: tooFast ? 0 : 1, b: tooFast && car.v > cornerSpeed + 6 ? 1 : 0, s, d: tooFast ? 0 : d };
 }
 
 /* ------------------------------------------------------------------ */
 /* Snapshot encoding: compact arrays, ~20 bytes a car                  */
 /* ------------------------------------------------------------------ */
 
-/** [x, z, heading, speed, lap, next, idx] rounded for the wire. */
-export type CarSnap = [number, number, number, number, number, number, number];
+/** [x, z, heading, speed, lap, next, idx, charge, boost] rounded for the wire. */
+export type CarSnap = [number, number, number, number, number, number, number, number, number];
 
 export interface RaceSnapshot {
   t: number; // server time ms
@@ -287,5 +366,5 @@ export interface RaceSnapshot {
   acks: Record<string, number>;
 }
 
-export const snap = (c: Car): CarSnap => [Math.round(c.x * 100) / 100, Math.round(c.z * 100) / 100, Math.round(c.h * 1000) / 1000, Math.round(c.v * 10) / 10, c.lap, c.next, c.idx];
-export const unsnap = (s: CarSnap): Car => ({ x: s[0], z: s[1], h: s[2], v: s[3], lap: s[4], next: s[5], idx: s[6], off: false, offFor: 0 });
+export const snap = (c: Car): CarSnap => [Math.round(c.x * 100) / 100, Math.round(c.z * 100) / 100, Math.round(c.h * 1000) / 1000, Math.round(c.v * 10) / 10, c.lap, c.next, c.idx, Math.round(c.charge * 100) / 100, Math.round(c.boost * 100) / 100];
+export const unsnap = (s: CarSnap): Car => ({ x: s[0], z: s[1], h: s[2], v: s[3], lap: s[4], next: s[5], idx: s[6], off: false, offFor: 0, charge: s[7] ?? 0, boost: s[8] ?? 0 });

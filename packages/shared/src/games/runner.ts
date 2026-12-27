@@ -1,7 +1,7 @@
 import { mulberry32, seededShuffle } from "./rng";
 
 /**
- * Rooftop Run: an endless runner across three lanes of rooftops.
+ * Terrace Dash: an endless runner across three lanes of rooftops.
  *
  * Fully deterministic: 60 fixed steps a second, obstacles made from a seed as
  * you go. A run is just (seed, list of inputs with the step they happened on),

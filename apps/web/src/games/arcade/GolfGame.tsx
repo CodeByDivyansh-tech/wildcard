@@ -11,14 +11,39 @@ import { useMedia } from "../../lib/useMedia";
 
 const M = 14; // canvas margin around the course
 
+/** Each course has its own ground. */
+const LOOK = [
+  { rim: "#2f8f6e", floor: "#5cc488", stripe: "#64cd90", sand: "#f0d9a6", wall: "#8a5030", bumper: "#ff786e" },
+  { rim: "#2c2f66", floor: "#6a72cc", stripe: "#727ad4", sand: "#c9cdf2", wall: "#242857", bumper: "#ffb52b" },
+  { rim: "#8f5f36", floor: "#dba968", stripe: "#e0b174", sand: "#f8e9c3", wall: "#6b4a33", bumper: "#c01f5d" },
+];
+const COURSE_KEY = "wildcard.golf.course";
+function lastCourse() {
+  try {
+    const n = Number(localStorage.getItem(COURSE_KEY));
+    return G.COURSES[n] ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+function keepCourse(n: number) {
+  try {
+    localStorage.setItem(COURSE_KEY, String(n));
+  } catch {
+    /* storage can be unavailable; the course just isn't remembered */
+  }
+}
+
 /**
  * Mini Golf. Drag back from the ball like a slingshot and let go; or use the
  * sliders. Every shot is rolled by the shared physics, and a challenge sends
  * the list of shots for the server to roll again.
  */
-export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
+export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
   const { lowData } = useSettings();
-  const holes = spec?.holes ?? G.courseFor(seed, 6);
+  const [course, setCourse] = useState(() => (spec ? 0 : lastCourse()));
+  const holes = spec?.holes ?? G.COURSES[course].holes;
+  const bestKey = course === 0 ? "golf" : `golf:${course + 1}`; // the first course keeps the old records
   const [hi, setHi] = useState(0);
   const [shots, setShots] = useState<G.Shot[][]>(() => holes.map(() => []));
   const [ball, setBall] = useState(() => ({ ...G.HOLES[holes[0]].tee }));
@@ -36,7 +61,7 @@ export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
   const drag = useRef<{ x: number; y: number } | null>(null);
   const hole = G.HOLES[holes[hi]];
   const strokes = shots[hi].length;
-  const best = useArcade().best.golf;
+  const best = useArcade().best[bestKey];
   const scores = shots.map((s, i) => (i < hi || (i === hi && holeDone) ? (i === hi ? holeDone!.strokes : Math.min(G.MAX_STROKES, s.length)) : null));
   const total = (holeDone || finished ? scores : scores.slice(0, hi)).reduce<number>((a, b) => a + (b ?? 0), 0);
 
@@ -95,7 +120,7 @@ export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
     if (hi + 1 >= holes.length) {
       setFinished(true);
       const t = scores.reduce<number>((a, b) => a + (b ?? 0), 0);
-      if (mode !== "challenge") setIsBest(saveBest(holes.length === 6 ? "golf" : `golf${holes.length}`, t, `${t} strokes`, (a, b) => a < b));
+      if (mode !== "challenge") setIsBest(saveBest(bestKey, t, `${t} strokes`, (a, b) => a < b));
       send(shots);
       sfx.win();
       return;
@@ -105,10 +130,13 @@ export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
     setHoleDone(null);
   };
 
-  const again = () => {
+  const again = (next = course) => {
+    const list = spec?.holes ?? G.COURSES[next].holes;
+    setCourse(next);
+    keepCourse(next);
     setHi(0);
-    setShots(holes.map(() => []));
-    setBall({ ...G.HOLES[holes[0]].tee });
+    setShots(list.map(() => []));
+    setBall({ ...G.HOLES[list[0]].tee });
     setHoleDone(null);
     setFinished(false);
     setIsBest(false);
@@ -129,41 +157,46 @@ export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
         }
         const k = cv.width / (G.W + 2 * M);
         ctx.setTransform(k, 0, 0, k, 0, 0);
-        ctx.fillStyle = "#2f8f6e";
+        const look = LOOK[G.courseOf(holes[hi])];
+        ctx.fillStyle = look.rim;
         ctx.fillRect(0, 0, G.W + 2 * M, G.H + 2 * M);
         ctx.translate(M, M);
         // Green with stripes
-        ctx.fillStyle = "#5cc488";
+        ctx.fillStyle = look.floor;
         ctx.fillRect(0, 0, G.W, G.H);
-        ctx.fillStyle = "#64cd90";
+        ctx.fillStyle = look.stripe;
         for (let y = 0; y < G.H; y += 32) ctx.fillRect(0, y, G.W, 16);
         for (const s of hole.sand) {
-          ctx.fillStyle = "#f0d9a6";
+          ctx.fillStyle = look.sand;
           ctx.beginPath();
           ctx.roundRect(s.x, s.y, s.w, s.h, 14);
           ctx.fill();
         }
         for (const r of hole.walls) {
-          ctx.fillStyle = "#8a5030";
+          ctx.fillStyle = look.wall;
           ctx.fillRect(r.x, r.y, r.w, r.h);
           ctx.strokeStyle = "#242824";
           ctx.lineWidth = 1.5;
           ctx.strokeRect(r.x, r.y, r.w, r.h);
         }
         for (const b of hole.bumpers) {
-          ctx.fillStyle = "#ff786e";
+          ctx.fillStyle = look.bumper;
           ctx.strokeStyle = "#242824";
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = "#ffab9f";
+          ctx.fillStyle = "rgba(255,255,255,0.45)";
           ctx.beginPath();
           ctx.arc(b.x, b.y, b.r * 0.45, 0, Math.PI * 2);
           ctx.fill();
         }
         // Cup and flag
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
+        ctx.beginPath();
+        ctx.arc(hole.cup.x, hole.cup.y, G.CUP_R + 1.6, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = "#242824";
         ctx.beginPath();
         ctx.arc(hole.cup.x, hole.cup.y, G.CUP_R, 0, Math.PI * 2);
@@ -304,6 +337,16 @@ export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
       </label>
     </div>
   );
+  /** Solo, before the first putt: choose a course. */
+  const chooser = mode !== "challenge" && hi === 0 && !strokes && !holeDone && !finished && (
+    <div role="radiogroup" aria-label="Course" className="grid grid-cols-3 gap-1.5" data-testid="golf-courses">
+      {G.COURSES.map((c, i) => (
+        <button key={c.name} role="radio" aria-checked={i === course} onClick={() => again(i)} className={cn("min-h-11 rounded-control border-2 px-1 text-sm leading-tight font-semibold", i === course ? "border-ink bg-surface-2" : "border-line bg-surface text-ink-2")}>
+          {c.name}
+        </button>
+      ))}
+    </div>
+  );
   const holeCard = holeDone && !finished && (
     <StageCard testId="golf-hole-done">
       <p className="text-xs font-bold tracking-wide uppercase opacity-70">
@@ -323,9 +366,14 @@ export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
       {isBest ? <p className="rounded-full bg-[#c99a3b] px-3 py-1 text-sm font-extrabold text-[#1f1604]">New personal best</p> : best && mode !== "challenge" && <p className="text-sm">Your best: {best.label}</p>}
       <div className="w-full">{scorecard}</div>
       {mode !== "challenge" ? (
-        <StageButton icon="refresh" onClick={again} testId="golf-again">
-          Play again
-        </StageButton>
+        <>
+          <StageButton icon="chevronRight" onClick={() => again((course + 1) % G.COURSES.length)} testId="golf-next-course">
+            Play {G.COURSES[(course + 1) % G.COURSES.length].name}
+          </StageButton>
+          <button onClick={() => again()} className="h-11 px-4 text-sm font-bold underline underline-offset-4" data-testid="golf-again">
+            Play this course again
+          </button>
+        </>
       ) : (
         <p className="text-sm">Card sent for checking.</p>
       )}
@@ -345,6 +393,7 @@ export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
           </span>
         </div>
       )}
+      {!wide && chooser && <div className="shrink-0 px-3 pt-2">{chooser}</div>}
       <div className="relative flex min-h-0 flex-1 flex-col px-2 py-2 md:p-0">
         <FitBox ratio={(G.W + 2 * M) / (G.H + 2 * M)} max={560} testId="golf-fit">
           <canvas ref={canvas} className="block h-full w-full touch-none rounded-[18px] shadow-2" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => (drag.current = null)} role="img" aria-label={`Hole ${hi + 1}: ${hole.name}`} />
@@ -370,26 +419,27 @@ export function GolfGame({ seed, mode, spec, deadline, onDone }: ArcadeProps) {
         </div>
       )}
       {wide && (
-        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-          <div className="rounded-[18px] bg-[#242824] p-4 text-[#f5f3ed]">
-            <div className="text-xs font-bold tracking-wide uppercase opacity-70">
+        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto [@media(max-height:480px)]:gap-2">
+          {chooser}
+          <div className="rounded-[18px] bg-[#242824] p-4 text-[#f5f3ed] [@media(max-height:480px)]:flex [@media(max-height:480px)]:items-baseline [@media(max-height:480px)]:justify-between [@media(max-height:480px)]:px-3 [@media(max-height:480px)]:py-1.5">
+            <div className="text-xs font-bold tracking-wide uppercase opacity-70 [@media(max-height:480px)]:hidden">
               Hole {hi + 1} of {holes.length} · par {hole.par}
             </div>
-            <div className="font-display text-xl font-extrabold">{hole.name}</div>
-            <div className="mt-1 text-sm" data-testid="golf-strokes">
+            <div className="font-display text-xl font-extrabold [@media(max-height:480px)]:text-base">{hole.name}</div>
+            <div className="mt-1 text-sm [@media(max-height:480px)]:mt-0" data-testid="golf-strokes">
               Stroke {strokes} · total {total}
             </div>
           </div>
           {!holeDone && !finished && (
-            <div className="flex flex-col gap-2 rounded-[18px] border border-line bg-surface p-3">
+            <div className="flex flex-col gap-2 rounded-[18px] border border-line bg-surface p-3 [@media(max-height:480px)]:gap-1 [@media(max-height:480px)]:p-2">
               {sliders}
               <Button variant="primary" onClick={shoot} disabled={rolling || sent} data-testid="golf-putt">
                 Putt
               </Button>
-              <p className="text-xs text-ink-3">Or drag back from the ball and let go.</p>
+              <p className="text-xs text-ink-3 [@media(max-height:480px)]:hidden">Or drag back from the ball and let go.</p>
             </div>
           )}
-          {scorecard}
+          <div className={cn(chooser && "[@media(max-height:480px)]:hidden")}>{scorecard}</div>
         </aside>
       )}
     </div>

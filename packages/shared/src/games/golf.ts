@@ -85,9 +85,127 @@ export const HOLES: Hole[] = [
     bumpers: [{ x: 62, y: 185, r: 13 }],
     sand: [{ x: 128, y: 215, w: 52, h: 42 }],
   },
+  // Pinball Hall: bumpers and banks.
+  {
+    name: "The gap",
+    par: 2,
+    tee: { x: 100, y: 292 },
+    cup: { x: 100, y: 44 },
+    walls: [{ x: 0, y: 170, w: 84, h: 12 }, { x: 116, y: 170, w: 84, h: 12 }],
+    bumpers: [],
+    sand: [],
+  },
+  {
+    name: "Triangle",
+    par: 3,
+    tee: { x: 40, y: 290 },
+    cup: { x: 160, y: 44 },
+    walls: [],
+    bumpers: [{ x: 100, y: 120, r: 16 }, { x: 70, y: 180, r: 16 }, { x: 130, y: 180, r: 16 }],
+    sand: [],
+  },
+  {
+    name: "Bank shot",
+    par: 2,
+    tee: { x: 36, y: 286 },
+    cup: { x: 164, y: 286 },
+    walls: [{ x: 94, y: 120, w: 12, h: 200 }],
+    bumpers: [{ x: 100, y: 60, r: 14 }],
+    sand: [],
+  },
+  {
+    name: "Bumper lane",
+    par: 3,
+    tee: { x: 100, y: 292 },
+    cup: { x: 100, y: 40 },
+    walls: [{ x: 40, y: 90, w: 10, h: 140 }, { x: 150, y: 90, w: 10, h: 140 }],
+    bumpers: [{ x: 100, y: 200, r: 12 }, { x: 76, y: 140, r: 11 }, { x: 124, y: 140, r: 11 }],
+    sand: [],
+  },
+  {
+    name: "Letterbox",
+    par: 3,
+    tee: { x: 170, y: 290 },
+    cup: { x: 30, y: 44 },
+    walls: [{ x: 50, y: 230, w: 150, h: 12 }, { x: 0, y: 150, w: 60, h: 12 }, { x: 96, y: 150, w: 104, h: 12 }],
+    bumpers: [{ x: 150, y: 90, r: 13 }],
+    sand: [],
+  },
+  {
+    name: "Clockwork",
+    par: 4,
+    tee: { x: 30, y: 290 },
+    cup: { x: 100, y: 160 },
+    walls: [{ x: 60, y: 110, w: 80, h: 10 }, { x: 60, y: 110, w: 10, h: 90 }, { x: 130, y: 110, w: 10, h: 60 }, { x: 60, y: 200, w: 50, h: 10 }],
+    bumpers: [{ x: 170, y: 230, r: 14 }, { x: 170, y: 70, r: 14 }],
+    sand: [],
+  },
+  // Desert Course: sand, and the long way round.
+  {
+    name: "First dune",
+    par: 2,
+    tee: { x: 100, y: 292 },
+    cup: { x: 100, y: 46 },
+    walls: [],
+    bumpers: [],
+    sand: [{ x: 50, y: 140, w: 100, h: 44 }],
+  },
+  {
+    name: "Oasis",
+    par: 3,
+    tee: { x: 30, y: 290 },
+    cup: { x: 160, y: 60 },
+    walls: [],
+    bumpers: [{ x: 100, y: 170, r: 20 }],
+    sand: [{ x: 120, y: 90, w: 70, h: 30 }, { x: 120, y: 30, w: 20, h: 60 }],
+  },
+  {
+    name: "Canyon",
+    par: 4,
+    tee: { x: 30, y: 292 },
+    cup: { x: 170, y: 44 },
+    walls: [{ x: 66, y: 96, w: 12, h: 224 }, { x: 122, y: 0, w: 12, h: 224 }],
+    bumpers: [],
+    sand: [{ x: 82, y: 30, w: 36, h: 36 }],
+  },
+  {
+    name: "Sandstorm",
+    par: 3,
+    tee: { x: 100, y: 292 },
+    cup: { x: 100, y: 50 },
+    walls: [{ x: 84, y: 120, w: 32, h: 12 }],
+    bumpers: [],
+    sand: [{ x: 20, y: 180, w: 60, h: 40 }, { x: 120, y: 180, w: 60, h: 40 }, { x: 20, y: 70, w: 50, h: 30 }, { x: 130, y: 70, w: 50, h: 30 }],
+  },
+  {
+    name: "The long way",
+    par: 4,
+    tee: { x: 170, y: 292 },
+    cup: { x: 170, y: 120 },
+    walls: [{ x: 60, y: 200, w: 140, h: 12 }, { x: 120, y: 60, w: 12, h: 152 }],
+    bumpers: [{ x: 30, y: 60, r: 13 }],
+    sand: [{ x: 136, y: 20, w: 64, h: 30 }],
+  },
+  {
+    name: "Last light",
+    par: 4,
+    tee: { x: 100, y: 296 },
+    cup: { x: 100, y: 100 },
+    walls: [{ x: 50, y: 150, w: 100, h: 12 }, { x: 50, y: 60, w: 12, h: 102 }, { x: 138, y: 60, w: 12, h: 60 }],
+    bumpers: [{ x: 24, y: 110, r: 11 }, { x: 176, y: 200, r: 13 }],
+    sand: [{ x: 66, y: 20, w: 68, h: 26 }],
+  },
 ];
 
-/** The holes for a round: all six solo, or a seeded three in a party challenge. */
+/** Three courses of six. */
+export const COURSES = [
+  { name: "Garden Green", holes: [0, 1, 2, 3, 4, 5] },
+  { name: "Pinball Hall", holes: [6, 7, 8, 9, 10, 11] },
+  { name: "Desert Course", holes: [12, 13, 14, 15, 16, 17] },
+];
+export const courseOf = (hole: number) => Math.floor(hole / 6);
+
+/** The holes for a round: a seeded few from all eighteen in a party challenge. */
 export function courseFor(seed: number, holes: number): number[] {
   if (holes >= HOLES.length) return HOLES.map((_, i) => i);
   return seededShuffle(
@@ -226,13 +344,53 @@ export function scoreRound(round: GolfRound): { ok: boolean; strokes: number[]; 
   return { ok: true, strokes, total: strokes.reduce((a, b) => a + b, 0) };
 }
 
-/** A computer golfer: tries several shots in its head and takes the one that ends nearest the cup, with error by level. */
+const CELL = 10;
+const fields = new Map<Hole, Float32Array>();
+/** How far each spot is from the cup going round the walls, worked out once per hole. */
+function distanceField(hole: Hole): Float32Array {
+  const known = fields.get(hole);
+  if (known) return known;
+  const cw = W / CELL, ch = H / CELL;
+  const blocked = (i: number) => {
+    const x = ((i % cw) + 0.5) * CELL, y = (Math.floor(i / cw) + 0.5) * CELL;
+    return hole.walls.some((r) => x > r.x - BALL_R && x < r.x + r.w + BALL_R && y > r.y - BALL_R && y < r.y + r.h + BALL_R) || hole.bumpers.some((b) => (x - b.x) ** 2 + (y - b.y) ** 2 < b.r * b.r);
+  };
+  const d = new Float32Array(cw * ch).fill(1e6);
+  const at = Math.floor(hole.cup.y / CELL) * cw + Math.floor(hole.cup.x / CELL);
+  d[at] = 0;
+  // Plain relaxation is quick enough for 640 cells.
+  const queue = [at];
+  while (queue.length) {
+    const i = queue.shift()!;
+    const x = i % cw, y = Math.floor(i / cw);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, j = ny * cw + nx;
+        if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= cw || ny >= ch || blocked(j) || (dx && dy && (blocked(y * cw + nx) || blocked(ny * cw + x)))) continue;
+        const nd = d[i] + (dx && dy ? CELL * 1.414 : CELL);
+        if (nd < d[j] - 0.01) {
+          d[j] = nd;
+          queue.push(j);
+        }
+      }
+  }
+  fields.set(hole, d);
+  return d;
+}
+
+/** A computer golfer: tries several shots in its head and takes the one that leaves the shortest way to the cup (round the walls, not through them), with error by level. */
 export function botGolf(holes: number[], level: "easy" | "medium" | "hard", rand = Math.random): GolfRound {
   const tries = { easy: 6, medium: 14, hard: 30 }[level];
   const wobble = { easy: 0.16, medium: 0.08, hard: 0.03 }[level];
   const shots: Shot[][] = [];
   for (const hi of holes) {
     const hole = HOLES[hi];
+    const field = distanceField(hole);
+    const toCup = (x: number, y: number) => {
+      const f = field[Math.min(H / CELL - 1, Math.floor(y / CELL)) * (W / CELL) + Math.min(W / CELL - 1, Math.floor(x / CELL))];
+      const straight = Math.sqrt((x - hole.cup.x) ** 2 + (y - hole.cup.y) ** 2);
+      return straight < 24 ? straight : Math.max(straight, f);
+    };
     let pos = { ...hole.tee };
     const list: Shot[] = [];
     for (let k = 0; k < MAX_STROKES; k++) {
@@ -244,7 +402,7 @@ export function botGolf(holes: number[], level: "easy" | "medium" | "hard", rand
         const dist = Math.sqrt((aimX - pos.x) ** 2 + (aimY - pos.y) ** 2);
         const s = { dx: aimX - pos.x, dy: aimY - pos.y, power: Math.min(1, 0.12 + dist / 520 + rand() * 0.25) };
         const r = roll(hole, pos, s, 99);
-        const d = Math.sqrt((r.x - hole.cup.x) ** 2 + (r.y - hole.cup.y) ** 2);
+        const d = toCup(r.x, r.y);
         if (!best || (r.holed && !best.holed) || (!best.holed && d < best.d)) best = { s, d, holed: r.holed };
       }
       // Human-like error on the chosen shot

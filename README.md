@@ -2,7 +2,7 @@
 
 Browser party games for friend groups. Make a room, share the 6-character code or link, and play together live: **8 Ball Pool** (real cue-ball physics, singles or doubles), **Ludo**, **Kerb Rush** (3D kart racing), **Carrom**, **Snakes & Ladders**, **Quiz Battle**, **Imposter**, **Four in a Row** and **Quick Clash** (Draw & Guess is planned next). You can add computer players when friends are short.
 
-**Arcade:** a game library (`#/games`) that asks how many of you there are, with search and your own saved, favourite and recent games first, a detail page for every game, and five games you can also play alone: **Rooftop Run**, **FreeCell** (with a daily deal), **Memory Match**, **Tile Trio** and **Mini Golf**. In a room or a Game Party they become challenge rounds: everyone plays the same seeded challenge and the server replays each result before ranking it. See `ARCADE_REPORT.md`.
+**Arcade:** a game library (`#/games`) that asks how many of you there are, with search and your own saved, favourite and recent games first, a detail page for every game, and five games you can also play alone: **Terrace Dash**, **FreeCell** (with a daily deal), **Memory Match**, **Tile Trio** and **Mini Golf**. In a room or a Game Party they become challenge rounds: everyone plays the same seeded challenge and the server replays each result before ranking it. See `ARCADE_REPORT.md`.
 
 **Game Party:** build a playlist of 2–6 games, play them all in one room, and crown a champion. If a game has fewer seats than friends, a different friend rests each time and gets their own average points, so five friends can play Race, Carrom and Ludo together. The last game counts double. See `docs/redesign/PHASE_4_REPORT.md`.
 
@@ -19,6 +19,7 @@ tests/e2e_phase2.py  Browser acceptance tests, Phase 2 (homepage, Game Party, ne
 tests/e2e_arcade.py  Browser acceptance tests, Arcade (library, detail pages, solo games, challenge rounds)
 tests/e2e_mobile_pool.py  Mobile gameplay at 320–457 px, landscape, tablet, desktop; 8 Ball Pool solo, vs computer, online
 tests/e2e_home.py      Homepage: 13 checks (every way to start, moving background, readable words, glow cards, fallbacks, phones, Hindi)
+tests/e2e_games.py     Phase 5: Quick Clash, two-dice Snakes & Ladders, best of three, three circuits, golf courses, double points
 tests/e2e_party.py     Rooms and Game Party: five real browsers finish Kerb Rush, Carrom and Ludo in one party
 tests/e2e_platform.py  Phase 1 gate: rooms, lobby, host transfer, kick, closing, reconnection, 4 real browsers
 tests/e2e_phase2_final.py  Phase 2 gate: Pool 1v1 and 4-browser doubles, Carrom singles/doubles, every game at 11 viewports, Carrom replay speed, Quiz/Imposter fit, notices, Kerb Rush pedals at speed, badges on the results screen, screenshots

@@ -2,7 +2,7 @@ import type { Cell, RunState } from "@toli/shared/games/runner";
 import { mulberry32 } from "@toli/shared/games/rng";
 
 /*
- * Rooftop Run's renderer. Plain Canvas 2D with a real perspective camera
+ * Terrace Dash's renderer. Plain Canvas 2D with a real perspective camera
  * behind and above the runner, so the roof, the obstacles and the city below
  * share one consistent depth. Everything is drawn from the simulation state;
  * nothing here changes the rules.

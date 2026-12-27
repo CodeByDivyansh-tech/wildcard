@@ -99,7 +99,7 @@ with sync_playwright() as p:
 
     state = {}
 
-    @check("M1. Rooftop Run fills the phone screen at every size (320–457, short, landscape, tablet, desktop)")
+    @check("M1. Terrace Dash fills the phone screen at every size (320–457, short, landscape, tablet, desktop)")
     def m1():
         rows = []
         for w, h, name in SIZES:
@@ -119,7 +119,7 @@ with sync_playwright() as p:
             pg.context.close()
         return " ".join(rows)
 
-    @check("M2. Rooftop Run states: ready, countdown, running, paused, resumed, game over with summary, replay")
+    @check("M2. Terrace Dash states: ready, countdown, running, paused, resumed, game over with summary, replay")
     def m2():
         pg = ctx(375, 667, label="runner-states")
         pg.goto(NORMAL + "#/arcade/runner")

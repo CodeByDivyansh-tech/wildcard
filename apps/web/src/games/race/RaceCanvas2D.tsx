@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Race } from "@toli/shared";
 import { PLAYER_HEX } from "../../three/colors";
+import { LOOKS } from "./looks";
 import type { RacerLook } from "./RaceCanvas3D";
 import type { RaceStore } from "./raceStore";
 
@@ -9,11 +10,12 @@ import type { RaceStore } from "./raceStore";
  * low-data mode. Same server, same physics, same controls; only the drawing
  * differs. The view turns with your car so "up" is always ahead.
  */
-export default function RaceCanvas2D({ store, racers, follow }: { store: RaceStore; racers: RacerLook[]; follow: string | null }) {
+export default function RaceCanvas2D({ store, racers, follow, trackId }: { store: RaceStore; racers: RacerLook[]; follow: string | null; trackId: Race.TrackId }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!;
     const g = c.getContext("2d")!;
+    const look = LOOKS[trackId];
     let raf = 0;
     let last = performance.now();
     const draw = (now: number) => {
@@ -27,7 +29,7 @@ export default function RaceCanvas2D({ store, racers, follow }: { store: RaceSto
         c.height = Math.round(h * dpr);
       }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.fillStyle = "#4f7a4a";
+      g.fillStyle = look.ground;
       g.fillRect(0, 0, w, h);
       const id = follow ?? store.latest()?.order[0] ?? null;
       const me = id ? store.pose(id) : null;
@@ -39,7 +41,7 @@ export default function RaceCanvas2D({ store, racers, follow }: { store: RaceSto
         g.rotate(me.h - Math.PI); // heading up the screen
         g.translate(-me.x, -me.z);
       }
-      const { pts, halfWidth } = Race.TRACK;
+      const { pts, halfWidth } = store.track;
       const path = () => {
         g.beginPath();
         pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)));
@@ -51,7 +53,7 @@ export default function RaceCanvas2D({ store, racers, follow }: { store: RaceSto
       g.lineWidth = halfWidth * 2 + 2.4;
       g.stroke();
       path();
-      g.strokeStyle = "#3a3f48";
+      g.strokeStyle = look.road;
       g.lineWidth = halfWidth * 2;
       g.stroke();
       path();
@@ -61,19 +63,43 @@ export default function RaceCanvas2D({ store, racers, follow }: { store: RaceSto
       g.stroke();
       g.setLineDash([]);
       // Start line
-      const s = pts[Race.TRACK.start], st = Race.TRACK.tan[Race.TRACK.start];
+      const s = pts[store.track.start], st = store.track.tan[store.track.start];
       g.save();
       g.translate(s.x, s.z);
       g.rotate(Math.atan2(st.z, st.x) + Math.PI / 2);
       g.fillStyle = "#f5f2e9";
       g.fillRect(-halfWidth, -0.8, halfWidth * 2, 1.6);
       g.restore();
+      // Boost pads
+      for (const pad of store.track.pads) {
+        const p = pts[pad.idx], t = store.track.tan[pad.idx];
+        g.save();
+        g.translate(p.x - t.z * pad.side, p.z + t.x * pad.side);
+        g.rotate(Math.atan2(t.z, t.x));
+        g.fillStyle = "#ffb52b";
+        for (const k of [-2, 0, 2]) {
+          g.beginPath();
+          g.moveTo(k - 0.8, -2.4);
+          g.lineTo(k + 0.9, 0);
+          g.lineTo(k - 0.8, 2.4);
+          g.fill();
+        }
+        g.restore();
+      }
       for (const r of racers) {
         const p = store.pose(r.id);
         if (!p) continue;
         g.save();
         g.translate(p.x, p.z);
-        g.rotate(-p.h);
+        g.rotate(-p.h - Math.sign(p.charge) * Math.min(0.4, 0.15 + Math.abs(p.charge) * 0.2));
+        if (p.boost > 0) {
+          g.fillStyle = "#ffb52b";
+          g.beginPath();
+          g.moveTo(-0.8, -1.4);
+          g.lineTo(0, -3.4 - Math.random());
+          g.lineTo(0.8, -1.4);
+          g.fill();
+        }
         g.fillStyle = "#171a1f";
         g.fillRect(-1.1, -1.6, 2.2, 3.2);
         g.fillStyle = PLAYER_HEX[r.color] ?? "#ff765e";
@@ -87,6 +113,6 @@ export default function RaceCanvas2D({ store, racers, follow }: { store: RaceSto
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [store, racers, follow]);
+  }, [store, racers, follow, trackId]);
   return <canvas ref={ref} className="block h-full w-full" aria-label="Race track, top-down view" />;
 }

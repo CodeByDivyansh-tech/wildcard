@@ -60,7 +60,7 @@ export class LazyRoomClient implements RoomClient {
   send(type: string, payload?: Record<string, unknown>) {
     this.real?.send(type, payload);
   }
-  sendRaceInput(input: { t: 0 | 1; b: 0 | 1; s: number; q: number }) {
+  sendRaceInput(input: Parameters<RoomClient["sendRaceInput"]>[0]) {
     this.real?.sendRaceInput(input);
   }
 }

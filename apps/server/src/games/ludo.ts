@@ -4,7 +4,9 @@ import type { GameContext, GameController, SPlayer } from "../types";
 import { fmt, participants } from "./util";
 
 /** Seconds a person has to roll or to pick a token before the server plays for them. */
-export const LUDO_TURN_SECONDS = 25;
+export const LUDO_TURN_SECONDS = 20;
+/** Quick mode: two tokens, one already out, and shorter turns. About five minutes for four people. */
+export const LUDO_QUICK_SECONDS = 12;
 
 /**
  * Provably fair dice. Before the match the server picks a secret seed and
@@ -37,7 +39,7 @@ export class LudoGame implements GameController {
     this.m = {
       kind: "ludo",
       seatPlayers,
-      state: Ludo.newLudo(seats, this.ctx.data.settings.ludoTokens),
+      state: Ludo.newLudo(seats, this.ctx.data.settings.ludoTokens, this.ctx.data.settings.ludoTokens === 2),
       turnDeadline: 0,
       diceCommit: createHash("sha256").update(this.seed).digest("hex"),
       diceSeed: null,
@@ -118,7 +120,7 @@ export class LudoGame implements GameController {
     this.clearTimers();
     const s = this.m.state;
     if (s.winner !== null) return;
-    const ms = this.ctx.fast ? 12000 : LUDO_TURN_SECONDS * 1000;
+    const ms = this.ctx.fast ? 12000 : (this.m.state.tokensPerPlayer === 2 ? LUDO_QUICK_SECONDS : LUDO_TURN_SECONDS) * 1000;
     this.m.turnDeadline = this.ctx.now() + delay + ms;
     this.ctx.dirty();
     const turnNo = s.turnNo;

@@ -21,7 +21,7 @@ describe("Game modes", () => {
   });
 });
 
-describe("Rooftop Run", () => {
+describe("Terrace Dash", () => {
   it("the same seed and inputs give the same score (server replay matches the device)", () => {
     const bot = Run.botRun(42, "hard", 60 * 60, mulberry32(1));
     const again = Run.simulateRun(42, bot.inputs, 60 * 60);
@@ -187,5 +187,21 @@ describe("Challenge verification", () => {
     const r = Ch.memoryResult(s, 5000, 120_000);
     expect(r.finished).toBe(false);
     expect(r.display).toBe("0/10 pairs");
+  });
+});
+
+describe("Mini Golf: eighteen holes", () => {
+  it("three courses of six; every tee and cup is clear, and a good computer player finishes every hole", () => {
+    expect(Golf.HOLES).toHaveLength(18);
+    expect(Golf.COURSES.flatMap((c) => c.holes)).toEqual(Golf.HOLES.map((_, i) => i));
+    Golf.HOLES.forEach((h, i) => {
+      for (const p of [h.tee, h.cup]) {
+        expect(h.walls.some((w) => p.x > w.x - 5 && p.x < w.x + w.w + 5 && p.y > w.y - 5 && p.y < w.y + w.h + 5), h.name).toBe(false);
+        expect(h.bumpers.some((b) => Math.hypot(p.x - b.x, p.y - b.y) < b.r + 9), h.name).toBe(false);
+      }
+      const rand = mulberry32(i + 1);
+      const best = Math.min(...Array.from({ length: 8 }, () => Golf.scoreRound(Golf.botGolf([i], "hard", rand)).total));
+      expect(best, h.name).toBeLessThanOrEqual(h.par + 1);
+    });
   });
 });

@@ -9,6 +9,9 @@ export interface Pose {
   z: number;
   h: number;
   v: number;
+  /** Drift charge (signed) and boost left, for the car's lean, sparks and flames. */
+  charge: number;
+  boost: number;
 }
 
 /**
@@ -30,7 +33,10 @@ export class RaceStore {
   clockOffset = 0;
   lapEvents = 0;
 
-  constructor(me: string | null) {
+  constructor(
+    me: string | null,
+    readonly track: Race.Track = Race.TRACK,
+  ) {
     this.me = me;
   }
 
@@ -54,7 +60,7 @@ export class RaceStore {
     this.history = this.history.filter((hst) => hst.q > ack);
     // Replay what the server hasn't applied yet, starting from its answer.
     const replay: Race.Car = { ...server, off: this.pred.off, offFor: this.pred.offFor };
-    for (const hst of this.history) Race.stepCar(replay, hst.input, DT);
+    for (const hst of this.history) Race.stepCar(replay, hst.input, DT, this.track);
     const before = this.pred;
     const err = Math.hypot(before.x - replay.x, before.z - replay.z);
     if (err > 8) {
@@ -76,7 +82,7 @@ export class RaceStore {
     this.q += 1;
     this.history.push({ q: this.q, input });
     if (this.history.length > 120) this.history.shift();
-    if (this.pred) Race.stepCar(this.pred, input, DT);
+    if (this.pred) Race.stepCar(this.pred, input, DT, this.track);
     return this.q;
   }
 
@@ -91,7 +97,7 @@ export class RaceStore {
   /** Where to draw car `id` now. */
   pose(id: string): Pose | null {
     if (id === this.me && this.pred) {
-      return { x: this.pred.x + this.corr.x, z: this.pred.z + this.corr.z, h: this.pred.h + this.corr.h, v: this.pred.v };
+      return { x: this.pred.x + this.corr.x, z: this.pred.z + this.corr.z, h: this.pred.h + this.corr.h, v: this.pred.v, charge: this.pred.charge, boost: this.pred.boost };
     }
     const n = this.snaps.length;
     if (!n) return null;
@@ -105,10 +111,10 @@ export class RaceStore {
       }
     }
     const ca = a.cars[id], cb = b.cars[id];
-    if (!ca) return cb ? { x: cb[0], z: cb[1], h: cb[2], v: cb[3] } : null;
-    if (!cb || a === b) return { x: ca[0], z: ca[1], h: ca[2], v: ca[3] };
+    if (!ca) return cb ? { x: cb[0], z: cb[1], h: cb[2], v: cb[3], charge: cb[7], boost: cb[8] } : null;
+    if (!cb || a === b) return { x: ca[0], z: ca[1], h: ca[2], v: ca[3], charge: ca[7], boost: ca[8] };
     const f = Math.max(0, Math.min(1, (renderT - a.t) / (b.t - a.t || 1)));
-    return { x: ca[0] + (cb[0] - ca[0]) * f, z: ca[1] + (cb[1] - ca[1]) * f, h: ca[2] + angleDiff(cb[2], ca[2]) * f, v: ca[3] + (cb[3] - ca[3]) * f };
+    return { x: ca[0] + (cb[0] - ca[0]) * f, z: ca[1] + (cb[1] - ca[1]) * f, h: ca[2] + angleDiff(cb[2], ca[2]) * f, v: ca[3] + (cb[3] - ca[3]) * f, charge: cb[7], boost: cb[8] };
   }
 
   ids(): string[] {

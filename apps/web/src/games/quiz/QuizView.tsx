@@ -138,7 +138,7 @@ export function QuizView({
             {Quiz.QUIZ_CATEGORIES[match.question.cat]}
           </span>
           <span className="font-display tabular text-sm font-bold text-ink-3">
-            Question {match.index + 1} of {match.total}
+            {match.double ? <span className="rounded-full bg-marigold px-3 py-1 text-marigold-ink" data-testid="quiz-double">Last question: double points</span> : `Question ${match.index + 1} of ${match.total}`}
           </span>
         </div>
         <section

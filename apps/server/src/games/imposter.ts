@@ -38,7 +38,11 @@ export class ImposterGame implements GameController {
     const cats = Object.keys(Imposter.IMPOSTER_WORDS);
     const category = cats[randomInt(cats.length)];
     const words = Imposter.IMPOSTER_WORDS[category];
-    this.word = words[randomInt(words.length)];
+    // Words this room has had come back only when the category has run out of new ones.
+    const seen = this.ctx.data.seen;
+    const fresh = words.filter((w) => !seen.has(`word:${w.word}`));
+    this.word = (fresh.length ? fresh : words)[randomInt((fresh.length ? fresh : words).length)];
+    seen.add(`word:${this.word.word}`);
     const count = this.ctx.data.settings.imposters === 2 && ids.length >= 6 ? 2 : 1;
     const pool = [...ids];
     while (this.imposters.size < count) this.imposters.add(pool.splice(randomInt(pool.length), 1)[0]);

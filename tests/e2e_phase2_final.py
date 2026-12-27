@@ -197,13 +197,24 @@ with sync_playwright() as p:
         assert all(text[n] == f"{' & '.join(w for w in names.values() if w in winners_side)} win!" for n in losers_side), text
         winners = {f"{' & '.join(sorted(winners_side))} won"}
         # Every seat shot at least once, and turns passed between teams (0,1,0,1 seat order).
-        assert set(shooters) == {0, 1, 2, 3}, shooters
+        # A good pair can win before the fourth person's first turn. Then play again until everyone has shot.
+        everyone = set(shooters)
+        for _ in range(3):
+            if everyone == {0, 1, 2, 3}:
+                break
+            visible(a, "[data-testid=rematch]").click()
+            for pg in four:
+                pg.wait_for_selector("[data-testid=pool-canvas]", timeout=20000)
+            everyone |= set(play_pool(four))
+            for pg in four:
+                pg.wait_for_selector("[data-testid=results]", timeout=30000)
+        assert everyone == {0, 1, 2, 3}, everyone
         changes = [(x, y) for x, y in zip(shooters, shooters[1:]) if x != y]
         assert all((x + 1) % 4 == y for x, y in changes), changes[:12]
         for pg, n in zip(four, "abcd"):
             pg.screenshot(path=f"{args.data}/f1-doubles-{n}.png")
         st["doubles"] = four
-        return f"{len(shooters)} shots, seats {sorted(set(shooters))}, turn changes always to the next seat; result on all four: {sorted(winners)}"
+        return f"{len(shooters)} shots, seats {sorted(everyone)}, turn changes always to the next seat; result on all four: {sorted(winners)}"
 
     @check("F2. 8 Ball Pool 1 v 1, a phone and a laptop: full match through the real controls, same result, then a rematch")
     def f2():

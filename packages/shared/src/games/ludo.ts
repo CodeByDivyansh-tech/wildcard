@@ -72,8 +72,9 @@ export function seatsFor(players: number): number[] {
   return [0, 1, 2, 3];
 }
 
-export function newLudo(seats: number[], tokensPerPlayer = 4): LudoState {
-  const tokens = [0, 1, 2, 3].map((s) => (seats.includes(s) ? Array(tokensPerPlayer).fill(YARD) : []));
+/** `quick`: everyone's first token is already out on its start square, so nobody waits for a first 6. */
+export function newLudo(seats: number[], tokensPerPlayer = 4, quick = false): LudoState {
+  const tokens = [0, 1, 2, 3].map((s) => (seats.includes(s) ? Array.from({ length: tokensPerPlayer }, (_, i) => (quick && i === 0 ? 0 : YARD)) : []));
   return {
     seats: [...seats],
     tokensPerPlayer,

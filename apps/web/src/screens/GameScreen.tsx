@@ -4,6 +4,7 @@ import { Button } from "../design/Button";
 import { GameArt } from "../design/GameArt";
 import { Icon } from "../design/Icon";
 import { Modal } from "../design/primitives";
+import { Clash } from "@toli/shared";
 import { gameById } from "../data/games";
 import { cn } from "../lib/cn";
 import { useSettings } from "../lib/settings";
@@ -102,10 +103,16 @@ export function GameScreen({ room }: { room: RoomState }) {
           <ChallengeView room={room} match={match} />
         ) : (
           <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 px-3 py-3">
-            <p className="eyebrow text-center">
-              Reaction · round {match.round} of {match.rounds}
+            <p className="text-center text-sm font-semibold text-ink-2" data-testid="clash-mode" data-mode={match.mode}>
+              {Clash.CLASH_MODES[match.mode].name}, {match.round} of {match.rounds}
             </p>
-            <ClashPad match={match} players={room.players} onTap={(ms) => client.send("clash.tap", { round: match.round, ...(ms !== undefined ? { ms } : {}) })} />
+            <ClashPad
+              match={match}
+              players={room.players}
+              clockOffset={room.clockOffset}
+              onTap={(ms) => client.send("clash.tap", { round: match.round, ...(ms !== undefined ? { ms } : {}) })}
+              onPick={(choice, ms) => client.send("clash.pick", { round: match.round, choice, ms })}
+            />
           </div>
         )}
         {!showStrip && <FloatingReactions room={room} bubbles={bubbles.list} />}
@@ -163,9 +170,9 @@ function PlayerStrip({ room, bubbles }: { room: RoomState; bubbles: Bubble[] }) 
   const strip = stripPlayers(room);
   return (
     <div className="border-b border-line bg-surface">
-      <ul className="mx-auto flex max-w-6xl flex-wrap justify-center gap-x-3 gap-y-2 px-4 py-3 sm:justify-start" aria-label="Players">
+      <ul className="mx-auto flex max-w-6xl flex-wrap justify-center gap-x-3 gap-y-2 px-4 py-3 sm:justify-start [@media(max-height:480px)]:py-1" aria-label="Players">
         {strip.map(({ p, active, score, role }) => (
-          <li key={p.id} className="relative z-10 flex shrink-0 flex-col items-center gap-1" style={{ minWidth: strip.length > 5 ? 56 : 64 }}>
+          <li key={p.id} className="relative z-10 flex shrink-0 flex-col items-center gap-1 [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:gap-2" style={{ minWidth: strip.length > 5 ? 56 : 64 }}>
             <div className="relative">
               <Avatar face={p.face} color={p.color} size={strip.length > 5 ? 38 : 44} ring={active} dimmed={!p.isBot && p.connection !== "online"} label={p.name} />
               {bubbles
@@ -215,7 +222,7 @@ function stripPlayers(room: RoomState): Array<{ p: Player; active: boolean; scor
     if (m?.kind === "four") {
       const seat = m.seats.indexOf(p.id);
       if (seat < 0) return { p, active: false, role: "watching" };
-      return { p, active: !m.state.winner && m.state.turn === seat + 1, role: seat === 0 ? "goes first" : "second" };
+      return { p, active: !m.state.winner && m.state.turn === seat + 1, role: `${m.wins[seat]} won` };
     }
     if (m?.kind === "clash") return { p, active: m.stage === "go" && m.times[p.id] === null, score: m.scores[p.id] ?? 0 };
     return { p, active: false };
@@ -237,7 +244,12 @@ function TurnBanner({ room }: { room: RoomState }) {
   const watching = !me || !m.seats.includes(me.id);
   if (m.state.winner) {
     const w = m.state.winner === "draw" ? null : room.players.find((x) => x.id === m.seats[(m.state.winner as number) - 1]);
-    return <p className="text-center text-lg font-extrabold">{w ? (w.isYou ? "Four in a row! You win." : `${w.name} connects four.`) : "Board full: it's a draw."}</p>;
+    const said = w ? (w.isYou ? "Four in a row!" : `${w.name} connects four.`) : "Board full: nobody wins this one.";
+    return (
+      <p className="text-center text-lg font-extrabold">
+        {said} {!m.over && <span className="text-ink-2">Game {m.game + 1} of {m.games} next…</span>}
+      </p>
+    );
   }
   return (
     <div className="flex justify-center" aria-live="polite">

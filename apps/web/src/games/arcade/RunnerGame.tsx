@@ -14,7 +14,7 @@ type Phase = "loading" | "ready" | "count" | "run" | "paused" | "ending" | "over
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
 
 /**
- * Rooftop Run. The run itself is the shared deterministic simulation; this
+ * Terrace Dash. The run itself is the shared deterministic simulation; this
  * screen draws it and records your inputs with the step they happened on,
  * which is exactly what the server replays in a challenge.
  */
@@ -288,7 +288,7 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
         style={{ touchAction: "none" }}
         data-testid="runner-stage"
       >
-        <canvas ref={canvas} className="absolute inset-0 block h-full w-full" role="img" aria-label="Rooftop Run. Swipe, use the buttons, or the arrow keys." />
+        <canvas ref={canvas} className="absolute inset-0 block h-full w-full" role="img" aria-label="Terrace Dash. Swipe, use the buttons, or the arrow keys." />
 
         {/* HUD */}
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-2 sm:p-3" data-testid="runner-hud">
@@ -347,12 +347,12 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
         {phase === "loading" && (
           <StageCard testId="runner-loading">
             <Icon name="refresh" size={28} className="anim-spin" />
-            <p className="font-bold">Loading the rooftops…</p>
+            <p className="font-bold">Loading the terraces…</p>
           </StageCard>
         )}
         {phase === "ready" && (
           <StageCard testId="runner-ready">
-            <p className="font-display text-[28px] leading-none font-extrabold">Rooftop Run</p>
+            <p className="font-display text-[28px] leading-none font-extrabold">Terrace Dash</p>
             <ul className="grid w-full grid-cols-2 gap-2 text-left text-[13px] leading-snug">
               <Rule swatch="bg-[#f6c445]" title="Yellow hurdle" body="Jump" />
               <Rule swatch="bg-[#9a8afb]" title="Purple bar" body="Slide" />

@@ -52,8 +52,9 @@
     window.dispatchEvent(new KeyboardEvent(on ? "keydown" : "keyup", { code, bubbles: true }));
   };
   function drive(car) {
-    const T = window.__track, N = T.pts.length;
+    const T = window.__track?.[window.__room.match?.track];
     if (!T) return;
+    const N = T.pts.length;
     const [x, z, h, v, , , idx] = car;
     const tgt = T.pts[(idx + Math.round(5 + Math.max(0, v) * 0.22)) % N];
     let d = Math.atan2(tgt.x - x, tgt.z - z) - h;
@@ -65,6 +66,8 @@
     const s = d * 2.4;
     press("ArrowRight", s > 0.22);
     press("ArrowLeft", s < -0.22);
+    const drift = Math.abs(car[7]) > 0 ? bend > 0.15 : bend > 0.35;
+    press("Space", drift && v < safe + 4);
     press("ArrowUp", v < safe);
     press("ArrowDown", v > safe + 6);
   }
@@ -82,7 +85,7 @@
         if (m.type === "state") window.__room = m.data;
         if (m.type === "race.snap" && window.__track && window.__room) {
           const me = window.__room.players.find((p) => p.isYou);
-          if (me && m.data.cars[me.id]) drive(m.data.cars[me.id]);
+          if (me && m.data.cars[me.id]) drive((window.__last = m.data.cars[me.id]));
         }
       });
     }

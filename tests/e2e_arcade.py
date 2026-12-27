@@ -193,12 +193,12 @@ with sync_playwright() as p:
         pg.goto(NORMAL + "#/game/ludo")
         pg.screenshot(path=f"{args.shots}/a3-detail-ludo.png", full_page=True)
         pg.context.close()
-        return "6 games checked: no solo button on Ludo, no vs-computer on Rooftop Run, none on Draw & Guess"
+        return "6 games checked: no solo button on Ludo, no vs-computer on Terrace Dash, none on Draw & Guess"
 
     # ------------------------------------------------------------- solo games
     solo = ctx(1280, 860, label="solo")
 
-    @check("A4. Rooftop Run solo: run, crash, score, personal best, run again")
+    @check("A4. Terrace Dash solo: run, crash, score, personal best, run again")
     def a4():
         pg = solo
         pg.goto(NORMAL + "#/game/runner")
@@ -338,7 +338,7 @@ with sync_playwright() as p:
     # ------------------------------------------------------------- challenges with friends
     st = {}
 
-    @check("A11. Challenge friends: Rooftop Run in a room, two people play in their own browsers, server-checked results")
+    @check("A11. Challenge friends: Terrace Dash in a room, two people play in their own browsers, server-checked results")
     def a11():
         h = ctx(1280, 860, label="host")
         h.goto(FAST + "#/game/runner")

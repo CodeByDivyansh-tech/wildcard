@@ -97,6 +97,10 @@ export const sfx = {
   home: () => [660, 880, 1320].forEach((f, i) => tone(f, 0.16, "triangle", 0.08, i * 0.09)),
   turn: () => [523, 784].forEach((f, i) => tone(f, 0.12, "sine", 0.08, i * 0.1)),
   bad: () => tone(200, 0.12, "square", 0.04),
+  boost: () => {
+    tone(180, 0.35, "sawtooth", 0.05, 0, 620);
+    noise(0.3, 0.05, 0, 900);
+  },
   beep: () => tone(440, 0.18, "square", 0.06),
   go: () => tone(880, 0.42, "square", 0.07),
   win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.18, "triangle", 0.09, i * 0.11)),

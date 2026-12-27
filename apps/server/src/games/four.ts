@@ -2,16 +2,21 @@ import { Four, type FourMatch } from "@toli/shared";
 import type { GameContext, GameController } from "../types";
 import { fmt, participants } from "./util";
 
-/** Four in a Row: two seats; the server validates every drop. */
+/** Games in a match: the first to win two takes it. */
+const GAMES = 3;
+
+/** Four in a Row, best of three: two seats, the server validates every drop, and the players take turns to start. */
 export class FourGame implements GameController {
   private match!: FourMatch;
+  private moves = 0;
+  private first: 1 | 2 = 1;
   constructor(private ctx: GameContext) {}
 
   start() {
     const two = participants(this.ctx.data, 2);
     const seats: [string, string] = [two[0].id, two[1].id];
     if (this.ctx.data.matchNo % 2 === 0) seats.reverse(); // alternate who starts
-    this.match = { kind: "four", seats, state: Four.newGame(), startedAt: this.ctx.now() };
+    this.match = { kind: "four", seats, state: Four.newGame(), wins: [0, 0], game: 1, games: GAMES, over: false, startedAt: this.ctx.now() };
     this.ctx.data.match = this.match;
     this.maybeBot();
   }
@@ -31,11 +36,25 @@ export class FourGame implements GameController {
 
   private apply(next: Four.FourState) {
     this.match.state = next;
-    this.ctx.dirty();
+    this.moves += 1;
     if (next.winner) {
-      this.ctx.later(this.ctx.fast ? 100 : 1100, () => this.end());
+      const m = this.match;
+      if (next.winner !== "draw") m.wins[next.winner - 1] += 1;
+      const left = m.games - m.game;
+      m.over = !left || Math.abs(m.wins[0] - m.wins[1]) > left;
+      this.ctx.dirty();
+      this.ctx.later(this.ctx.fast ? 100 : m.over ? 1600 : 3200, () => (m.over ? this.end() : this.nextGame()));
       return;
     }
+    this.ctx.dirty();
+    this.maybeBot();
+  }
+
+  private nextGame() {
+    this.first = this.first === 1 ? 2 : 1;
+    this.match.game += 1;
+    this.match.state = Four.newGame(this.first, this.match.state.turnNo + 1);
+    this.ctx.dirty();
     this.maybeBot();
   }
 
@@ -56,19 +75,20 @@ export class FourGame implements GameController {
   private end() {
     const m = this.match;
     const [a, b] = m.seats;
-    const draw = m.state.winner === "draw";
-    const winner = m.state.winner === 1 ? a : b;
+    const draw = m.wins[0] === m.wins[1];
+    const winner = m.wins[0] > m.wins[1] ? a : b;
+    const tally = (id: string) => `${m.wins[id === a ? 0 : 1]} of ${m.game} games`;
     const loser = winner === a ? b : a;
     const line = m.state.line;
     const dir = !line ? "Board full" : line.every((c) => c[0] === line[0][0]) ? "Row" : line.every((c) => c[1] === line[0][1]) ? "Column" : "Diagonal";
     this.ctx.finish({
       game: "four",
       draw,
-      placings: draw ? [{ playerId: a, place: 1, detail: "Draw" }, { playerId: b, place: 1, detail: "Draw" }] : [{ playerId: winner, place: 1, detail: "Connected four" }, { playerId: loser, place: 2 }],
+      placings: draw ? [{ playerId: a, place: 1, detail: tally(a) }, { playerId: b, place: 1, detail: tally(b) }] : [{ playerId: winner, place: 1, detail: tally(winner) }, { playerId: loser, place: 2, detail: tally(loser) }],
       stats: [
-        { label: "Moves", value: String(m.state.turnNo) },
+        { label: "Moves", value: String(this.moves) },
         { label: "Match time", value: fmt(this.ctx.now() - m.startedAt) },
-        { label: "Winning line", value: dir },
+        { label: "Last line", value: dir },
       ],
       durationMs: this.ctx.now() - m.startedAt,
     });

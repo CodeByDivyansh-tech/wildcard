@@ -6,6 +6,7 @@
  */
 
 import type { QuizCategory } from "./quizCategories";
+import { MORE } from "./quizMore";
 export { QUIZ_CATEGORIES, type QuizCategory } from "./quizCategories";
 
 export interface Question {
@@ -17,7 +18,7 @@ export interface Question {
 }
 
 const Q = (cat: QuizCategory, list: Array<[string, string, string, string, string]>): Question[] =>
-  list.map(([q, a, b, c, d], i) => ({ id: `${cat}-${i + 1}`, cat, q, a: [a, b, c, d] }));
+  [...list, ...MORE[cat]].map(([q, a, b, c, d], i) => ({ id: `${cat}-${i + 1}`, cat, q, a: [a, b, c, d] }));
 
 export const QUESTIONS: Question[] = [
   ...Q("cricket", [
@@ -109,16 +110,24 @@ export const QUESTIONS: Question[] = [
 export const QUESTION_MS = 15_000;
 export const REVEAL_MS = 4_500;
 
-/** Points for an answer: 500 for right, plus up to 500 for speed. */
+/** Points for an answer: 500 for right, plus up to 500 for speed. The last question of a quiz counts double. */
 export function answerPoints(correct: boolean, msTaken: number, limitMs = QUESTION_MS): number {
   if (!correct) return 0;
   const left = Math.max(0, Math.min(1, 1 - msTaken / limitMs));
   return 500 + Math.round(500 * left);
 }
 
-/** Pick `n` different questions from the chosen categories, round-robin so categories mix. */
-export function pickQuestions(cats: QuizCategory[], n: number, rand: () => number): Question[] {
-  const pools = cats.map((c) => shuffle(QUESTIONS.filter((q) => q.cat === c), rand));
+/**
+ * Pick `n` different questions from the chosen categories, round-robin so
+ * categories mix. Questions this room has already seen (`seen`) come back only
+ * when a category has run out of new ones.
+ */
+export function pickQuestions(cats: QuizCategory[], n: number, rand: () => number, seen: ReadonlySet<string> = new Set()): Question[] {
+  const pools = cats.map((c) => {
+    const all = shuffle(QUESTIONS.filter((q) => q.cat === c), rand);
+    // Taken from the end, so new questions go last.
+    return [...all.filter((q) => seen.has(q.id)), ...all.filter((q) => !seen.has(q.id))];
+  });
   const out: Question[] = [];
   for (let i = 0; out.length < n && pools.some((p) => p.length); i++) {
     const p = pools[i % pools.length];

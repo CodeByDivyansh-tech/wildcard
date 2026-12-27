@@ -58,5 +58,5 @@ export interface RoomClient {
   leave(): void;
 
   send(type: string, payload?: Record<string, unknown>): void;
-  sendRaceInput(input: { t: 0 | 1; b: 0 | 1; s: number; q: number }): void;
+  sendRaceInput(input: Race.CarInput & { q: number }): void;
 }

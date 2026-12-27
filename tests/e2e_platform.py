@@ -242,6 +242,10 @@ with sync_playwright() as p:
         seen_turns = []
         while rolls < 8 and time.time() < end:
             for pg in four:
+                pick = pg.locator("[data-testid=snakes-pick-0]")  # two dice were rolled: use the first
+                if pick.count():
+                    pick.click()
+                    pg.wait_for_timeout(300)
                 btn = pg.locator("[data-testid=snakes-roll]").locator("visible=true")
                 if btn.count() and btn.first.is_enabled():
                     seen_turns.append(pg.locator("[data-testid=game-title]").count())
@@ -277,6 +281,10 @@ with sync_playwright() as p:
         end = time.time() + 200
         while time.time() < end and not a.locator("[data-testid=results]").count():
             for pg in (a, b, d):
+                pick = pg.locator("[data-testid=snakes-pick-0]")  # two dice were rolled: use the first
+                if pick.count():
+                    pick.click()
+                    pg.wait_for_timeout(300)
                 btn = pg.locator("[data-testid=snakes-roll]").locator("visible=true")
                 if btn.count() and btn.first.is_enabled():
                     btn.first.click()

@@ -20,11 +20,14 @@ function xy(n: number): [number, number] {
   return [col * 100 + 50, (9 - row) * 100 + 50];
 }
 
+/** The two options, on the board and on the buttons. */
+const PICK_COLORS = ["#0b6b70", "#c01f5d"];
 const SNAKE_COLORS = ["#3fbf78", "#ff786e", "#9a8afb", "#39b8ad", "#f3c65d"];
 
 /**
- * Snakes & Ladders. The server rolls and moves; this screen walks each
- * counter square by square, then plays the ladder climb or snake slide.
+ * Snakes & Ladders. You roll two dice and choose which one to use; the board
+ * shows where each would take you. The server rolls and moves; this screen
+ * walks each counter square by square, then plays the climb or the slide.
  */
 export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatch }) {
   const { t, lowData } = useSettings();
@@ -39,14 +42,30 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
   // Shown positions, walked towards the server's positions.
   const [shown, setShown] = useState<number[]>(() => [...s.pos]);
   const [busy, setBusy] = useState(false);
+  const [settling, setSettling] = useState(false);
   const lastRoll = useRef(s.rollNo);
-  // Runs only when a new roll arrives (state messages also come for timers).
   useEffect(() => {
     if (s.rollNo === lastRoll.current) return;
     lastRoll.current = s.rollNo;
     sfx.dice();
+    if (lowData) return;
+    // Let the dice stop before asking for a choice.
+    setSettling(true);
+    const t = window.setTimeout(() => setSettling(false), 650);
+    return () => window.clearTimeout(t);
+  }, [s.rollNo, lowData]);
+  const lastMove = useRef(s.moveNo);
+  const rollAtMove = useRef(s.rollNo);
+  // Runs only when a counter has moved (state messages also come for timers).
+  useEffect(() => {
+    if (s.moveNo === lastMove.current) return;
+    lastMove.current = s.moveNo;
+    // Two the same: the dice were rolled and played at once, so wait for them to stop.
+    const both = !!s.last && s.last.dice === s.last.other && s.rollNo !== rollAtMove.current;
+    rollAtMove.current = s.rollNo;
+    const wait = both ? 750 : 60;
     const l = s.last;
-    if (!l || l.forfeit || l.bounced || lowData) {
+    if (!l || l.bounced || lowData) {
       setShown([...s.pos]);
       return;
     }
@@ -58,14 +77,14 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
       timers.push(window.setTimeout(() => {
         setShown((p) => p.map((v, i) => (i === l.seat ? Math.max(at, 1) : v)));
         sfx.step();
-      }, 250 + step++ * 110));
+      }, wait + step++ * 110));
     }
     timers.push(
       window.setTimeout(() => {
         if (l.via) l.via === "ladder" ? sfx.home() : sfx.capture();
         setShown([...s.pos]);
         setBusy(false);
-      }, 250 + step * 110 + (l.via ? 250 : 0)),
+      }, wait + step * 110 + (l.via ? 250 : 0)),
     );
     return () => {
       timers.forEach(clearTimeout);
@@ -73,7 +92,7 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
       setBusy(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.rollNo]);
+  }, [s.moveNo]);
 
   const prevTurn = useRef(false);
   useEffect(() => {
@@ -81,10 +100,18 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
     prevTurn.current = myTurn;
   }, [myTurn]);
 
+  const canRoll = myTurn && !busy && !s.options;
   const roll = () => {
-    if (!myTurn || busy) return;
+    if (!canRoll) return;
     sfx.tap();
     client.send("snakes.roll", { turnNo: s.turnNo });
+  };
+  // The two places you could go. Shown to everyone; only the person whose turn it is can choose.
+  const choices = s.options && !settling ? s.options.map((d) => ({ d, ...Snakes.preview(s.pos[s.turn], d) })) : null;
+  const choose = (which: 0 | 1) => {
+    if (!myTurn || !choices) return;
+    sfx.tap();
+    client.send("snakes.choose", { which, turnNo: s.turnNo });
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -92,6 +119,8 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
         e.preventDefault();
         roll();
       }
+      if (e.key === "1") choose(0);
+      if (e.key === "2") choose(1);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -155,8 +184,50 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
   const left = secondsLeft(match.turnDeadline, now);
   const l = s.last;
   const lastText = l
-    ? `${players[l.seat]?.isYou ? "You" : players[l.seat]?.name ?? "—"} rolled ${l.dice}${l.forfeit ? ": three 6s, turn lost" : l.bounced ? `: needs exactly ${100 - l.from}` : l.via === "ladder" ? `: ladder ${l.landed} → ${l.to}!` : l.via === "snake" ? `: snake! ${l.landed} → ${l.to}` : ` → ${l.to}`}`
-    : "First to 100 wins";
+    ? `${players[l.seat]?.isYou ? "You" : players[l.seat]?.name ?? "—"} moved ${l.dice}${l.bounced ? `: needs exactly ${100 - l.from}` : l.via === "ladder" ? `: ladder ${l.landed} → ${l.to}!` : l.via === "snake" ? `: snake! ${l.landed} → ${l.to}` : ` → ${l.to}`}`
+    : "Roll two dice, use one. First to 100 wins.";
+
+  const shownDice = s.options ?? (l ? [l.dice, l.other] : [null, null]);
+  const dice = (size: number) => (
+    <div className="flex shrink-0 items-center">
+      {([0, 1] as const).map((i) => (
+        <Dice3D key={i} size={size} value={shownDice[i]} rollKey={s.rollNo} enabled={canRoll} onRoll={roll} label={canRoll ? "Roll the dice" : shownDice[i] ? `Dice shows ${shownDice[i]}` : "Dice"} />
+      ))}
+    </div>
+  );
+  const status =
+    s.winner !== null ? (
+      <StatusPill tone="accent">{players[s.winner]?.isYou ? "You reached 100!" : `${players[s.winner]?.name} reaches 100!`}</StatusPill>
+    ) : myTurn ? (
+      <StatusPill tone="accent">{s.options ? "Choose one" : `${t("yourTurn")}: roll`}</StatusPill>
+    ) : (
+      <StatusPill>{s.options ? `${turnPlayer?.name} is choosing…` : turnPlayer?.isBot ? `${turnPlayer.name} is rolling…` : `${turnPlayer?.name}'s turn`}</StatusPill>
+    );
+  /** Your two options, as two plain buttons: the die, where it goes, and what happens there. */
+  const pickers = myTurn && choices && (
+    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Choose a die">
+      {choices.map((c, i) => (
+        <button
+          key={i}
+          onClick={() => choose(i as 0 | 1)}
+          data-testid={`snakes-pick-${i}`}
+          data-to={c.to}
+          className="press lip-line flex min-h-14 items-center gap-2.5 rounded-card border-2 bg-surface px-3 text-left"
+          style={{ borderColor: PICK_COLORS[i] }}
+        >
+          <span className="font-display grid h-9 w-9 shrink-0 place-items-center rounded-control text-lg font-extrabold text-white" style={{ background: PICK_COLORS[i] }}>
+            {c.d}
+          </span>
+          <span className="min-w-0 leading-tight">
+            <span className="block font-bold">{c.bounced ? "Stay" : `To ${c.to}`}</span>
+            <span className={cn("block text-sm", c.via === "snake" ? "text-danger" : c.via === "ladder" ? "text-success" : "text-ink-3")}>
+              {c.bounced ? "Too far" : c.via === "ladder" ? "Ladder up" : c.via === "snake" ? "Snake down" : c.d === 6 && s.sixes < Snakes.MAX_EXTRA ? "Roll again" : `${c.d} step${c.d > 1 ? "s" : ""}`}
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_300px] md:gap-5 md:px-5 md:py-4" data-testid="snakes-view" data-positions={s.pos.join(",")} data-turn={s.turn} data-rolls={s.rollNo}>
@@ -178,6 +249,16 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
           <g>{cells}</g>
           {ladders}
           {snakes}
+          {choices?.map((c, i) => {
+            if (c.bounced) return null;
+            const [x, y] = xy(c.to);
+            const same = choices[0].to === choices[1].to && i === 1;
+            return (
+              <g key={`c${i}`} transform={`translate(${x} ${y})`} data-choice={c.to}>
+                <rect x={same ? -36 : -46} y={same ? -36 : -46} width={same ? 72 : 92} height={same ? 72 : 92} rx="16" fill="none" stroke={PICK_COLORS[i]} strokeWidth="9" className="anim-pulse" />
+              </g>
+            );
+          })}
           {shown.map((pos, i) => {
             if (pos === 0) return null;
             const p = players[i];
@@ -199,43 +280,36 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
       </div>
 
       {!wide && (
-        <div className="safe-bottom flex shrink-0 items-center gap-3 border-t border-line bg-surface px-3 pt-2 pb-2">
-          <Dice3D size={52} value={s.dice} rollKey={s.rollNo} enabled={myTurn && !busy} onRoll={roll} label={myTurn ? "Roll the dice" : s.dice ? `Dice shows ${s.dice}` : "Dice"} />
-          <div className="flex min-w-0 flex-1 flex-col gap-1" aria-live="polite">
-            <div className="truncate">
-              {s.winner !== null ? (
-                <StatusPill tone="accent">{players[s.winner]?.isYou ? "You reached 100!" : `${players[s.winner]?.name} reaches 100!`}</StatusPill>
-              ) : myTurn ? (
-                <StatusPill tone="accent">{t("yourTurn")}: roll</StatusPill>
-              ) : (
-                <StatusPill>{turnPlayer?.isBot ? `${turnPlayer.name} is rolling…` : `${turnPlayer?.name}'s turn`}</StatusPill>
-              )}
+        <div className="safe-bottom flex min-h-[128px] shrink-0 flex-col justify-center gap-2 border-t border-line bg-surface px-3 pt-2 pb-2">
+          <div className="flex items-center gap-2">
+            {dice(40)}
+            <div className="flex min-w-0 flex-1 flex-col gap-1" aria-live="polite">
+              <div className="truncate">{status}</div>
+              <p className="truncate text-xs font-semibold text-ink-2">{lastText}</p>
+              {s.winner === null && <TimeBar deadline={match.turnDeadline} now={now} total={15_000} />}
             </div>
-            <p className="truncate text-xs font-semibold text-ink-2">{lastText}</p>
-            {s.winner === null && <TimeBar deadline={match.turnDeadline} now={now} total={20_000} />}
+            {!pickers && (
+              <Button variant="primary" size="lg" icon="dice" disabled={!canRoll} onClick={roll} data-testid="snakes-roll" className="!px-4">
+                Roll
+              </Button>
+            )}
           </div>
-          <Button variant="primary" size="lg" icon="dice" disabled={!myTurn || busy} onClick={roll} data-testid="snakes-roll">
-            Roll
-          </Button>
+          {pickers}
         </div>
       )}
 
       {wide && <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto">
         <div className="flex flex-col items-center gap-3 rounded-[22px] border border-line bg-surface p-4">
           <div aria-live="polite" className="text-center">
-            {s.winner !== null ? (
-              <StatusPill tone="accent">{players[s.winner]?.isYou ? "You reached 100!" : `${players[s.winner]?.name} reaches 100!`}</StatusPill>
-            ) : myTurn ? (
-              <StatusPill tone="accent">{t("yourTurn")}: roll</StatusPill>
-            ) : (
-              <StatusPill>{turnPlayer?.isBot ? `${turnPlayer.name} is rolling…` : `${turnPlayer?.name}'s turn`}</StatusPill>
-            )}
+            {status}
           </div>
-          <Dice3D size={70} value={s.dice} rollKey={s.rollNo} enabled={myTurn && !busy} onRoll={roll} label={myTurn ? "Roll the dice" : s.dice ? `Dice shows ${s.dice}` : "Dice"} />
-          <Button variant="primary" size="lg" full icon="dice" disabled={!myTurn || busy} onClick={roll} data-testid="snakes-roll">
-            {t("rollDice")}
-          </Button>
-          {s.winner === null && <TimeBar deadline={match.turnDeadline} now={now} total={20_000} />}
+          {dice(62)}
+          {pickers || (
+            <Button variant="primary" size="lg" full icon="dice" disabled={!canRoll} onClick={roll} data-testid="snakes-roll">
+              {t("rollDice")}
+            </Button>
+          )}
+          {s.winner === null && <TimeBar deadline={match.turnDeadline} now={now} total={15_000} />}
           <p className="text-center text-sm font-semibold text-ink-2">
             {lastText}
             {s.winner === null && left <= 8 && myTurn ? ` · ${left}s` : ""}
