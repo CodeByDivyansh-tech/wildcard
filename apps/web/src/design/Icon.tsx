@@ -12,6 +12,7 @@ const PATHS = {
   chevronLeft: "M15 6l-6 6 6 6",
   chevronDown: "M6 9l6 6 6-6",
   chevronUp: "M6 15l6-6 6 6",
+  expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   pause: "M8 5v14M16 5v14",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   arrowUp: "M12 19V5M6 11l6-6 6 6",

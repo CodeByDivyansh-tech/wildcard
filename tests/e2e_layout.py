@@ -85,6 +85,7 @@ with sync_playwright() as p:
 
     def person(w=390, h=844, dark=False):
         c = b.new_context(viewport={"width": w, "height": h}, is_mobile=w < 700, has_touch=w < 700)
+        c.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
         if dark:  # the site is light unless dark was chosen in its settings
             c.add_init_script("try { localStorage.setItem('toli.theme', 'dark') } catch (e) {}")
         return c.new_page()

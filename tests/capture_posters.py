@@ -16,6 +16,7 @@ ap.add_argument("--base", default="http://localhost:3100/")
 ap.add_argument("--chrome", default=os.environ.get("CHROME", "/usr/bin/google-chrome"))
 ap.add_argument("--only", default="")
 ap.add_argument("--drive", type=int, default=1200, help="Kerb Rush: how long to drive before the picture, ms")
+ap.add_argument("--leap", type=float, default=29, help="Terrace Dash: metres run before the jump on the cover")
 args = ap.parse_args()
 BASE = args.base.rstrip("/") + "/"
 OUT = os.path.join(os.path.dirname(__file__), "..", "apps", "web", "public", "posters")
@@ -67,13 +68,26 @@ with sync_playwright() as p:
             save(pg.locator("[data-testid=pool-canvas]").screenshot(), "pool", ratio=ratio, w=width, name=name)
             pg.context.close()
     if want("runner"):
-        pg = page()
+        pg = page(840, 1330, 1)  # large, then made smaller: sharp even where the game lowers its own resolution
+        # The same rooftops each time, best picture quality, only the game with no numbers over it, and a clock
+        # moved by hand, so a slow machine still gets the runner in mid-air over the first hurdle.
+        pg.clock.install()
+        pg.add_init_script("Math.random=()=>(20.5)/2**31;localStorage.setItem('toli.graphics','high');localStorage.setItem('wildcard.runner.taught','LJS')")
         pg.goto(BASE + "#/arcade/runner")
-        pg.click("[data-testid=runner-start]")
-        pg.wait_for_timeout(4300)
-        pg.keyboard.press("ArrowUp")  # mid-jump, before anything can be hit
-        pg.wait_for_timeout(220)
-        save(pg.locator("canvas").first.screenshot(), "runner", focus=(0.5, 0.6))
+        pg.click("[data-testid=runner-start]", timeout=60000)
+        pg.clock.pause_at(pg.evaluate("Date.now()") / 1000 + 5)
+        far = lambda: float(pg.inner_text("[data-testid=runner-distance]").split()[0])
+        jumped = False
+        for _ in range(400):
+            pg.clock.fast_forward(50)
+            pg.wait_for_timeout(30)
+            if not jumped and pg.locator("[data-testid=runner-countdown]").count() == 0 and far() >= args.leap:
+                pg.keyboard.press("ArrowUp")
+                jumped = True
+            if jumped and far() >= args.leap + 3:
+                break
+        pg.add_style_tag(content="[data-testid=runner-stage] > :not([data-testid=runner-3d]) { visibility: hidden !important }")
+        save(pg.locator("[data-testid=runner-3d] canvas").screenshot(), "runner", focus=(0.5, 0.62))
         pg.context.close()
     if want("freecell"):
         pg = page()

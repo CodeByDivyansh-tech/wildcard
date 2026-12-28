@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef } from "react";
 import { Race } from "@toli/shared";
+import { Pacer } from "../../lib/pacer";
+import { perf } from "../../lib/perf";
 import { PLAYER_HEX } from "../../three/colors";
 import { prefersReducedMotion } from "../../three/support";
 import { LOOKS } from "./looks";
@@ -19,7 +21,16 @@ export default memo(function RaceCanvas2D({ store, racers, follow, trackId }: { 
     const look = LOOKS[Race.placeOf(trackId)];
     let raf = 0;
     const calm = prefersReducedMotion();
-    const draw = () => {
+    const pacer = new Pacer(matchMedia("(pointer: coarse)").matches);
+    let last: number | null = null;
+    perf.reset();
+    perf.look = "simple view";
+    const draw = (t: number) => {
+      raf = requestAnimationFrame(draw);
+      if (!pacer.tick(t)) return;
+      if (last !== null && t - last < 300) perf.log.add(t - last);
+      last = t;
+      perf.target = pacer.target;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = c.clientWidth, h = c.clientHeight;
       if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
@@ -132,7 +143,6 @@ export default memo(function RaceCanvas2D({ store, racers, follow, trackId }: { 
         g.stroke();
       }
       g.restore();
-      raf = requestAnimationFrame(draw);
     };
     const seen = new Map<number, number>(store.hits.map((h) => [h.no, -1e9]));
     raf = requestAnimationFrame(draw);

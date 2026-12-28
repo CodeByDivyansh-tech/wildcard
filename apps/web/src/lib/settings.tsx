@@ -4,6 +4,9 @@ import { STRINGS, type Lang, type StringKey } from "./strings";
 type Theme = "light" | "dark";
 /** How much the 3D race draws. "auto" lets the device decide. */
 export type Graphics = "auto" | "low" | "medium" | "high";
+/** How a phone steers in Kerb Rush. */
+export type Steer = "tilt" | "drag" | "buttons";
+export type Sense = "low" | "medium" | "high";
 
 interface Settings {
   theme: Theme;
@@ -15,6 +18,16 @@ interface Settings {
   /** Kerb Rush: the car keeps the gas on by itself. */
   autoGas: boolean;
   setAutoGas: (v: boolean) => void;
+  steer: Steer;
+  setSteer: (v: Steer) => void;
+  steerSense: Sense;
+  setSteerSense: (v: Sense) => void;
+  /** Terrace Dash: four buttons under the picture as well as swipes. */
+  runPads: boolean;
+  setRunPads: (v: boolean) => void;
+  /** Live speed numbers over the games that move. */
+  showSpeed: boolean;
+  setShowSpeed: (v: boolean) => void;
   lang: Lang;
   setLang: (l: Lang) => void;
   t: (key: StringKey, vars?: Record<string, string | number>) => string;
@@ -42,6 +55,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [lowData, setLowDataState] = useState(() => document.documentElement.dataset.lowdata === "1");
   const [graphics, setGraphics] = useState<Graphics>(() => (["low", "medium", "high"] as const).find((g) => g === load("toli.graphics")) ?? "auto");
   const [autoGas, setAutoGas] = useState(() => load("toli.autoGas") === "1");
+  const [steer, setSteer] = useState<Steer>(() => (["tilt", "drag", "buttons"] as const).find((x) => x === load("toli.steer")) ?? "tilt");
+  const [steerSense, setSteerSense] = useState<Sense>(() => (["low", "medium", "high"] as const).find((x) => x === load("toli.steerSense")) ?? "medium");
+  const [runPads, setRunPads] = useState(() => load("toli.runPads") === "1");
+  const [showSpeed, setShowSpeed] = useState(() => load("toli.showSpeed") === "1");
   const [lang, setLangState] = useState<Lang>(() => (load("toli.lang") === "hi" ? "hi" : "en"));
 
   useEffect(() => {
@@ -57,6 +74,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => store("toli.graphics", graphics), [graphics]);
   useEffect(() => store("toli.autoGas", autoGas ? "1" : "0"), [autoGas]);
+  useEffect(() => store("toli.steer", steer), [steer]);
+  useEffect(() => store("toli.steerSense", steerSense), [steerSense]);
+  useEffect(() => store("toli.runPads", runPads ? "1" : "0"), [runPads]);
+  useEffect(() => store("toli.showSpeed", showSpeed ? "1" : "0"), [showSpeed]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -82,11 +103,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setGraphics,
       autoGas,
       setAutoGas,
+      steer,
+      setSteer,
+      steerSense,
+      setSteerSense,
+      runPads,
+      setRunPads,
+      showSpeed,
+      setShowSpeed,
       lang,
       setLang: setLangState,
       t,
     }),
-    [theme, lowData, graphics, autoGas, lang, t],
+    [theme, lowData, graphics, autoGas, steer, steerSense, runPads, showSpeed, lang, t],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -36,6 +36,7 @@ function read(): Data {
     const x = JSON.parse(localStorage.getItem(KEY) || "null");
     cache = x && typeof x === "object" ? { ...empty, ...x } : { ...empty };
     newMeadow(cache!);
+    newTerraces(cache!);
   } catch {
     cache = { ...empty };
   }
@@ -53,6 +54,17 @@ function newMeadow(d: Data) {
     localStorage.setItem(KEY, JSON.stringify(d));
   }
   localStorage.setItem(MEADOW, had ? "tell" : "1");
+}
+/** Terrace Dash has new rules and a multiplier, so an old best can't be compared: it is kept beside the new one. */
+const TERRACE = "wildcard.runner.rules2";
+function newTerraces(d: Data) {
+  if (localStorage.getItem(TERRACE)) return;
+  if (d.best.runner) {
+    const { runner, ...best } = d.best;
+    d.best = { ...best, "runner:old": runner };
+    localStorage.setItem(KEY, JSON.stringify(d));
+  }
+  localStorage.setItem(TERRACE, "1");
 }
 /** True while someone whose old Meadow Loop best was cleared hasn't set a new one. */
 export function meadowRestarted(): boolean {

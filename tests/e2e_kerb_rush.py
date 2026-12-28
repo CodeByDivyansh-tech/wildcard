@@ -51,7 +51,7 @@ with sync_playwright() as p:
 
     def person(label, w=390, h=844, low=False, driver="", graphics="low", storage=None):
         c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=w < 700, has_touch=w < 700)
-        first = {"toli.graphics": graphics, **({"toli.lowData": "1"} if low else {}), **(storage or {})}
+        first = {"toli.graphics": graphics, "toli.steer": "buttons", **({"toli.lowData": "1"} if low else {}), **(storage or {})}
         c.add_init_script(f"try{{if(!sessionStorage.t){{sessionStorage.t=1;for(const [k,v] of Object.entries({json.dumps(first)}))localStorage.setItem(k,v)}}}}catch(e){{}}")
         if driver:
             c.add_init_script(f"window.__track={TRACK};" + driver)

@@ -51,6 +51,7 @@ with sync_playwright() as p:
 
     def person(label, w=390, h=844, low=False, driver=False, dark=False):
         c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=w < 700, has_touch=w < 700, accept_downloads=True)
+        c.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
         c.grant_permissions(["clipboard-read", "clipboard-write"])
         c.add_init_script(f"try{{if({json.dumps(low)})localStorage.setItem('toli.lowData','1');if({json.dumps(dark)})localStorage.setItem('toli.theme','dark')}}catch(e){{}}")
         if driver:

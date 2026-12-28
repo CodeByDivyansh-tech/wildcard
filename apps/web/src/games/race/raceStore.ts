@@ -39,6 +39,8 @@ interface Step {
   reset: boolean;
   /** Our car after this step. */
   after: Race.Car;
+  /** When it was taken, ms. */
+  at: number;
 }
 
 /**
@@ -65,6 +67,8 @@ export class RaceStore {
   /** The newest bumps. Whoever shows them remembers the last number it saw. */
   hits: Hit[] = [];
   private hitNo = 0;
+  /** From taking a step to hearing that the server has taken it too, ms. */
+  delay = 0;
 
   private prev: Race.Car | null = null;
   private history: Step[] = [];
@@ -121,7 +125,11 @@ export class RaceStore {
       return;
     }
     const at = this.history.find((h) => h.q === ack);
-    if (at) this.agreed = { q: ack, car: at.after };
+    if (at) {
+      this.agreed = { q: ack, car: at.after };
+      const took = performance.now() - at.at;
+      this.delay += (took - this.delay) * (this.delay ? 0.08 : 1);
+    }
     this.history = this.history.filter((h) => h.q > ack);
     if (this.agreed && this.agreed.q === ack && same(this.agreed.car, server)) return void (this.pred.tow = server.tow);
     // The server saw something we couldn't (a bump, a gap in the connection): start from its answer, then replay our newer steps.
@@ -182,7 +190,7 @@ export class RaceStore {
       this.prev = { ...this.pred };
     }
     Race.stepCar(this.pred, input, DT, this.track);
-    this.history.push({ q: this.q, input, reset, after: { ...this.pred } });
+    this.history.push({ q: this.q, input, reset, after: { ...this.pred }, at: performance.now() });
     if (this.history.length > 90) this.history.shift();
     this.onStep(input, this.q, reset);
   }

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Four } from "@toli/shared";
 import { dailySeed } from "@toli/shared/games/rng";
 import { Button } from "../design/Button";
-import { AutoGas, RaceGraphics } from "../design/RaceGraphics";
+import { PlaySettings } from "../design/RaceGraphics";
 import { Modal, Spinner } from "../design/primitives";
 import { gameById, type GameId } from "../data/games";
 import { FreeCellGame } from "../games/arcade/FreeCellGame";
@@ -57,17 +57,12 @@ export function ArcadePlay({ id, daily, local }: { id: GameId; daily: boolean; l
     <GameFrame testId="arcade-play">
       <GameHeader
         title={g.name}
-        subtitle={<span className="truncate">{local ? "Two players · one device" : daily ? `Daily deal · ${todayLocal()}` : id === "race" ? "Time trial · your best run is saved here" : "Solo · your best is saved here"}</span>}
+        subtitle={<span className="truncate">{local ? "Two players · one device" : daily ? `${id === "runner" ? "Today's run" : "Daily deal"} · ${todayLocal()}` : id === "race" ? "Time trial · your best run is saved here" : "Solo · your best is saved here"}</span>}
         onBack={() => navigate(`/game/${id}`)}
         backLabel={`Back to ${g.name}`}
         onHelp={() => setHelp(true)}
         menu={
-          id === "race" && (
-            <>
-              <AutoGas />
-              <RaceGraphics />
-            </>
-          )
+          (id === "race" || id === "runner") && <PlaySettings game={id} />
         }
       />
       <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="game-stage">

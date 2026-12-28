@@ -51,7 +51,7 @@ function noise(size: number, bumps: number, layers: number, seed: number, fade =
 
 /** How sharp surfaces stay when seen at a low angle. Costs a lot on weak devices. */
 let sharpness = 8;
-export function setSharpness(n: 1 | 4 | 8) {
+export function setSharpness(n: 1 | 2 | 8) {
   sharpness = n;
 }
 
@@ -239,12 +239,18 @@ export function ribbedSteel() {
   });
   return { map: texture(map, true), normalMap: texture(bumps(h, S, 2.2), false) };
 }
-/** 32 x 32 random spots, blended: the shaders read this instead of working noise out for every pixel. */
+/**
+ * Random spots in three sizes, one in each colour: 32, 110 and 76 across. The
+ * shaders read this instead of working noise out for every pixel, and get
+ * three sizes from one look.
+ */
 export function speckle() {
-  const n = noise(256, 32, 1, 61);
+  const [r, g, b] = [noise(512, 32, 1, 61), noise(512, 110, 1, 29), noise(512, 76, 1, 83)];
   return texture(
-    pixels(256, 256, (px, at, i) => {
-      px[at] = px[at + 1] = px[at + 2] = n[i] * 255;
+    pixels(512, 512, (px, at, i) => {
+      px[at] = r[i] * 255;
+      px[at + 1] = g[i] * 255;
+      px[at + 2] = b[i] * 255;
     }),
     false,
   );

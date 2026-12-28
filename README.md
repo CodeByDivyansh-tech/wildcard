@@ -21,6 +21,8 @@ tests/e2e_mobile_pool.py  Mobile gameplay at 320–457 px, landscape, tablet, de
 tests/e2e_home.py      Homepage: 13 checks (every way to start, moving background, readable words, glow cards, fallbacks, phones, Hindi)
 tests/e2e_games.py     Phase 5: Quick Clash, two-dice Snakes & Ladders, best of three, three circuits, golf courses, double points, Kerb Rush buttons
 tests/e2e_kerb_rush.py  Kerb Rush: bumps felt on both phones, reversed circuits, automatic gas, and time trials driven to the finish against a ghost (needs both servers, about 12 minutes)
+tests/e2e_phone_controls.py  Kerb Rush on a phone: tilt, hold to drive, drag, permission, lesson, menu (simulated sensor): 10 checks
+tests/e2e_terrace_dash.py  Terrace Dash: swipes, first-run tips, goals, today's run, 3D at four sizes, simple view: 8 checks
 tests/e2e_party.py     Rooms and Game Party: five real browsers finish Kerb Rush, Carrom and Ludo in one party
 tests/e2e_platform.py  Phase 1 gate: rooms, lobby, host transfer, kick, closing, reconnection, 4 real browsers
 tests/e2e_phase2_final.py  Phase 2 gate: Pool 1v1 and 4-browser doubles, Carrom singles/doubles, every game at 11 viewports, Carrom replay speed, Quiz/Imposter fit, notices, Kerb Rush pedals at speed, badges on the results screen, screenshots
@@ -82,6 +84,7 @@ Behind a reverse proxy (Nginx, Render, Railway, Fly.io), forward WebSocket upgra
 | `CREATE_LIMIT` | server | 12 | Rooms one IP may create per 10 minutes |
 | `CHECK_LIMIT` | server | 60 | Code checks per IP per minute |
 | `MISS_LIMIT` | server | 25 | Wrong codes per IP per 10 minutes before it's blocked |
+| `PLAY_LIMIT` | server | 60 | Solo games one IP may report per 10 minutes (only a play counter) |
 | `TOLI_FAST` | server | off | `1` = quick computer turns and countdowns. **For automated tests only.** |
 | `VITE_SERVER_URL` | web build | same origin | Game server URL if the web app is hosted elsewhere |
 | `SITE_URL` | web build | Vercel's own address | Full address of the site, used for the picture in link previews. Not needed on Vercel |
@@ -110,7 +113,7 @@ python3 tests/e2e_phase2_final.py  # Phase 2 gate: 12 checks (four-browser Pool 
 ```
 
 For the gate suites, start the servers with a raised room-creation limit, since they create many rooms:
-`CREATE_LIMIT=1000 CHECK_LIMIT=1000 MISS_LIMIT=1000 PORT=3100 TOLI_FAST=1 npm start` (and the same on 2567 without `TOLI_FAST`).
+`CREATE_LIMIT=1000 CHECK_LIMIT=1000 MISS_LIMIT=1000 PLAY_LIMIT=1000 PORT=3100 TOLI_FAST=1 npm start` (and the same on 2567 without `TOLI_FAST`).
 
 Development workflow, audits and acceptance gates: `docs/MASTER_DEVELOPMENT_ROADMAP.md`, `docs/PHASE_1_2_AUDIT.md`, `docs/PHASE_1_ACCEPTANCE.md`, `docs/PHASE_2_ACCEPTANCE.md`, the per-issue record `docs/ISSUE_LEDGER.md`, the device and browser test plan `docs/COMPATIBILITY_TESTING.md`, and the handover report `docs/FINAL_HANDOVER_REPORT.md`.
 

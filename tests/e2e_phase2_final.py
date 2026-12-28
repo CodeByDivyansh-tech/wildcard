@@ -559,6 +559,7 @@ with sync_playwright() as p:
             .map(([n, r]) => n + ' ' + r.right.toFixed(1));
           return { speed, off }; }"""
         pg = person("race-speed", 390, 844, True)
+        pg.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
         pg.goto(NORMAL + "#/quick/race?level=medium")
         guest(pg, "Asha")
         pg.wait_for_url("**/play", timeout=25000)

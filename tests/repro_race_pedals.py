@@ -24,6 +24,7 @@ out = {}
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=args.chrome, args=["--no-sandbox"])
     c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    c.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
     pg = c.new_page()
     pg.goto(args.normal.rstrip("/") + "/#/quick/race?level=medium")
     try:

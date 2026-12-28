@@ -1,4 +1,4 @@
-import type { Cell, RunState } from "@toli/shared/games/runner";
+import { DECK_H, floorAt, RAMP, type Cell, type Deck, type Power, type RunState } from "@toli/shared/games/runner";
 import { mulberry32 } from "@toli/shared/games/rng";
 
 /*
@@ -204,6 +204,19 @@ export class RunnerScene {
       }
     }
 
+    // ---- the streets between buildings
+    for (const g of s.gaps) {
+      const z0 = g.z - s.dist, z1 = z0 + g.len;
+      if (z1 < nearZ + 0.1 || z0 > FAR) continue;
+      const w = ROOF_HALF + 0.5, a = this.p(-w, 0, z1, camX), b = this.p(w, 0, z1, camX), deep = this.p(0, -14, z1, camX).y;
+      this.quad(-w, 0, Math.max(nearZ, z0), w, 0, z1, camX, C.belowDeep);
+      const n = this.p(0, 0, Math.max(nearZ, z0), camX).y;
+      ctx.fillStyle = "#33445f"; // the front of the next building
+      ctx.fillRect(a.x, a.y, b.x - a.x, Math.min(n, deep) - a.y);
+      this.quad(-ROOF_HALF, 0, z1, ROOF_HALF, 0, z1 + 0.5, camX, "#f5f3ed");
+      if (z0 > nearZ + 0.6) this.quad(-ROOF_HALF, 0, z0 - 0.5, ROOF_HALF, 0, z0, camX, C.low[0]);
+    }
+
     // ---- obstacles, coins and the runner, far to near
     type Item = { z: number; fn: () => void };
     const items: Item[] = [];
@@ -217,7 +230,12 @@ export class RunnerScene {
     for (const coin of s.coinList) {
       const z = coin.z - s.dist;
       if (coin.taken || z < nearZ + 0.4 || z > 95) continue;
-      items.push({ z, fn: () => this.coin((coin.lane - 1) * LANE_W, z, camX, s.tick + coin.z * 9, calm) });
+      items.push({ z, fn: () => this.coin((coin.lane - 1) * LANE_W, z, camX, s.tick + coin.z * 9, calm, coin.y) });
+    }
+    for (const d of s.decks) if (d.z1 - s.dist > nearZ + 0.4 && d.z0 - s.dist < FAR) items.push({ z: d.z1 - s.dist, fn: () => this.deck(d, s.dist, nearZ + 0.4, camX) });
+    for (const g of s.pickups) {
+      const z = g.z - s.dist;
+      if (!g.taken && z > nearZ + 0.4 && z < 95) items.push({ z, fn: () => this.gift(g.kind, (g.lane - 1) * LANE_W, g.y + 0.2, z, camX) });
     }
     items.push({ z: 0.01, fn: () => this.runner(s, runnerX, lanePos, camX, running, calm, now) });
     items.sort((a, b) => b.z - a.z).forEach((it) => it.fn());
@@ -493,9 +511,38 @@ export class RunnerScene {
     }
   }
 
-  private coin(X: number, z: number, camX: number, phase: number, calm: boolean) {
+  /** A raised roof, with its ramp. */
+  private deck(d: Deck, dist: number, near: number, camX: number) {
+    const X = (d.lane - 1) * LANE_W, half = LANE_W / 2 - 0.1, top = d.z0 - dist + (d.ramp ? RAMP : 0), z0 = Math.max(near, top), z1 = Math.max(z0 + 0.1, d.z1 - dist);
+    if (d.z1 - dist > near) this.boxAt(X - half, X + half, 0, DECK_H, z0, z1, camX, d.ramp || top < near ? ["#5b7ba0", "#9db7cf", "#4a6484"] : [C.block[0], "#9db7cf", "#4a6484"]);
+    if (d.ramp && top > near) {
+      const from = Math.max(near, d.z0 - dist), h = (DECK_H * (from - (d.z0 - dist))) / RAMP;
+      const a = this.p(X - half, h, from, camX), b = this.p(X + half, h, from, camX), c = this.p(X + half, DECK_H, top, camX), e = this.p(X - half, DECK_H, top, camX);
+      this.ctx.fillStyle = "#39b8ad";
+      poly(this.ctx, [a, b, c, e]);
+    }
+  }
+  private gift(kind: Power, X: number, y: number, z: number, camX: number) {
+    const ctx = this.ctx, p = this.p(X, y, z, camX), r = 0.52 * p.k;
+    if (r < 2) return;
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, r * 0.16);
+    ctx.strokeStyle = { kite: "#e5533d", magnet: "#b8302a", umbrella: "#1f9e8f", double: "#3a9d55" }[kind];
+    ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.font = `800 ${Math.round(r * 1.05)}px Outfit, system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText({ kite: "K", magnet: "M", umbrella: "U", double: "×2" }[kind], p.x, p.y + r * 0.06);
+    ctx.textBaseline = "alphabetic";
+  }
+
+  private coin(X: number, z: number, camX: number, phase: number, calm: boolean, y = 0.95) {
     const ctx = this.ctx;
-    const p = this.p(X, 0.95, z, camX);
+    const p = this.p(X, y, z, camX);
     const g = this.p(X, 0, z, camX);
     const r = 0.34 * p.k;
     if (r < 0.8) return;
@@ -530,24 +577,31 @@ export class RunnerScene {
     const ctx = this.ctx;
     const ground = this.p(X, 0, 0, camX);
     const u = ground.k; // px per metre at the runner
-    const jumpT = s.jump > 0 ? 1 - s.jump / 38 : 0;
-    const jumpY = s.jump > 0 ? 4 * jumpT * (1 - jumpT) * 1.45 : 0; // metres
+    const jumpY = s.y, floor = floorAt(s, s.lane, s.dist), standing = this.p(X, floor ?? 0, 0, camX); // metres
     const sliding = s.slide > 0;
     const crashed = s.crashed;
     const moving = running && !crashed;
     const cadence = 4.2 - Math.min(1.6, (s.speed - 11) / 10);
     const ph = moving ? s.tick / cadence : 0;
     const swing = Math.sin(ph);
-    const bob = moving && !calm && !sliding && s.jump === 0 ? Math.abs(Math.cos(ph)) * 0.06 : 0;
+    const bob = moving && !calm && !sliding && !s.air ? Math.abs(Math.cos(ph)) * 0.06 : 0;
     const lean = (s.lane - s.fromLane) * (1 - Math.min(1, s.laneT / 7)) * 0.22 * (calm ? 0 : 1);
 
     // Shadow shrinks while you're in the air
-    const shrink = 1 - Math.min(0.6, jumpY / 2.4);
+    const shrink = floor === null ? 0 : 1 - Math.min(0.6, Math.max(0, jumpY - floor) / 2.4);
     ctx.fillStyle = "rgba(15,22,34,0.35)";
     ctx.beginPath();
-    ctx.ellipse(ground.x, ground.y, 0.5 * u * shrink, 0.16 * u * shrink, 0, 0, Math.PI * 2);
+    ctx.ellipse(standing.x, standing.y, 0.5 * u * shrink, 0.16 * u * shrink, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    if (s.power.umbrella) {
+      ctx.strokeStyle = "rgba(110,240,220,0.75)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(ground.x, ground.y - (jumpY + 0.95) * u, 1.0 * u, 1.25 * u, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (s.safe > 0 && s.safe % 10 < 4 && !s.power.kite) return;
     const S = u * 1.18; // a touch larger than life so it reads on phones
     const hipY = ground.y - (sliding ? 0.42 : 0.92 + bob + jumpY) * S;
     ctx.save();
@@ -567,8 +621,8 @@ export class RunnerScene {
 
     // Legs
     const leg = (dir: number) => {
-      const kneeF = sliding ? 0.15 : s.jump > 0 ? 0.55 : swing * dir * 0.45;
-      const footF = sliding ? 0.05 : s.jump > 0 ? 0.25 : -swing * dir * 0.3;
+      const kneeF = sliding ? 0.15 : s.air ? 0.55 : swing * dir * 0.45;
+      const footF = sliding ? 0.05 : s.air ? 0.25 : -swing * dir * 0.3;
       const hx = dir * 0.13 * S;
       const kx = hx + dir * 0.03 * S, ky = (sliding ? 0.38 : 0.42 - Math.max(0, kneeF) * 0.18) * S;
       const fy = (sliding ? 0.72 : 0.86 - Math.max(0, kneeF) * 0.4 + footF * 0.1) * S;
@@ -591,7 +645,7 @@ export class RunnerScene {
 
     // Arms swing opposite the legs
     const arm = (dir: number) => {
-      const a = s.jump > 0 ? -1.0 : sliding ? 0.6 : -swing * dir * 0.7;
+      const a = s.air ? -1.0 : sliding ? 0.6 : -swing * dir * 0.7;
       ctx.strokeStyle = hoodieDark;
       ctx.lineWidth = 0.15 * S;
       const sx = dir * 0.27 * S, sy = -0.62 * S;

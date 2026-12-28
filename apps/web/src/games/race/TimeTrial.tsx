@@ -3,9 +3,12 @@ import { CAR_MODELS, Race, type CarModel, type Player } from "@toli/shared";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Segmented } from "../../design/primitives";
+import { isTouch, TiltCheck } from "../../design/SteerSettings";
 import { cn } from "../../lib/cn";
+import { useSettings } from "../../lib/settings";
 import { sfx } from "../../lib/sound";
 import { loadProfile } from "../../room/RoomProvider";
+import { fillScreen } from "./PhoneControls";
 import { clock, RaceView } from "./RaceView";
 import { TrackShape } from "./TrackShape";
 import { GHOST, keepRun, loadRun, loadRuns, ME, MEDALS, medalFor, Referee, trialMatch, type Medal, type SavedRun } from "./trial";
@@ -50,6 +53,8 @@ export default function TimeTrial() {
 
 function Choose({ track, model, choose, start }: { track: Race.TrackId; model: CarModel; choose: (x: { track?: Race.TrackId; model?: CarModel }) => void; start: () => void }) {
   const saved = useMemo(() => loadRuns(), []);
+  const { steer } = useSettings();
+  const [touch] = useState(isTouch);
   const best = useMemo(() => loadRun(track), [track]);
   const place = Race.placeOf(track), back = Race.isReversed(track);
   const medal = best && medalFor(track, best.ms);
@@ -83,7 +88,17 @@ function Choose({ track, model, choose, start }: { track: Race.TrackId; model: C
         <p className="text-sm text-ink-3">All three drive the same.</p>
       </div>
       <Targets track={track} medal={medal} />
-      <Button variant="primary" size="lg" icon="play" full onClick={start} data-testid="trial-start">
+      {touch && steer === "tilt" && <TiltCheck />}
+      <Button
+        variant="primary"
+        size="lg"
+        icon="play"
+        full
+        onClick={() => {
+          // From this tap a phone may fill the screen, which also stops it turning the picture over while you tilt.
+          if (touch && steer !== "buttons") void fillScreen();
+          start();
+        }} data-testid="trial-start">
         {best ? `Beat ${precise(best.ms)}` : "Start"}
       </Button>
     </div>

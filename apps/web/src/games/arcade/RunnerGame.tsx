@@ -7,10 +7,21 @@ import { cn } from "../../lib/cn";
 import { buzz, useCalmMotion } from "../../lib/motion";
 import { navigate } from "../../lib/router";
 import { sfx } from "../../lib/sound";
+import { Pacer } from "../../lib/pacer";
+import { perf } from "../../lib/perf";
+import { useSettings } from "../../lib/settings";
+import { SpeedMeter } from "../../design/SpeedMeter";
+import { isTouch } from "../../design/SteerSettings";
+import { hasWebGL } from "../../three/support";
+import { autoLevel, drawsInSoftware, rememberSlow } from "../race/scene/quality";
+import { counts, loadBook, progress, rank, saveBook, settle, type Book } from "./runner/missions";
+import type { RunnerWorld } from "./runner/world";
 import { newFx, RunnerScene, type Fx } from "./runnerScene";
 import type { ArcadeProps } from "./types";
 
 type Phase = "loading" | "ready" | "count" | "run" | "paused" | "ending" | "over";
+const TAUGHT = "wildcard.runner.taught";
+const POWER_NAME: Record<Run.Power, string> = { kite: "Kite", magnet: "Magnet", umbrella: "Umbrella", double: "Double points" };
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
 
 /**
@@ -24,6 +35,12 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
   calmRef.current = calm;
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const world = useRef<RunnerWorld | null>(null);
+  const { lowData, graphics, runPads } = useSettings();
+  const [failed3D, setFailed3D] = useState(false);
+  const in3D = !lowData && !failed3D && hasWebGL();
+  const [touch] = useState(isTouch);
   const scene = useRef<RunnerScene | null>(null);
   const fx = useRef<Fx>(newFx());
   const sim = useRef<Run.RunState>(Run.createRun(seed));
@@ -33,12 +50,19 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
   const phaseRef = useRef<Phase>("loading");
   phaseRef.current = phase;
   const [count, setCount] = useState(3);
-  const [final, setFinal] = useState({ score: 0, coins: 0, dist: 0, crashed: false });
+  const [final, setFinal] = useState({ score: 0, coins: 0, dist: 0, crashed: false, flow: 1, close: 0, on: null as Run.RunState["crashCell"] });
+  const [book, setBook] = useState<Book>(loadBook);
+  const goalsMet = useRef(new Set<number>());
+  /** What this player still has to be shown once: steering, jumping, sliding. */
+  const lesson = useRef<Set<string>>(new Set(loadTaught()));
+  const [tip, setTip] = useState<"L" | "R" | "J" | "S" | null>(null);
+  const tipRef = useRef<typeof tip>(null);
   const [isBest, setIsBest] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const challenge = mode === "challenge";
   const maxTicks = spec?.maxTicks ?? Run.MAX_TICKS;
-  const best = useArcade().best.runner;
+  const store = useArcade();
+  const best = store.best.runner, oldBest = store.best["runner:old"];
   const resumeAfter = useRef(false);
 
   // HUD numbers are written straight to the DOM ten times a second: no re-render per frame.
@@ -48,6 +72,9 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
     coins: useRef<HTMLSpanElement>(null),
     speed: useRef<HTMLSpanElement>(null),
     time: useRef<HTMLSpanElement>(null),
+    times: useRef<HTMLSpanElement>(null),
+    chain: useRef<HTMLSpanElement>(null),
+    powers: useRef<HTMLDivElement>(null),
   };
   const lastHud = useRef("");
   const writeHud = useCallback(() => {
@@ -60,6 +87,15 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
     els.forEach((r, i) => {
       if (r.current) r.current.textContent = vals[i];
     });
+    const m = Run.multiplier(s);
+    if (hud.times.current) hud.times.current.textContent = `×${m}`;
+    if (hud.chain.current) hud.chain.current.style.transform = `scaleX(${m === Run.MAX_FLOW ? 1 : ((s.flow % Run.FLOW_STEP) / Run.FLOW_STEP).toFixed(2)})`;
+    if (hud.powers.current)
+      for (const el of hud.powers.current.children as unknown as HTMLElement[]) {
+        const k = el.dataset.power as Run.Power, left = k === "umbrella" ? (s.power.umbrella ? 1 : 0) : s.power[k] / Run.POWER_TICKS[k];
+        el.hidden = left <= 0;
+        (el.lastElementChild as HTMLElement).style.transform = `scaleX(${left.toFixed(2)})`;
+      }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [maxTicks]);
 
@@ -79,7 +115,10 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
   }, []);
 
   /* ---------- canvas set-up and resizing ---------- */
+  const ready = useCallback(() => setPhase((p) => (p === "loading" ? (challenge ? "count" : "ready") : p)), [challenge]);
+  const pacer = useRef(new Pacer(touch));
   useLayoutEffect(() => {
+    if (in3D) return;
     const cv = canvas.current, st = stage.current;
     if (!cv || !st) return;
     scene.current = new RunnerScene(cv, () => calmRef.current);
@@ -91,15 +130,49 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
     size();
     const ro = new ResizeObserver(size);
     ro.observe(st);
-    setPhase((p) => (p === "loading" ? (challenge ? "count" : "ready") : p));
-    return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    perf.reset();
+    perf.look = "simple view";
+    ready();
+    return () => {
+      ro.disconnect();
+      scene.current = null;
+    };
+  }, [in3D, ready]);
   useEffect(() => {
     // Quality follows low-data / reduced motion; repaint the skyline at the new pixel ratio.
     const st = stage.current;
     if (st && scene.current) scene.current.resize(st.clientWidth, st.clientHeight);
   }, [calm]);
+
+  /* ---------- the 3D rooftops: fetched only here, tested for speed before the first step ---------- */
+  useEffect(() => {
+    if (!in3D) return;
+    let gone = false, made: RunnerWorld | null = null;
+    const level = graphics === "auto" ? autoLevel() : graphics;
+    perf.reset();
+    import("./runner/world")
+      .then(async ({ createRunnerWorld }) => {
+        if (gone || !host.current) return;
+        const software = drawsInSoftware();
+        made = createRunnerWorld({ host: host.current, level, software, calm: () => calmRef.current, onLost: () => setFailed3D(true) });
+        await made.prepare(sim.current);
+        if (!gone && !software) await made.tune(touch ? 10.5 : 13);
+        if (gone) return;
+        perf.look = `${level} ${made.info().sharp.toFixed(1)}x`;
+        world.current = made;
+        if (import.meta.env.DEV) (window as unknown as { __run?: unknown }).__run = made;
+        ready();
+      })
+      .catch((e) => {
+        console.warn("3D rooftops could not start", e);
+        if (!gone) setFailed3D(true);
+      });
+    return () => {
+      gone = true;
+      world.current = null;
+      made?.dispose();
+    };
+  }, [in3D, graphics, touch, ready]);
 
   /* ---------- keyboard ---------- */
   useEffect(() => {
@@ -138,22 +211,33 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
     };
   }, []);
 
-  /* ---------- swipes on the stage ---------- */
-  const touch = useRef<{ x: number; y: number; id: number } | null>(null);
+  /* ---------- swipes ---------- */
+  const finger = useRef<{ x: number; y: number; id: number; t: number; did?: Run.Action } | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
-    touch.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    if ((e.target as Element).closest("button")) return;
+    finger.current = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp };
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    const t = touch.current;
+    const t = finger.current;
     if (!t || t.id !== e.pointerId) return;
-    const dx = e.clientX - t.x, dy = e.clientY - t.y;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 26) return;
-    touch.current = null; // one swipe, one move
-    if (Math.abs(dx) > Math.abs(dy)) press(dx < 0 ? "L" : "R");
-    else press(dy < 0 ? "J" : "S");
+    const dx = e.clientX - t.x, dy = e.clientY - t.y, far = Math.max(Math.abs(dx), Math.abs(dy));
+    // A quick flick counts sooner than a slow drag, and a resting thumb never counts.
+    const quick = far / Math.max(1, e.timeStamp - t.t) > 0.45;
+    if (far < (quick ? 18 : 30)) return void (e.timeStamp - t.t > 220 && (finger.current = { ...t, x: e.clientX, y: e.clientY, t: e.timeStamp }));
+    if (Math.abs(Math.abs(dx) - Math.abs(dy)) < far * 0.18 && far < 46) return; // too close to a diagonal: wait and see
+    const a: Run.Action = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "L" : "R") : dy < 0 ? "J" : "S";
+    // Start again from here, so up-then-left works without lifting. However long, one swipe one way is one move.
+    finger.current = { ...t, x: e.clientX, y: e.clientY, t: e.timeStamp, did: a };
+    if (a === t.did) return;
+    press(a);
     buzz(5);
   };
-  const onPointerEnd = () => (touch.current = null);
+  const onPointerEnd = () => (finger.current = null);
+  useEffect(() => {
+    const el = stage.current!, still = (e: TouchEvent) => e.cancelable && phaseRef.current === "run" && e.preventDefault();
+    el.addEventListener("touchmove", still, { passive: false });
+    return () => el.removeEventListener("touchmove", still);
+  }, []);
 
   /* ---------- countdown ---------- */
   useEffect(() => {
@@ -170,55 +254,157 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
 
   /* ---------- the loop: 60 fixed steps a second whatever the screen's refresh rate ---------- */
   useEffect(() => {
-    let raf = 0;
-    let last = performance.now();
-    let acc = 0;
-    let lastSpeedBand = Math.floor((sim.current.speed - 11) / 3);
-    let lastMilestone = Math.floor(sim.current.dist / 250);
+    let raf = 0, last = performance.now(), drawn: number | null = null, acc = 0, wrote = 0;
+    let lastMilestone = Math.floor(sim.current.dist / 500), seconds = 0, time = 0, frames = 0, late = 0, slow = 0, told = false;
+    let events: Run.RunEvent[] = [];
     const loop = (now: number) => {
-      const s = sim.current;
-      const ph = phaseRef.current;
+      raf = requestAnimationFrame(loop);
+      const s = sim.current, ph = phaseRef.current;
       if (ph === "run" && !s.crashed && s.tick < maxTicks) {
-        acc += Math.min(250, now - last);
-        const coinsBefore = s.coins;
+        // The very first time something is in the way, time runs a little slower while the tip is up.
+        acc += Math.min(250, now - last) * (tipRef.current && !challenge ? 0.55 : 1);
         while (acc >= 1000 / Run.TPS && !s.crashed && s.tick < maxTicks) {
           acc -= 1000 / Run.TPS;
           while (queue.current.length) {
             const a = queue.current.shift()!;
             inputs.current.push({ t: s.tick, a });
             Run.act(s, a);
-            if (a === "J") sfx.step();
+            learned(a);
+            if (stage.current) stage.current.dataset.moves = (stage.current.dataset.moves ?? "") + a;
           }
           Run.step(s);
-        }
-        if (s.coins > coinsBefore) coinPickup(s, s.coins - coinsBefore);
-        const band = Math.floor((s.speed - 11) / 3);
-        if (band > lastSpeedBand) {
-          lastSpeedBand = band;
-          showToast("Faster!");
-        }
-        const ms = Math.floor(s.dist / 250);
-        if (ms > lastMilestone) {
-          lastMilestone = ms;
-          if (!calmRef.current) {
-            const c = scene.current?.center();
-            if (c) fx.current.pops.push({ text: `${ms * 250} m`, x: c.x, y: c.y, life: 1.2, big: true });
+          if (s.events.length) {
+            events.push(...s.events);
+            hear(s, s.events);
+            s.events.length = 0;
           }
         }
+        const ms = Math.floor(s.dist / 500);
+        if (ms > lastMilestone) {
+          lastMilestone = ms;
+          showToast(`${ms * 500} m`);
+        } else if (ms < lastMilestone) lastMilestone = ms;
         if (s.crashed || s.tick >= maxTicks) finish();
       } else acc = 0;
       last = now;
+      if (now - wrote > 95) {
+        wrote = now;
+        writeHud();
+        if (phaseRef.current === "run" && !s.crashed) coach(s);
+      }
+      if (!pacer.current.tick(now)) return;
+      const gap = drawn === null ? 16 : now - drawn;
+      drawn = now;
       // Draw the part of a step that has passed since the last whole one, or the rooftops shake at any speed but exactly 60.
       const part = ph === "run" && !s.crashed ? acc / (1000 / Run.TPS) : 0;
-      const seen = part ? { ...s, dist: s.dist + (s.speed / Run.TPS) * part, laneT: s.laneT + part, jump: s.jump && Math.max(0.01, s.jump - part) } : s;
-      scene.current?.draw(seen, fx.current, now, ph === "run" || ph === "ending");
-      if (s.tick % 6 === 0 || ph !== "run") writeHud();
-      raf = requestAnimationFrame(loop);
+      const dist = s.dist + (s.speed / Run.TPS) * part;
+      const seen = part ? { ...s, dist, laneT: s.laneT + part, y: s.air && !s.power.kite ? Math.max(Run.floorAt(s, s.lane, dist) ?? -9, s.y + (s.vy / Run.TPS) * part) : s.y } : s;
+      const from = performance.now(), moving = ph === "run" || ph === "ending";
+      if (world.current) world.current.frame(seen, Math.min(0.1, gap / 1000), moving, s, events);
+      else scene.current?.draw(seen, fx.current, now, moving);
+      events = [];
+      if (gap > 300 || ph !== "run") return void (time = frames = late = 0);
+      perf.log.add(gap);
+      perf.work += (performance.now() - from - perf.work) * 0.05;
+      perf.target = pacer.current.target;
+      time += gap;
+      frames += 1;
+      if (gap > pacer.current.target * 1.45) late += 1;
+      if (time < 1000) return;
+      const share = late / frames;
+      time = frames = late = 0;
+      if (++seconds <= 1) return;
+      if (share < 0.12) return void (slow = Math.max(0, slow - 1));
+      if (++slow % 2 || !world.current) return;
+      if (world.current.lighten()) return void (perf.look = perf.look.replace(/[\d.]+x/, `${world.current.info().sharp.toFixed(1)}x`));
+      if (!told && graphics === "auto") {
+        told = true;
+        rememberSlow(autoLevel());
+      }
+      if (touch) pacer.current.slower();
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [maxTicks]);
+
+  /* ---------- sounds and small celebrations ---------- */
+  const coinRun = useRef({ n: 0, at: 0 });
+  const hear = (s: Run.RunState, events: Run.RunEvent[]) => {
+    for (const e of events) {
+      if (e === "jump") sfx.whoosh(1);
+      else if (e === "slide") sfx.whoosh(0.6);
+      else if (e === "land") sfx.step();
+      else if (e === "coin") {
+        // A row of coins climbs the scale.
+        const c = coinRun.current;
+        c.n = s.tick - c.at < 40 ? Math.min(11, c.n + 1) : 0;
+        c.at = s.tick;
+        sfx.coin(c.n);
+        if (!world.current) coinPickup(s, 1);
+      } else if (e === "close") {
+        sfx.whoosh(1.5);
+        showToast("Close call!");
+      } else if (e === "flow") {
+        sfx.lap();
+        showToast(`×${Run.multiplier(s)}`);
+      } else if (e === "stumble") {
+        sfx.thud(0.6);
+        buzz(30);
+        fx.current.shake = 8;
+        showToast("Careful!");
+      } else if (e === "saved") {
+        sfx.boost();
+        buzz(30);
+        showToast("Saved by the umbrella");
+      } else if (e === "power") {
+        sfx.boost();
+        const got = s.pickups.filter((p) => p.taken).at(-1);
+        if (got) showToast(POWER_NAME[got.kind]);
+      }
+    }
+    // Goals finished along the way.
+    if (!challenge)
+      for (const g of progress(bookRef.current, counts(s)))
+        if (g.done && !goalsMet.current.has(g.i)) {
+          goalsMet.current.add(g.i);
+          sfx.turn();
+          showToast(`Goal done: ${g.text}`);
+        }
+  };
+  const bookRef = useRef(book);
+  bookRef.current = book;
+
+  /* ---------- the first time: show the swipe at the moment it is needed ---------- */
+  const learned = (a: Run.Action) => {
+    const k = a === "R" ? "L" : a;
+    if (!lesson.current.has(k)) {
+      lesson.current.add(k);
+      try {
+        localStorage.setItem(TAUGHT, [...lesson.current].join(""));
+      } catch {
+        /* shown again next time */
+      }
+    }
+    if (tipRef.current) {
+      tipRef.current = null;
+      setTip(null);
+    }
+  };
+  const coach = (s: Run.RunState) => {
+    if (lesson.current.size >= 3) return;
+    let want: typeof tip = null;
+    const next = s.rows.find((w) => w.z > s.dist), secs = next ? (next.z - s.dist) / s.speed : 9, c = next?.cells[s.lane];
+    if (next && secs < 0.95 && !s.air && s.y < 1) {
+      if (c === "block" && !lesson.current.has("L")) want = s.lane > 0 && next.cells[s.lane - 1] !== "block" ? "L" : s.lane < 2 && next.cells[s.lane + 1] !== "block" ? "R" : "L";
+      else if (c === "low" && !lesson.current.has("J") && secs < 0.6) want = "J";
+      else if (c === "high" && !lesson.current.has("S") && secs < 0.6) want = "S";
+    }
+    if (want !== tipRef.current) {
+      tipRef.current = want;
+      setTip(want);
+    }
+  };
 
   const toastTimer = useRef(0);
   const showToast = (t: string) => {
@@ -229,7 +415,6 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   const coinPickup = (s: Run.RunState, n: number) => {
-    sfx.pop();
     if (calmRef.current || !scene.current) return;
     const p = scene.current.coinScreen(s.lane, 0.2, fx.current);
     for (let i = 0; i < 8; i++)
@@ -240,24 +425,38 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
   const finish = () => {
     const s = sim.current;
     const score = Run.runScore(s);
-    setFinal({ score, coins: s.coins, dist: Math.floor(s.dist), crashed: s.crashed });
+    setFinal({ score, coins: s.coins, dist: Math.floor(s.dist), crashed: s.crashed, flow: s.stats.bestFlow, close: s.stats.close, on: s.crashCell });
+    tipRef.current = null;
+    setTip(null);
+    if (!challenge) {
+      const next = settle(bookRef.current, counts(s));
+      saveBook(next);
+      setShown(progress(bookRef.current, counts(s)));
+      setBook(next);
+    }
     if (s.crashed) {
+      sfx.thud(1);
       sfx.capture();
       buzz(40);
       fx.current.shake = 16;
       fx.current.flash = 1;
     } else sfx.win?.();
     if (!challenge) setIsBest(saveBest("runner", score, `${score.toLocaleString("en-IN")} pts`));
-    onDone?.({ game: "runner", inputs: inputs.current }, `${score.toLocaleString("en-IN")} pts`);
+    onDone?.({ game: "runner", inputs: inputs.current, rules: Run.RULES }, `${score.toLocaleString("en-IN")} pts`);
     // Let the fall play out before the summary comes up.
     setPhase("ending");
     window.setTimeout(() => setPhase((p) => (p === "ending" ? "over" : p)), calmRef.current ? 150 : 900);
   };
 
+  const [shown, setShown] = useState<ReturnType<typeof progress>>([]);
   const again = () => {
-    sim.current = Run.createRun(onRestart ? onRestart() : seed);
+    // Today's run stays the same rooftops all day; any other run is a new one.
+    sim.current = Run.createRun(mode === "daily" || !onRestart ? seed : onRestart());
+    goalsMet.current.clear();
+    pacer.current = new Pacer(touch);
     inputs.current = [];
     queue.current = [];
+    if (stage.current) stage.current.dataset.moves = "";
     fx.current = newFx();
     lastHud.current = "";
     setIsBest(false);
@@ -291,11 +490,12 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
         style={{ touchAction: "none" }}
         data-testid="runner-stage"
       >
-        <canvas ref={canvas} className="absolute inset-0 block h-full w-full" role="img" aria-label="Terrace Dash. Swipe, use the buttons, or the arrow keys." />
+        {in3D ? <div ref={host} className="absolute inset-0" role="img" aria-label="Terrace Dash. Swipe, or use the arrow keys." data-testid="runner-3d" /> : <canvas ref={canvas} className="absolute inset-0 block h-full w-full" role="img" aria-label="Terrace Dash. Swipe, or use the arrow keys." />}
+        <SpeedMeter />
 
         {/* HUD */}
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-2 sm:p-3" data-testid="runner-hud">
-          <div className="rounded-[14px] bg-[#141614]/60 px-3 py-1.5 text-[#f5f3ed] backdrop-blur-[2px]">
+          <div className="rounded-[14px] bg-[#141614]/60 px-3 py-1.5 text-[#f5f3ed]">
             <div className="text-[10px] leading-none font-bold tracking-[0.12em] uppercase opacity-70">Score</div>
             <span ref={hud.score} className="font-display tabular block text-[26px] leading-tight font-extrabold" data-testid="runner-score">
               0
@@ -316,6 +516,14 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
             </span>
           </div>
           <div className="flex flex-wrap items-start justify-end gap-1.5">
+            <Chip label="Chain">
+              <span ref={hud.times} data-testid="runner-times">
+                ×1
+              </span>
+              <span className="mt-0.5 block h-1 w-8 overflow-hidden rounded-full bg-white/20">
+                <span ref={hud.chain} className="block h-full w-full origin-left bg-[#f3c65d]" style={{ transform: "scaleX(0)" }} />
+              </span>
+            </Chip>
             <Chip label="Coins">
               <span className="mr-1 inline-block h-3 w-3 rounded-full border-2 border-[#c98a14] bg-[#f8c94a] align-[-1px]" aria-hidden />
               <span ref={hud.coins} data-testid="runner-coins">
@@ -329,7 +537,7 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
             </Chip>
             {!challenge && (
               <button
-                className="pointer-events-auto grid h-11 w-11 place-items-center rounded-[14px] bg-[#141614]/60 text-[#f5f3ed] backdrop-blur-[2px] disabled:opacity-40"
+                className="pointer-events-auto grid h-11 w-11 place-items-center rounded-[14px] bg-[#141614]/60 text-[#f5f3ed] disabled:opacity-40"
                 onClick={pause}
                 disabled={!running}
                 aria-label="Pause"
@@ -340,6 +548,24 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
             )}
           </div>
         </div>
+        <div ref={hud.powers} className="pointer-events-none absolute top-[88px] left-2 z-10 flex flex-col gap-1 sm:left-3" data-testid="runner-powers">
+          {(Object.keys(POWER_NAME) as Run.Power[]).map((k) => (
+            <div key={k} data-power={k} hidden className="relative overflow-hidden rounded-[10px] bg-[#141614]/65 px-2.5 py-1 text-xs font-bold text-[#f5f3ed]">
+              <span className="relative z-10">{POWER_NAME[k]}</span>
+              <span className={cn("absolute inset-0 origin-left opacity-60", { kite: "bg-[#e5533d]", magnet: "bg-[#c23a30]", umbrella: "bg-[#1f9e8f]", double: "bg-[#3a9d55]" }[k])} aria-hidden />
+            </div>
+          ))}
+        </div>
+        {tip && (
+          <div className="pointer-events-none absolute inset-x-0 top-[34%] z-10 flex flex-col items-center gap-2" data-testid="runner-tip" data-tip={tip}>
+            <span className={cn("run-tip grid h-20 w-20 place-items-center rounded-full bg-white/92 text-[#1c2738] shadow-3", `run-tip-${tip}`)}>
+              <Icon name={({ L: "chevronLeft", R: "chevronRight", J: "arrowUp", S: "arrowDown" } as const)[tip]} size={44} strokeWidth={3} />
+            </span>
+            <span className="rounded-full bg-[#141614]/75 px-4 py-1.5 text-base font-bold text-white">
+              {touch ? "Swipe" : "Press"} {{ L: "left to go round", R: "right to go round", J: "up to jump", S: "down to slide" }[tip]}
+            </span>
+          </div>
+        )}
         {toast && (
           <div className="pointer-events-none absolute inset-x-0 top-[22%] z-10 flex justify-center" aria-live="polite">
             <span className="anim-rise font-display rounded-full bg-[#f3c65d] px-4 py-1.5 text-lg font-extrabold text-[#242824] shadow-2">{toast}</span>
@@ -362,8 +588,10 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
               <Rule swatch="bg-[#ef6a5e]" title="Red wall" body="Change lane" />
               <Rule swatch="bg-[#f8c94a] rounded-full" title="Coin" body="+10 points" />
             </ul>
-            <p className="text-xs opacity-75">Swipe, tap the buttons, or use the arrow keys.</p>
+            <p className="text-xs opacity-75">{touch ? "Swipe left, right, up and down." : "Arrow keys or W A S D. Space jumps too."} Clean moves raise your multiplier.</p>
+            <Goals list={progress(book, counts(Run.createRun(1)))} title={`Goals · ${rank(book.done)}`} />
             {best && <p className="text-sm font-bold text-[#f3c65d]">Your best: {best.label}</p>}
+            {!best && oldBest && <p className="text-xs opacity-75">New rules, new best to set. Under the old rules: {oldBest.label}</p>}
             <StageButton icon="play" onClick={start} testId="runner-start">
               Start run
             </StageButton>
@@ -398,7 +626,7 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
         )}
         {phase === "over" && (
           <StageCard testId="runner-over">
-            <p className="eyebrow !text-[#f3c65d]">{final.crashed ? "Crashed" : "Time's up"}</p>
+            <p className="eyebrow !text-[#f3c65d]">{!final.crashed ? "You made it to the end" : final.on === "gap" ? "Missed the jump" : final.on === "low" ? "Tripped over it" : final.on === "high" ? "Should have slid" : "Ran into it"}</p>
             <p className="font-display tabular text-[52px] leading-none font-extrabold" data-testid="runner-final">
               {final.score.toLocaleString("en-IN")}
             </p>
@@ -406,8 +634,12 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
             <dl className="grid w-full grid-cols-3 gap-2 text-center">
               <Stat label="Distance" value={`${final.dist} m`} />
               <Stat label="Coins" value={String(final.coins)} />
+              <Stat label="Best chain" value={`×${final.flow}`} extra />
+              <Stat label="Close calls" value={String(final.close)} extra />
+              <Stat label="Time" value={fmtTime(Math.round(sim.current.tick / Run.TPS))} extra />
               <Stat label="Best" value={challenge ? "—" : best ? best.label.replace(" pts", "") : String(final.score)} />
             </dl>
+            {!challenge && <Goals list={shown} title={`Goals · ${rank(book.done)}`} />}
             {isBest && <p className="rounded-full bg-[#f3c65d] px-3 py-1 text-sm font-extrabold text-[#242824]">New personal best!</p>}
             {!challenge ? (
               <>
@@ -427,7 +659,8 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
         )}
       </div>
 
-      {/* Arcade controls: left thumb steers, right thumb jumps and slides */}
+      {/* For anyone who would rather press than swipe: left thumb steers, right thumb jumps and slides. */}
+      {runPads && (
       <div
         className={cn(
           "runner-controls safe-bottom-tight relative z-10 shrink-0 bg-[#141d2a] px-3 pt-2.5",
@@ -442,21 +675,23 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
           <div className="pointer-events-auto grid w-[46%] max-w-[230px] grid-cols-2 gap-2">{pads.slice(2)}</div>
         </div>
       </div>
+      )}
     </div>
   );
 }
 
 function Chip({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <span className="rounded-[14px] bg-[#141614]/60 px-2.5 py-1.5 text-center text-[#f5f3ed] backdrop-blur-[2px]">
+    <span className="rounded-[14px] bg-[#141614]/60 px-2.5 py-1.5 text-center text-[#f5f3ed]">
       <span className="block text-[10px] leading-none font-bold tracking-[0.1em] uppercase opacity-70">{label}</span>
       <span className="font-display tabular block text-[17px] leading-tight font-extrabold">{children}</span>
     </span>
   );
 }
-function Stat({ label, value }: { label: string; value: string }) {
+/** `extra` ones make way on a short screen, so the button that starts the next run is always in sight. */
+function Stat({ label, value, extra }: { label: string; value: string; extra?: boolean }) {
   return (
-    <div className="rounded-[14px] bg-white/8 px-2 py-2">
+    <div className={cn("rounded-[14px] bg-white/8 px-2 py-2", extra && "[@media(max-height:660px)]:hidden")}>
       <dt className="text-[10px] font-bold tracking-wide uppercase opacity-65">{label}</dt>
       <dd className="font-display tabular text-[17px] font-extrabold">{value}</dd>
     </div>
@@ -471,5 +706,34 @@ function Rule({ swatch, title, body }: { swatch: string; title: string; body: st
         <span className="opacity-75">{body}</span>
       </span>
     </li>
+  );
+}
+
+function loadTaught(): string[] {
+  try {
+    return [...(localStorage.getItem(TAUGHT) ?? "")];
+  } catch {
+    return [];
+  }
+}
+/** Three goals with how far along they are. */
+function Goals({ list, title }: { list: ReturnType<typeof progress>; title: string }) {
+  return (
+    <div className="w-full rounded-[14px] bg-white/8 px-3 py-2 text-left [@media(max-height:660px)]:hidden" data-testid="runner-goals">
+      <p className="text-[11px] font-bold tracking-wide uppercase opacity-70">{title}</p>
+      <ul className="mt-1 flex flex-col gap-1.5">
+        {list.map((g) => (
+          <li key={g.i} className="text-[13px] leading-tight">
+            <span className="flex items-baseline justify-between gap-2">
+              <span className={cn(g.done && "font-bold text-[#f3c65d]")}>{g.text}</span>
+              <span className="tabular shrink-0 text-xs opacity-75">{g.done ? "Done" : `${g.have.toLocaleString("en-IN")}/${g.need.toLocaleString("en-IN")}`}</span>
+            </span>
+            <span className="mt-1 block h-1 overflow-hidden rounded-full bg-white/15">
+              <span className="block h-full rounded-full bg-[#f3c65d]" style={{ width: `${Math.round((g.have / g.need) * 100)}%` }} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

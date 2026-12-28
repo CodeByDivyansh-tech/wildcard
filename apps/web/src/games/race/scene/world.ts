@@ -70,7 +70,7 @@ export function createWorld(o: WorldOptions) {
   const rnd = seeded(7 + N);
   const every: Array<(time: number, dt: number) => void> = [];
 
-  setSharpness(high ? 8 : low ? 1 : 4);
+  setSharpness(high ? 8 : low ? 1 : 2);
 
   /* ---- colour grade: part of the tone curve, so it is free on a phone ---- */
   TONE.tonemapping_pars_fragment = PLAIN_TONE.replace(
@@ -104,6 +104,19 @@ export function createWorld(o: WorldOptions) {
   function std(p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
     if (!low) return new THREE.MeshStandardMaterial(p);
     const { roughness: _r, metalness: _m, normalMap: _n, normalScale: _s, envMapIntensity: _e, ...rest } = p;
+    return new THREE.MeshLambertMaterial(rest) as unknown as THREE.MeshStandardMaterial;
+  }
+
+  /**
+   * For rough things that cover much of the screen (land, road, leaves, grass).
+   * Medium gives them matt shading too, with the light of the sky added by
+   * hand: on earth and leaves it looks the same for about half the work, and
+   * a phone's graphics chip spends most of a picture on exactly these.
+   */
+  const mattSky = level === "medium" ? (k = 1) => `irradiance += mix(${glsl(P.groundTones[1])}, mix(${glsl(P.fill)}, ${glsl(P.sky.middle)}, .5), .5 + .5 * dot(normal, normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz))) * ${(P.skyPower * 1.25 * k).toFixed(3)};` : () => "";
+  function matt(p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+    if (level !== "medium") return std(p);
+    const { roughness: _r, metalness: _m, envMapIntensity: _e, ...rest } = p;
     return new THREE.MeshLambertMaterial(rest) as unknown as THREE.MeshStandardMaterial;
   }
 
@@ -215,7 +228,8 @@ export function createWorld(o: WorldOptions) {
         "#include <common>",
         `#include <common>
         varying vec3 vR; varying vec3 vW; uniform sampler2D uMir; uniform mat4 uMirM; uniform float uMirOn; uniform sampler2D uNoise;
-        float vn(vec2 p) { return texture2D(uNoise, p / 32.).r; }`,
+        float vn(vec2 p) { return texture2D(uNoise, p / 32.).r; }
+        float vn0(vec2 p) { return textureLod(uNoise, p / 32., 0.).r; }`,
       );
       for (const k in into) s.fragmentShader = s.fragmentShader.replace(`#include <${k}>`, k === "opaque_fragment" ? `${into[k]}\n#include <${k}>` : `#include <${k}>\n${into[k]}`);
     };
@@ -226,9 +240,10 @@ export function createWorld(o: WorldOptions) {
   const texSize = high ? 512 : 256;
   const asphalt = surface("asphalt", P.road, texSize);
   const L = track.length.toFixed(2), startAt = ((track.start * track.length) / N).toFixed(2);
-  const roadMat = painted("road", std({ map: asphalt.map, normalMap: low ? null : asphalt.normalMap, roughness: 1, normalScale: new THREE.Vector2(0.34, 0.34), envMapIntensity: P.wet ? 1 : 0.8 }), {
+  const roadMat = painted("road", (P.wet ? std : matt)({ map: asphalt.map, normalMap: low ? null : asphalt.normalMap, roughness: 1, normalScale: new THREE.Vector2(0.34, 0.34), envMapIntensity: P.wet ? 1 : 0.8 }), {
     map_fragment: `
-      float big = vn(vW.xz * .09) * .6 + vn(vW.xz * .31) * .4;
+      vec3 spots = texture2D(uNoise, vW.xz * .0028).rgb;
+      float big = spots.r * .6 + spots.g * .4;
       diffuseColor.rgb *= .78 + .42 * big;
       float side = abs(vR.x), fw = fwidth(vR.x) + .01;
       // Rubber laid down by thousands of laps, two tracks wide.
@@ -236,11 +251,12 @@ export function createWorld(o: WorldOptions) {
       float rub = (exp(-pow((lane - 1.05) / .62, 2.)) * .8 + exp(-lane * lane / 7.) * .3) * (.55 + .45 * vn(vec2(vR.x * 1.6, vR.y * .045)));
       diffuseColor.rgb *= 1. - .52 * rub;
       // Repairs.
-      diffuseColor.rgb *= 1. - .13 * step(.73, textureLod(uNoise, floor(vec2(vR.x / 4.5 + 20., vR.y / 17.)) * .228, 0.).r);
+      diffuseColor.rgb *= 1. - .13 * step(.8, fract(sin(dot(floor(vec2(vR.x / 4.5 + 20., vR.y / 17.)), vec2(12.99, 78.23))) * 437.58));
       // White edge lines, start grid, finish line.
-      float worn = .72 + .28 * smoothstep(.25, .6, vn(vW.xz * 2.3));
-      float white = smoothstep(${(hw - 0.85).toFixed(2)} - fw, ${(hw - 0.85).toFixed(2)} + fw, side) * (1. - smoothstep(${(hw - 0.55).toFixed(2)} - fw, ${(hw - 0.55).toFixed(2)} + fw, side)) * worn;
       float sd = mod(vR.y - ${startAt} + ${L} * 1.5, ${L}) - ${L} * .5, fs = fwidth(sd) + .01;
+      // Only paint needs this: skip it everywhere else.
+      float worn = side > ${(hw - 1).toFixed(2)} || abs(sd) < 40. ? .72 + .28 * smoothstep(.25, .6, vn0(vW.xz * 2.3)) : 1.;
+      float white = smoothstep(${(hw - 0.85).toFixed(2)} - fw, ${(hw - 0.85).toFixed(2)} + fw, side) * (1. - smoothstep(${(hw - 0.55).toFixed(2)} - fw, ${(hw - 0.55).toFixed(2)} + fw, side)) * worn;
       if (abs(sd) < 40.) {
         float box = 0.;
         for (int k = 0; k < 4; k++) {
@@ -255,13 +271,14 @@ export function createWorld(o: WorldOptions) {
       float chk = mod(floor((vR.x + 9.) / .75) + floor((sd + 1.5) / .75), 2.);
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.025), vec3(.82), chk), inS * step(side, ${(hw - 0.6).toFixed(2)}));
       ${low && P.wet ? `// Matt shading can't shine, so wet patches are painted with the colour of the sky.
-      float pool = smoothstep(.56, .74, vn(vW.xz * .085) * .62 + vn(vW.xz * .27) * .38) * (1. - .75 * white);
+      float pool = smoothstep(.56, .74, big * 1.02) * (1. - .75 * white);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .15, .21), pool * .75);` : ""}`,
     roughnessmap_fragment: P.wet
-      ? `float wet = smoothstep(.56, .74, vn(vW.xz * .085) * .62 + vn(vW.xz * .27) * .38 + .1 * smoothstep(5., 9., side)) * (1. - .75 * white);
+      ? `float wet = smoothstep(.56, .74, big * 1.02 + .1 * smoothstep(5., 9., side)) * (1. - .75 * white);
          roughnessFactor = mix(.44, .05, wet); diffuseColor.rgb *= 1. - .3 * wet;`
       : `roughnessFactor = .93 - .22 * rub - .2 * white;`,
     normal_fragment_maps: P.wet && !low ? `normal = normalize(mix(normal, nonPerturbedNormal, wet * .96));` : "",
+    ...(P.wet ? {} : { lights_fragment_begin: mattSky(0.8) }),
     opaque_fragment: mirror
       ? `if (uMirOn > .5) {
            vec4 mp = uMirM * vec4(vW, 1.);
@@ -311,20 +328,22 @@ export function createWorld(o: WorldOptions) {
     land.setAttribute("aR", new THREE.BufferAttribute(aR, 3));
     land.computeVertexNormals();
   }
-  const landMat = painted("land", std({ map: soil.map, normalMap: low ? null : soil.normalMap, roughness: 0.95, envMapIntensity: P.night ? 0.45 : 0.7 }), {
+  const landMat = painted("land", (P.wet ? std : matt)({ map: soil.map, normalMap: low ? null : soil.normalMap, roughness: 0.95, envMapIntensity: P.night ? 0.45 : 0.7 }), {
     map_fragment: `
       // The same tile again, much larger, hides the repeat.
       diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv * .137).rgb, .45);
-      diffuseColor.rgb *= .72 + .56 * (vn(vW.xz * .021) * .6 + vn(vW.xz * .07) * .4);
+      vec3 spots = texture2D(uNoise, vW.xz * .00066).rgb;
+      diffuseColor.rgb *= .72 + .56 * (spots.r * .6 + spots.g * .4);
       ${place === "meadow" ? `
       float mow = smoothstep(.45, .55, abs(fract((vW.x * .8 + vW.z * .6) / 14.) - .5) * 2.);
       diffuseColor.rgb *= .94 + .12 * mow;
-      float dry = smoothstep(.62, .8, vn(vW.xz * .05 + 30.));
+      float dry = smoothstep(.62, .8, spots.b);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.12, .72), dry * .6);` : ""}
       ${place === "harbour" ? "" : `// Worn earth where the road ends.
-      float edge = 1. - smoothstep(9.4, 15., vR.x + (vn(vW.xz * 1.1) - .5) * 4.);
+      float edge = vR.x < 17. ? 1. - smoothstep(9.4, 15., vR.x + (vn0(vW.xz * 1.1) - .5) * 4.) : 0.;
       diffuseColor.rgb = mix(diffuseColor.rgb, ${place === "meadow" ? "vec3(.235, .185, .115)" : "diffuseColor.rgb * .8"}, edge * .62);`}`,
-    ...(P.wet ? { roughnessmap_fragment: "float gw = smoothstep(.62, .8, vn(vW.xz * .08) * .7 + vn(vW.xz * .27) * .3); roughnessFactor = mix(.82, .34, gw); diffuseColor.rgb *= 1. - .3 * gw;" } : {}),
+    ...(P.wet ? {} : { lights_fragment_begin: mattSky(0.7) }),
+    ...(P.wet ? { roughnessmap_fragment: "vec2 dampness = texture2D(uNoise, vW.xz * .0025).rg; float gw = smoothstep(.62, .8, dampness.r * .7 + dampness.g * .3); roughnessFactor = mix(.82, .34, gw); diffuseColor.rgb *= 1. - .3 * gw;" } : {}),
   });
   const ground = new THREE.Mesh(land, landMat);
   ground.receiveShadow = true;
@@ -332,7 +351,9 @@ export function createWorld(o: WorldOptions) {
   scene.add(ground);
 
   /* ---- many copies of one thing, in groups by area so the unseen ones are skipped ---- */
-  function copies(g: THREE.BufferGeometry, m: THREE.Material, items: Item[], opt: { cast?: boolean; receive?: boolean; area?: number; to?: THREE.Object3D } = {}) {
+  /** Groups with a simpler shape for when they are far away. */
+  const detail: Array<{ near: THREE.Object3D; far: THREE.Object3D; x: number; z: number; reach: number }> = [];
+  function copies(g: THREE.BufferGeometry, m: THREE.Material, items: Item[], opt: { cast?: boolean; receive?: boolean; area?: number; to?: THREE.Object3D; far?: THREE.BufferGeometry } = {}) {
     const groups = new Map<string, Item[]>();
     for (const t of items) {
       const k = opt.area ? `${floor(t.x / opt.area)},${floor(t.z / opt.area)}` : "";
@@ -353,7 +374,19 @@ export function createWorld(o: WorldOptions) {
       im.castShadow = !!opt.cast && !low;
       im.receiveShadow = opt.receive ?? true;
       im.computeBoundingSphere();
+      im.matrixAutoUpdate = false;
       (opt.to ?? scene).add(im);
+      if (opt.far) {
+        const far = new THREE.InstancedMesh(opt.far, m, list.length), ball = im.boundingSphere!;
+        far.instanceMatrix = im.instanceMatrix;
+        far.instanceColor = im.instanceColor;
+        far.boundingSphere = ball;
+        far.receiveShadow = false;
+        far.matrixAutoUpdate = false;
+        far.visible = false;
+        (opt.to ?? scene).add(far);
+        detail.push({ near: im, far, x: ball.center.x, z: ball.center.z, reach: ball.radius + (high ? 90 : 42) });
+      }
     }
   }
   const steel = std({ color: "#3a3f45", metalness: 0.7, roughness: 0.45 });
@@ -538,7 +571,7 @@ export function createWorld(o: WorldOptions) {
   /* ---- plants ---- */
   /** Leaf cards with soft light: every card is lit as if it were part of one round crown. */
   function leafy(map: THREE.Texture, name: string) {
-    const m = std({ map, alphaTest: 0.42, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.9 });
+    const m = matt({ map, alphaTest: 0.42, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.9 });
     m.customProgramCacheKey = () => `leaf-${name}-${place}`;
     const through = `vec3(1., .93, .6) * ${(0.025 * P.sunPower).toFixed(3)}`;
     m.onBeforeCompile = (s) => {
@@ -552,6 +585,7 @@ export function createWorld(o: WorldOptions) {
         .replace("#include <common>", "#include <common>\nvarying float vS;")
         .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= vS;")
         .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);")
+        .replace("#include <lights_fragment_begin>", `#include <lights_fragment_begin>\n${mattSky(0.9)}`)
         .replace("#include <opaque_fragment>", `outgoingLight += diffuseColor.rgb * ${through} * vS * pow(max(0., dot(normalize(vViewPosition), -normalize((viewMatrix * vec4(${sunDir.toArray().map((v) => v.toFixed(4)).join(", ")}, 0.)).xyz))), 3.);\n#include <opaque_fragment>`);
     };
     return m;
@@ -612,6 +646,13 @@ export function createWorld(o: WorldOptions) {
       const t = k / (low ? 24 : 54), a = k * 2.4, w = sin(min(1, t * 1.15 + 0.12) * PI) * 0.8 + 0.12;
       return [cos(a) * w, 1.6 + t * 8.2, sin(a) * w, 0.62 + r() * 0.2];
     });
+    // From far away a third of the leaves, each larger, look the same.
+    const few = low ? 0 : 20, bigger = (f: ReturnType<typeof lobes>) => (k: number, r: () => number): [number, number, number, number] => {
+      const [x, y, z, s] = f(k, r);
+      return [x, y, z, s * 1.55];
+    };
+    const wideFar = few ? crown(few, 5, bigger(lobes([[0, 5.4, 0, 1.7], [1.4, 4.4, 0.4, 1.25], [-1.3, 4.5, -0.5, 1.25], [0.2, 4.2, 1.35, 1.15], [-0.2, 4.3, -1.45, 1.15]]))) : undefined;
+    const tallFar = few ? crown(few, 19, bigger(lobes([[0.2, 6.4, 0, 1.3], [-0.7, 5.2, 0.5, 1.3], [0.9, 4.7, -0.3, 1.15], [0, 4.1, 0.9, 1.0], [-0.4, 4.2, -1.1, 1.0]]))) : undefined;
     const broad = leafy(leaves(["#4b7029", "#5b8232", "#6a923b", "#41641f", "#7da045"]), "broad");
     const tint = () => new THREE.Color().setHSL(0.22 + rnd() * 0.05, 0.18, 0.78 + rnd() * 0.2);
     const trees = spots(low ? 56 : high ? 230 : 130, WALL + 4, 95, 5.5);
@@ -619,8 +660,8 @@ export function createWorld(o: WorldOptions) {
       t.size = 0.85 + rnd() * 0.75;
       t.color = tint();
     }
-    copies(wide, broad, trees.filter((_, i) => i % 2), { cast: true, area: AREA });
-    copies(tall, broad, trees.filter((_, i) => !(i % 2)), { cast: true, area: AREA });
+    copies(wide, broad, trees.filter((_, i) => i % 2), { cast: true, area: AREA, far: wideFar });
+    copies(tall, broad, trees.filter((_, i) => !(i % 2)), { cast: true, area: AREA, far: tallFar });
     copies(trunk, bark, plain(trees), { cast: true, area: AREA });
     // A windbreak: poplars in one straight row, the way farmers plant them.
     const row: Item[] = [];
@@ -791,7 +832,7 @@ export function createWorld(o: WorldOptions) {
   const tufts = new THREE.Group();
   scene.add(tufts);
   if (!low && place !== "harbour") {
-    const items: Item[] = [], want = place === "dunes" ? (high ? 3000 : 1300) : high ? 15000 : 7000;
+    const items: Item[] = [], want = place === "dunes" ? (high ? 3000 : 1300) : high ? 15000 : 5000;
     for (let k = 0; k < want; k++) {
       const p = beside((rnd() * N) | 0, (rnd() < 0.5 ? 1 : -1) * (hw + 1.9 + rnd() ** 1.5 * 17)), x = p.x + (rnd() - 0.5) * 2.4, z = p.z + (rnd() - 0.5) * 2.4;
       if (k % 4 === 0 && clear(x, z) < hw + 1.7) continue;
@@ -799,7 +840,7 @@ export function createWorld(o: WorldOptions) {
     }
     const one = new THREE.PlaneGeometry(0.95, 0.6).translate(0, 0.3, 0), g = join([one, one.clone().rotateY(1.05), one.clone().rotateY(2.1)]);
     g.attributes.normal.array.forEach((_, i, all) => ((all as Float32Array)[i] = i % 3 === 1 ? 1 : 0)); // lit like the ground it grows on
-    const m = std({ map: blades(place === "meadow" ? ["#5b7a31", "#729142", "#89a650", "#9baa5b"] : ["#a89258", "#c0a868", "#93824e"]), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
+    const m = matt({ map: blades(place === "meadow" ? ["#5b7a31", "#729142", "#89a650", "#9baa5b"] : ["#a89258", "#c0a868", "#93824e"]), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
     m.customProgramCacheKey = () => `tuft-${level}`;
     m.onBeforeCompile = (s) => {
       s.uniforms.uT = shared.uT;
@@ -808,7 +849,7 @@ export function createWorld(o: WorldOptions) {
         `#include <begin_vertex>
         { vec3 at = vec3(instanceMatrix[3]); transformed *= 1. - smoothstep(${high ? "55., 85." : "34., 54."}, distance(at.xz, cameraPosition.xz)); transformed.x += sin(uT * 2. + at.x + at.z) * .05 * position.y; }`,
       );
-      s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);");
+      s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);").replace("#include <lights_fragment_begin>", `#include <lights_fragment_begin>\n${mattSky(1)}`);
     };
     copies(g, m, items, { area: 42, to: tufts });
   }
@@ -1048,7 +1089,7 @@ export function createWorld(o: WorldOptions) {
   canvas.addEventListener("webglcontextlost", lost);
 
   /* ---- every picture ---- */
-  let time = 0;
+  let time = 0, pictures = 0;
   const eye = new V3(), aim = new V3(), wantEye = new V3(), wantAim = new V3();
   let started = false, over = false;
   /** Camera: how hard it is shaking, how far it leans, seconds since the finish, and the road ahead. */
@@ -1302,31 +1343,59 @@ export function createWorld(o: WorldOptions) {
     else gl.render(scene, cam);
   }
 
-  /** Give the phone less to do, a little at a time. False when there is nothing left to give up. */
-  function lighten(): boolean {
-    if (mirror?.on) {
+  /**
+   * Things to give up on a phone that can't keep up, the least missed first.
+   * A picture a little less sharp costs less than anything else that shows.
+   */
+  const soften = (to: number) => () => {
+    if (sharp <= to + 0.01) return false;
+    sharp = max(to, sharp * 0.84);
+    gl.setPixelRatio(sharp);
+    size();
+    return true;
+  };
+  const steps: Array<() => boolean> = [
+    () => {
+      if (!mirror?.on) return false;
       mirror.on = false;
       shared.uMirOn.value = 0;
       return true;
-    }
-    if (sharp > (low ? 0.7 : 0.85)) {
-      sharp = max(low ? 0.7 : 0.85, sharp * 0.82);
-      gl.setPixelRatio(sharp);
-      size();
-      return true;
-    }
-    if (tufts.visible && tufts.children.length) {
+    },
+    soften(1.1),
+    () => {
+      if (!tufts.visible || !tufts.children.length) return false;
       tufts.visible = false;
       return true;
+    },
+    soften(low ? 0.7 : 0.85),
+    soften(o.software ? 0.4 : 0.65),
+  ];
+  /** Give the phone less to do. False when there is nothing left to give up. */
+  function lighten(): boolean {
+    return steps.some((give) => give());
+  }
+
+  /**
+   * Before the lights go green: draw a few pictures at full size, wait until
+   * the graphics chip has really finished each one, and give things up until
+   * one fits in `budget` ms. So a race starts at the best quality this device
+   * can hold, instead of finding out while you drive.
+   */
+  let cost = 0;
+  async function tune(budget: number) {
+    const g = gl.getContext(), dot = new Uint8Array(4);
+    const one = () => {
+      const t = performance.now();
+      draw();
+      g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, dot);
+      return performance.now() - t;
+    };
+    for (let tries = 0; tries < 6 && !over && o.toGo() > 700; tries++) {
+      one();
+      cost = min(one(), one());
+      if (cost <= budget || !lighten()) return;
+      await new Promise<void>((done) => setTimeout(done, 0));
     }
-    const least = o.software ? 0.4 : 0.65;
-    if (sharp > least) {
-      sharp = least;
-      gl.setPixelRatio(sharp);
-      size();
-      return true;
-    }
-    return false;
   }
 
   return {
@@ -1334,10 +1403,17 @@ export function createWorld(o: WorldOptions) {
     level,
     scene,
     lighten,
+    tune,
     prepare,
     /** Draw one picture, `dt` seconds after the last. */
     frame(dt: number) {
       time += dt;
+      if (pictures++ % 12 === 0)
+        for (const d of detail) {
+          const near = hypot(d.x - cam.position.x, d.z - cam.position.z) < d.reach;
+          d.near.visible = near;
+          d.far.visible = !near;
+        }
       if (!o.calm) shared.uT.value = time;
       for (const f of every) f(time, dt);
       moveCars(dt);
@@ -1346,7 +1422,7 @@ export function createWorld(o: WorldOptions) {
       moveCamera(dt);
       draw();
     },
-    info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, programs: gl.info.programs?.length ?? 0, sharp }),
+    info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, programs: gl.info.programs?.length ?? 0, sharp, cost }),
     dispose() {
       over = true;
       watch.disconnect();

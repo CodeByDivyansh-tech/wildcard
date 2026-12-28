@@ -66,7 +66,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
       "Stuck or facing the wrong way? Press Reset to go back on the road.",
       "Time trial: three laps alone. Your best run comes back as a ghost to beat.",
     ],
-    controls: ["Automatic gas: turn it on in the game menu and you only steer, drift and brake", "Phone: left/right buttons to steer, then Gas, Drift and Brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
+    controls: ["Phone: tilt to steer. Hold the right side to go, the left side to brake, both to drift", "No tilt sensor, or you prefer it: slide a thumb left and right to steer. Buttons are in the settings too", "Automatic gas: turn it on in the game menu and you only steer, drift and brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
   },
   pool: {
     tagline: "Break, run the table, sink the 8",
@@ -139,14 +139,15 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
   runner: {
     tagline: "Jump, slide, don't look down",
-    blurb: "Sprint across the terraces of a city at sunset. Dodge walls, jump the low ones, slide under the high ones and grab every coin.",
+    blurb: "Sprint over the rooftops from morning to night. Jump the streets, slide under bars and chain clean moves.",
     howTo: [
       "You run forward on your own, faster and faster.",
-      "Swipe or press left/right to change lane. Swipe up (or ↑ / W / Space) to jump low barriers. Swipe down (↓ / S) to slide under high bars.",
-      "Full walls can't be jumped: change lane.",
-      "Each metre is a point and each coin is 10. One hit and the run is over.",
+      "Swipe or press left and right to change lane. Yellow things: jump (swipe up, ↑, W or Space). Purple things: slide (swipe down, ↓ or S). Red things: go round.",
+      "Between buildings there is only the street, so jump it. Ramps lead up to raised roofs with coins on them.",
+      "Every clean jump, slide and close call builds your multiplier, up to ×5. Bump into a side and you stumble: the multiplier is gone, and a second stumble soon after ends the run.",
+      "Kite: fly for a few seconds. Magnet: coins come to you. Umbrella: saves you once. Gems: double points.",
     ],
-    controls: ["Phone: swipe, or use the on-screen arrows", "Keyboard: ← → to change lane, ↑ or Space to jump, ↓ to slide"],
+    controls: ["Phone: swipe. Buttons can be turned on in the game menu", "Keyboard: ← → to change lane, ↑ or Space to jump, ↓ to slide"],
   },
   freecell: {
     tagline: "The thinking person's solitaire",

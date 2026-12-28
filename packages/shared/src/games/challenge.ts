@@ -55,7 +55,7 @@ export function makeSpec(game: ChallengeGame, seed: number, fast = false): Chall
 }
 
 export type Submission =
-  | { game: "runner"; inputs: Run.RunInput[] }
+  | { game: "runner"; inputs: Run.RunInput[]; rules?: number }
   | { game: "freecell"; moves: Fc.FcMove[] }
   | { game: "tiles"; picks: number[] }
   | { game: "golf"; shots: Golf.Shot[][] };
@@ -79,6 +79,8 @@ export function verify(spec: ChallengeSpec, sub: Submission, timeMs: number): Ve
   if (sub.game !== spec.game) return bad("wrong game");
   switch (sub.game) {
     case "runner": {
+      // The site and the server are updated a few minutes apart: don't mark a run by the wrong rules.
+      if (sub.rules !== undefined && sub.rules !== Run.RULES) return bad("Terrace Dash was just updated. Refresh the page and play again");
       const r = Run.simulateRun(spec.seed, sub.inputs, spec.maxTicks);
       if (!r.ok) return bad("those inputs aren't a valid run");
       return { ok: true, key: [r.score], display: `${r.score.toLocaleString("en-IN")} pts`, finished: true };
@@ -130,7 +132,7 @@ export function compareKeys(a: number[], b: number[]) {
 
 /** What a challenge asks of you, in a sentence. */
 export const CHALLENGE_GOAL: Record<ChallengeGame, string> = {
-  runner: "Run as far as you can and grab coins. One life. Highest score wins.",
+  runner: "Run as far as you can. Clean moves build your multiplier. Highest score wins.",
   freecell: "Solve the same deal as everyone else. Solved first wins; otherwise most cards home.",
   memory: "Find every pair. Fastest to finish wins; fewer flips breaks ties.",
   tiles: "Clear the board three at a time without filling your tray. Fastest clear wins.",

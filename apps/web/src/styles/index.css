@@ -561,3 +561,40 @@
   animation-iteration-count: 1 !important;
   transition-duration: 1ms !important;
 }
+
+/* Kerb Rush on a phone: the half of the screen being held glows softly from its bottom corner. */
+.race-side {
+  position: absolute;
+  bottom: 0;
+  width: 50%;
+  height: 46%;
+  opacity: 0;
+  pointer-events: none;
+}
+.race-brake {
+  left: 0;
+  background: radial-gradient(ellipse at 0% 100%, rgb(239 90 70 / 0.5), transparent 68%);
+}
+.race-gas {
+  right: 0;
+  background: radial-gradient(ellipse at 100% 100%, rgb(120 235 180 / 0.42), transparent 68%);
+}
+.race-pad[data-brake] .race-brake,
+.race-pad[data-gas] .race-gas {
+  opacity: 1;
+}
+
+/* Terrace Dash: the first time something is in the way, the swipe that gets you past it. */
+.run-tip {
+  animation: run-tip 0.7s ease-in-out infinite alternate;
+}
+.run-tip-L { --tx: -26px; --ty: 0px; }
+.run-tip-R { --tx: 26px; --ty: 0px; }
+.run-tip-J { --tx: 0px; --ty: -26px; }
+.run-tip-S { --tx: 0px; --ty: 26px; }
+@keyframes run-tip {
+  to { transform: translate(var(--tx), var(--ty)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .run-tip { animation: none; }
+}

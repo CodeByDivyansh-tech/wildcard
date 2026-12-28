@@ -1,18 +1,19 @@
 import { cn } from "../lib/cn";
+import { SteerSettings } from "./SteerSettings";
 import { Toggle } from "./primitives";
 import { useSettings, type Graphics } from "../lib/settings";
 
-const CHOICES: Array<[Graphics, string]> = [["auto", "Automatic"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]];
+const CHOICES: Array<[Graphics, string]> = [["auto", "Automatic"], ["low", "Performance"], ["medium", "Balanced"], ["high", "High"]];
 
-/** How detailed Kerb Rush looks. Automatic suits almost everyone. */
-export function RaceGraphics() {
+/** How detailed the 3D games look. Automatic suits almost everyone. */
+function RaceGraphics() {
   const { graphics, setGraphics } = useSettings();
   return (
     <div data-testid="race-graphics">
       <div className="font-semibold" id="race-graphics-h">
-        Kerb Rush graphics
+        3D graphics
       </div>
-      <p className="mb-2 text-sm text-ink-3">Automatic picks what runs smoothly on this device.</p>
+      <p className="mb-2 text-sm text-ink-3">For Kerb Rush and Terrace Dash. Automatic picks what runs smoothly on this device.</p>
       <div role="radiogroup" aria-labelledby="race-graphics-h" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {CHOICES.map(([id, label]) => (
           <button
@@ -31,7 +32,34 @@ export function RaceGraphics() {
 }
 
 /** One thumb less to hold down. */
-export function AutoGas() {
+function AutoGas() {
   const { autoGas, setAutoGas } = useSettings();
   return <Toggle checked={autoGas} onChange={setAutoGas} label="Kerb Rush: automatic gas" help="Your car keeps going by itself. You steer, drift and brake." />;
+}
+
+function ShowSpeed() {
+  const { showSpeed, setShowSpeed } = useSettings();
+  return <Toggle checked={showSpeed} onChange={setShowSpeed} label="Show speed numbers" help="Pictures a second and network delay, at the top of Kerb Rush and Terrace Dash. Handy when something feels slow." />;
+}
+function RunPads() {
+  const { runPads, setRunPads } = useSettings();
+  return <Toggle checked={runPads} onChange={setRunPads} label="Terrace Dash: buttons" help="Four buttons under the picture, as well as swipes." />;
+}
+
+/** What a player can change about one of the moving games, or about both, wherever settings are shown. */
+export function PlaySettings({ game }: { game?: "race" | "runner" }) {
+  const { lowData } = useSettings();
+  return (
+    <>
+      {game !== "runner" && (
+        <>
+          <SteerSettings />
+          <AutoGas />
+        </>
+      )}
+      {game !== "race" && <RunPads />}
+      {!lowData && <RaceGraphics />}
+      <ShowSpeed />
+    </>
+  );
 }

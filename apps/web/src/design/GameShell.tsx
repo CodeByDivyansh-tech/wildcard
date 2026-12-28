@@ -384,7 +384,7 @@ export function StageCard({ children, tone = "dark", testId }: { children: React
 
 export function StageButton({ children, onClick, icon, variant = "accent", testId }: { children: ReactNode; onClick: () => void; icon?: IconName; variant?: "accent" | "ghost"; testId?: string }) {
   return (
-    <Button variant={variant === "accent" ? "primary" : "outline"} size="lg" icon={icon} onClick={onClick} data-testid={testId} className={cn("w-full", variant === "ghost" && "!border-white/25 !bg-transparent !text-on-night")}>
+    <Button variant={variant === "accent" ? "primary" : "outline"} size="lg" icon={icon} onClick={onClick} data-testid={testId} className={cn("w-full", variant === "accent" && "!border-transparent !bg-[#f3c65d] !text-[#242824]", variant === "ghost" && "!border-white/25 !bg-transparent !text-on-night")}>
       {children}
     </Button>
   );

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { CAR_MODELS, type CarModel } from "@toli/shared";
 import { PLAYER_COLORS, type PlayerColor } from "../../design/Avatar";
 import { Icon } from "../../design/Icon";
+import { isTouch, SteerSettings } from "../../design/SteerSettings";
 import { cn } from "../../lib/cn";
 import { useRoomClient } from "../../room/RoomProvider";
 import type { Player } from "../../room/types";
@@ -66,6 +67,11 @@ export function CarPicker({ me }: { me: Player }) {
         </div>
         <p className="mt-2 text-sm text-ink-3">All cars drive the same.</p>
       </div>
+      {isTouch() && (
+        <div className="border-t border-line pt-3 sm:col-span-2">
+          <SteerSettings />
+        </div>
+      )}
     </section>
   );
 }

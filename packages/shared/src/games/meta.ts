@@ -56,7 +56,7 @@ export const GAME_INFO: Record<GameId, GameInfo> = {
   imposter: sync({ id: "imposter", name: "Imposter", category: "party", min: 3, max: 12, minutes: 6, mood: "fun", live: true, bots: true, modes: ["online", "party"], difficulty: "Easy to learn" }),
   four: sync({ id: "four", name: "Four in a Row", category: "board", min: 2, max: 2, minutes: 5, mood: "competitive", live: true, bots: true, modes: ["cpu", "local", "online", "party"], difficulty: "Medium" }),
   clash: sync({ id: "clash", name: "Quick Clash", category: "quick", min: 2, max: 12, minutes: 2, mood: "fun", live: true, bots: true, modes: ["cpu", "online", "party"], difficulty: "Easy" }),
-  runner: challenge({ id: "runner", name: "Terrace Dash", category: "arcade", minutes: 3, mood: "competitive", live: true, modes: ["solo", "online", "party"], difficulty: "Medium" }),
+  runner: challenge({ id: "runner", name: "Terrace Dash", category: "arcade", minutes: 3, mood: "competitive", live: true, modes: ["solo", "daily", "online", "party"], difficulty: "Medium" }),
   freecell: challenge({ id: "freecell", name: "FreeCell", category: "puzzle", minutes: 8, mood: "competitive", live: true, modes: ["solo", "daily", "online", "party"], difficulty: "Medium" }),
   memory: challenge({ id: "memory", name: "Memory Match", category: "puzzle", minutes: 2, mood: "fun", live: true, modes: ["solo", "online", "party"], difficulty: "Easy" }),
   tiles: challenge({ id: "tiles", name: "Tile Trio", category: "puzzle", minutes: 4, mood: "both", live: true, modes: ["solo", "online", "party"], difficulty: "Medium" }),

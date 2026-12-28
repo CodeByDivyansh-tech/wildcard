@@ -79,6 +79,7 @@ with sync_playwright() as p:
 
     def ctx(w=390, h=844, mobile=True, label=""):
         c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=mobile, has_touch=mobile, device_scale_factor=2 if mobile else 1)
+        c.add_init_script("try{localStorage.setItem('toli.runPads','1')}catch(e){}")  # these checks press Terrace Dash's optional buttons; swipes are in e2e_terrace_dash.py
         pg = c.new_page()
         pg.on("console", lambda m: m.type == "error" and not any(x in m.text for x in IGNORED) and errors.append(f"[{label}] {m.text}"))
         pg.on("pageerror", lambda e: errors.append(f"[{label}] uncaught: {e}"))

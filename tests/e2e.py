@@ -51,6 +51,7 @@ def main():
 
         def ctx(w=1280, h=820, mobile=False, label=""):
             c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=mobile, has_touch=mobile, device_scale_factor=2 if mobile else 1)
+            c.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
             pg = c.new_page()
             pg.on("console", lambda m: m.type == "error" and not any(x in m.text for x in IGNORED) and console_errors.append(f"[{label}] {m.text}"))
             pg.on("pageerror", lambda e: console_errors.append(f"[{label}] uncaught: {e}"))

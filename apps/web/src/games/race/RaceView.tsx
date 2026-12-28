@@ -5,7 +5,11 @@ import { Avatar } from "../../design/Avatar";
 import { Icon } from "../../design/Icon";
 import { Spinner } from "../../design/primitives";
 import { cn } from "../../lib/cn";
+import { perf } from "../../lib/perf";
 import { useSettings } from "../../lib/settings";
+import { isTouch } from "../../design/SteerSettings";
+import { SpeedMeter } from "../../design/SpeedMeter";
+import { NO_HANDS, PhoneControls, type Hands } from "./PhoneControls";
 import { meadowRestarted, saveBest, useArcade } from "../../lib/arcadeStore";
 import { engine, sfx, useMuted } from "../../lib/sound";
 import { useRoomClient, useServerNow } from "../../room/RoomProvider";
@@ -34,7 +38,10 @@ export const clock = (ms: number) => {
 export function RaceView({ room, match, trial }: { room: Pick<RoomState, "players" | "clockOffset">; match: RaceMatch; trial?: Trial }) {
   const roomClient = useRoomClient();
   const client: RaceLink = trial?.referee ?? roomClient;
-  const { lowData, graphics, autoGas } = useSettings();
+  const { lowData, graphics, autoGas, steer: steerBy, steerSense } = useSettings();
+  const [touch] = useState(isTouch);
+  const byHand = touch && steerBy !== "buttons";
+  const hands = useRef<Hands>({ ...NO_HANDS });
   const [muted] = useMuted();
   const me = room.players.find((p) => p.isYou)!;
   const racing = match.grid.includes(me.id);
@@ -47,6 +54,7 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
   const use3D = !lowData && !failed3D && hasWebGL();
   const offset = useRef(room.clockOffset);
   offset.current = room.clockOffset;
+  const serverNow = useCallback(() => Date.now() + offset.current, []);
   const toGo = useCallback(() => match.goAt - (Date.now() + offset.current), [match.goAt]);
   const fail3D = useCallback(() => setFailed3D(true), []);
 
@@ -69,6 +77,7 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
 
   const reset = useCallback(() => {
     if (racing) store.reset();
+    window.dispatchEvent(new Event("wildcard:center"));
   }, [racing, store]);
 
   // Controls: keyboard + touch write into one ref.
@@ -129,12 +138,17 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
     // The wheel turns quickly but not instantly, so a tap is a small correction.
     const readKeys = () => {
       const k = keys.current;
-      const want = (k.right ? 1 : 0) - (k.left ? 1 : 0);
-      steer.current += (want - steer.current) * (want === 0 ? 0.5 : 0.34);
+      const want = (k.right ? 1 : 0) - (k.left ? 1 : 0), h = hands.current;
+      // Tilting and sliding are already smooth; keys are eased.
+      if (!want && (h.steer || h.gas || h.brake)) steer.current = h.steer;
+      else steer.current += (want - steer.current) * (want === 0 ? 0.5 : 0.34);
       if (Math.abs(steer.current) < 0.02) steer.current = 0;
-      input = { t: k.gas || (live.current.autoGas && !k.brake) ? 1 : 0, b: k.brake ? 1 : 0, s: Math.round(steer.current * 100) / 100, d: k.drift ? 1 : 0 };
+      const auto = live.current.autoGas;
+      // Both sides held together is a drift. With automatic gas the right side is only for drifting.
+      const drift = k.drift || (h.gas && (h.brake || auto)), brake = k.brake || (h.brake && !drift);
+      input = { t: k.gas || h.gas || (auto && !brake) ? 1 : 0, b: brake ? 1 : 0, s: Math.round(steer.current * 100) / 100, d: drift ? 1 : 0 };
     };
-    let raf = 0, last: number | null = null, stuckFor = 0, hitSeen = store.hits.at(-1)?.no ?? 0, atWall = false, vWas = 0;
+    let raf = 0, last: number | null = null, stuckFor = 0, wrote = 0, hitSeen = store.hits.at(-1)?.no ?? 0, atWall = false, vWas = 0;
     const louder = (v: number, near = 1) => {
       sfx.thud(Math.min(1, v / 14) * near);
       if (near === 1) buzz(Math.round(12 + Math.min(1, v / 14) * 34));
@@ -143,12 +157,11 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
       const dt = Math.min(0.25, (now - (last ?? now)) / 1000);
       last = now;
       store.frame(now);
-      const k = keys.current;
       const on = driving();
       if (on && !live.current.muted) {
         engine.start();
         const c = store.pred, side = c ? Race.edge(store.track, c) : 0, moving = c ? Math.abs(c.v) : 0;
-        engine.set(moving / Race.PHYS.maxSpeed, input.t === 1 || k.drift, {
+        engine.set(moving / Race.PHYS.maxSpeed, input.t === 1, {
           kerb: side > 0.86 && side <= 1.02 ? 1 : 0,
           rough: side > 1 ? 1 : 0,
           scrape: c && moving > 3 && Race.atBarrier(store.track, c) ? 1 : 0,
@@ -179,15 +192,19 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
         const t = store.track.tan[car.idx];
         const fwd = Math.sin(car.h) * t.x + Math.cos(car.h) * t.z;
         const wrongWay = fwd < -0.35 && Math.abs(car.v) > 3;
-        stuckFor = on && Math.abs(car.v) < 1.5 && (input.t === 1 || k.drift) ? stuckFor + dt : 0;
+        stuckFor = on && Math.abs(car.v) < 1.5 && input.t === 1 ? stuckFor + dt : 0;
         nextCheckpoint.current = car.next;
+        // Ten times a second is plenty for numbers, and leaves a phone's time to the road.
+        const write = now - wrote > 95;
+        if (write) wrote = now;
         const speed = `${Math.round(Math.abs(store.pose(me.id)?.v ?? car.v) * 3.6)} km/h`;
-        if (speedEl.current && speedEl.current.textContent !== speed) speedEl.current.textContent = speed;
+        if (write && speedEl.current && speedEl.current.textContent !== speed) speedEl.current.textContent = speed;
         const charge = Math.min(1, Math.abs(car.charge) / Race.PHYS.chargeMin);
-        if (chargeEl.current) chargeEl.current.style.transform = `scaleX(${charge.toFixed(2)})`;
+        if (write && chargeEl.current) chargeEl.current.style.transform = `scaleX(${charge.toFixed(2)})`;
         const n = { order: order ?? [], lap: car.lap, ready: charge >= 1, boost: car.boost > 0, wrongWay, off: car.off || stuckFor > 2 };
         setHud((h) => (n.lap === h.lap && n.ready === h.ready && n.boost === h.boost && n.wrongWay === h.wrongWay && n.off === h.off && n.order.join() === h.order.join() ? h : n));
       } else if (order) setHud((h) => (order.join() === h.order.join() ? h : { ...h, order }));
+      perf.network = store.local ? 0 : store.delay;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -320,8 +337,31 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
       )}
 
       {/* Controls */}
-      {racing && !myFinish && <TouchControls keys={keys} onReset={reset} speedEl={speedEl} chargeEl={chargeEl} ready={hud.ready} boost={hud.boost} autoGas={autoGas} onRestart={trial?.onRestart} />}
+      {racing && !myFinish && byHand && (
+        <PhoneControls hands={hands} steer={steerBy} sense={steerSense} autoGas={autoGas} goAt={match.goAt} now={serverNow}>
+          <span className={cn("relative min-w-[78px] overflow-hidden rounded-full px-2.5 py-1 text-center font-display text-sm font-bold whitespace-nowrap tabular", hud.boost ? "bg-marigold text-marigold-ink" : "bg-[#171a1f]/80 text-[#f5f2e9]")}>
+            <span ref={chargeEl} className={cn("absolute inset-0 origin-left", hud.ready ? "bg-marigold/60" : "bg-white/25")} style={{ transform: "scaleX(0)" }} aria-hidden />
+            <span ref={speedEl} className="relative">0 km/h</span>
+          </span>
+          <Pill onClick={reset}>Reset</Pill>
+          {trial && (
+            <Pill onClick={trial.onRestart} testId="trial-restart">
+              Restart
+            </Pill>
+          )}
+        </PhoneControls>
+      )}
+      <SpeedMeter />
+      {racing && !myFinish && !byHand && <TouchControls keys={keys} onReset={reset} speedEl={speedEl} chargeEl={chargeEl} ready={hud.ready} boost={hud.boost} autoGas={autoGas} onRestart={trial?.onRestart} />}
     </div>
+  );
+}
+
+function Pill({ onClick, testId, children }: { onClick: () => void; testId?: string; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="pointer-events-auto h-8 rounded-full bg-[#171a1f]/80 px-3 text-xs font-bold whitespace-nowrap text-[#f5f2e9]" data-testid={testId}>
+      {children}
+    </button>
   );
 }
 
@@ -409,8 +449,11 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
   const d = useMemo(() => pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join("") + "Z", [pts]);
   const dots = useRef<Record<string, SVGCircleElement | null>>({});
   useEffect(() => {
-    let raf = 0;
-    const tick = () => {
+    let raf = 0, last = 0;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (now - last < 62) return; // sixteen times a second: every change here is redrawn over the race
+      last = now;
       for (const r of racers) {
         const p = store.pose(r.id);
         const el = dots.current[r.id];
@@ -419,7 +462,6 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
           el.setAttribute("cy", p.z.toFixed(1));
         }
       }
-      raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);

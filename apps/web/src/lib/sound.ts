@@ -114,6 +114,10 @@ export const sfx = {
     noise(0.07 + k * 0.1, 0.16 * k, 0, 500);
     if (k > 0.55) noise(0.22, 0.05 * k, 0.03, 2600);
   },
+  /** Air going past: a jump, a slide, something that nearly hit you. */
+  whoosh: (v = 1) => noise(0.16 + v * 0.05, 0.035 * v, 0, 700 + v * 500),
+  /** Coins in a row climb a cheerful scale. */
+  coin: (n = 0) => tone(988 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26][Math.min(11, n)] / 12), 0.07, "triangle", 0.045),
   /** Three cards landing: a new hand. */
   deal: () => [0, 1, 2].forEach((i) => noise(0.05, 0.08, i * 0.09, 1600)),
   /** Pool: ball on ball, cushion, pocket, cue strike. */

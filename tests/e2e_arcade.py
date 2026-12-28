@@ -43,6 +43,7 @@ with sync_playwright() as p:
 
     def ctx(w=1280, h=860, mobile=False, label=""):
         c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=mobile, has_touch=mobile)
+        c.add_init_script("try{localStorage.setItem('toli.runPads','1')}catch(e){}")  # these checks press Terrace Dash's optional buttons; swipes are in e2e_terrace_dash.py
         pg = c.new_page()
         pg.on("console", lambda m: m.type == "error" and not any(x in m.text for x in IGNORED) and errors.append(f"[{label}] {m.text}"))
         pg.on("pageerror", lambda e: errors.append(f"[{label}] uncaught: {e}"))
@@ -175,7 +176,7 @@ with sync_playwright() as p:
         pg = ctx(label="detail")
         expect_buttons = {
             "ludo": (["play-cpu", "play-friends", "add-party"], ["play-solo", "play-local", "play-daily"]),
-            "runner": (["play-solo", "play-friends", "add-party"], ["play-cpu", "play-local", "play-daily"]),
+            "runner": (["play-solo", "play-friends", "add-party", "play-daily"], ["play-cpu", "play-local"]),
             "freecell": (["play-solo", "play-daily"], ["play-cpu", "play-local"]),
             "four": (["play-cpu", "play-local", "play-friends"], ["play-solo"]),
             "imposter": (["play-friends", "add-party"], ["play-cpu", "play-solo"]),
