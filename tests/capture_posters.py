@@ -7,7 +7,7 @@ this again.
 Run (servers up, see README): python3 tests/capture_posters.py
 Output: apps/web/public/posters/<game>.webp
 """
-import argparse, io, os, random
+import argparse, io, os, random, subprocess
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
@@ -15,6 +15,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--base", default="http://localhost:3100/")
 ap.add_argument("--chrome", default=os.environ.get("CHROME", "/usr/bin/google-chrome"))
 ap.add_argument("--only", default="")
+ap.add_argument("--drive", type=int, default=1200, help="Kerb Rush: how long to drive before the picture, ms")
 args = ap.parse_args()
 BASE = args.base.rstrip("/") + "/"
 OUT = os.path.join(os.path.dirname(__file__), "..", "apps", "web", "public", "posters")
@@ -41,8 +42,8 @@ def save(png: bytes, gid: str, focus=(0.5, 0.5), ratio=3 / 4, w=480, name=None):
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=args.chrome, args=ARGS)
 
-    def page(w=480, h=760):
-        c = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, is_mobile=w < 600, has_touch=w < 600)
+    def page(w=480, h=760, scale=2):
+        c = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=scale, is_mobile=w < 600, has_touch=w < 600)
         return c.new_page()
 
     def guest(pg, name="Asha"):
@@ -118,17 +119,27 @@ with sync_playwright() as p:
         pg.context.close()
 
     # ---- room games against computer players
-    ROOM = {"ludo": (3, 9000), "race": (3, 11000), "carrom": (1, 9000), "snakes": (3, 12000), "quiz": (3, 7000), "imposter": (3, 4200), "clash": (3, 2600)}
+    ROOM = {"ludo": (3, 9000), "race": (5, 0), "carrom": (1, 9000), "snakes": (3, 12000), "quiz": (3, 7000), "imposter": (3, 4200), "clash": (3, 2600)}
     for gid, (bots, wait) in ROOM.items():
         if not want(gid):
             continue
         pg = page()
+        if gid == "race":
+            pg.context.close()
+            pg = page(scale=1)  # at double size this machine draws the race too slowly to drive in it
+            here = os.path.dirname(os.path.abspath(__file__))
+            track = subprocess.check_output(["npx", "tsx", "-e", "import {Race} from '@toli/shared'; console.log(JSON.stringify(Object.fromEntries(Race.TRACK_IDS.map(id=>[id,{pts:Race.TRACKS[id].pts,tan:Race.TRACKS[id].tan,maxSpeed:40}]))))"], cwd=os.path.join(here, "..", "apps", "server"), text=True)
+            pg.add_init_script(f"localStorage.setItem('toli.graphics', 'high'); window.__track = {track}; " + open(os.path.join(here, "autodriver.js")).read())
         pg.goto(BASE + f"#/game/{gid}")
         pg.click("[data-testid=play-friends]")
         guest(pg)
         pg.wait_for_url("**/create**")
         pg.click("button[type=submit]")
         pg.wait_for_selector("[data-testid=room-code]", timeout=15000)
+        if gid == "race":
+            pg.locator("[data-testid=open-options]").locator("visible=true").first.click()
+            pg.get_by_role("radio", name="Meadow Loop").click()
+            pg.click("[data-testid=options-done]")
         for _ in range(bots):
             pg.locator("[data-testid=add-bot]").locator("visible=true").first.click()
             pg.wait_for_timeout(250)
@@ -136,11 +147,14 @@ with sync_playwright() as p:
         pg.wait_for_url("**/play", timeout=20000)
         pg.wait_for_timeout(wait)
         if gid == "race":
+            # Drive off with the others, so the cover shows a race and not an empty road.
+            pg.wait_for_function("() => { const t = document.querySelector('[data-testid=race-view]')?.innerText.match(/(\\d):(\\d\\d\\.\\d)/); return t && +t[2] > 0; }", timeout=30000)
+            pg.wait_for_timeout(args.drive)
             # The cover is the road and the cars, not the on-screen pedals.
-            pg.add_style_tag(content="[data-testid=game-stage] button, [data-testid=game-stage] [data-control] { visibility: hidden !important; }")
+            pg.add_style_tag(content="[data-testid=race-view] > :not([data-testid=race-3d]) { visibility: hidden !important; }")
             pg.wait_for_timeout(200)
         target = {"carrom": "[data-testid=carrom-fit]", "snakes": "[data-testid=snakes-fit]", "race": "[data-testid=game-stage] canvas"}.get(gid, "[data-testid=game-stage]")
-        focus = {"race": (0.5, 0.6), "ludo": (0.5, 0.45), "quiz": (0.5, 0.2), "imposter": (0.5, 0.15)}.get(gid, (0.5, 0.5))
+        focus = {"race": (0.5, 0.75), "ludo": (0.5, 0.45), "quiz": (0.5, 0.2), "imposter": (0.5, 0.15)}.get(gid, (0.5, 0.5))
         save(pg.locator(target).screenshot(), gid, focus=focus)
         pg.context.close()
     b.close()

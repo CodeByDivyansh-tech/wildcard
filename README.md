@@ -11,7 +11,7 @@ There's no app and no sign-up. A real game server runs every match: dice, turns,
 ## What's in here
 
 ```
-apps/web        React 19 + Vite + Tailwind 4 web app (Three.js / React Three Fiber for 3D)
+apps/web        React 19 + Vite + Tailwind 4 web app (three.js for the 3D race)
 apps/server     Game server: Colyseus 0.18 rooms + Express HTTP API
 packages/shared Game rules, physics and the client/server protocol, used by both
 tests/e2e.py    Browser acceptance tests, Phase 1 (Playwright, several real players)

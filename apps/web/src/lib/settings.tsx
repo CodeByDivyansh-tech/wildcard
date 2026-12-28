@@ -2,12 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { STRINGS, type Lang, type StringKey } from "./strings";
 
 type Theme = "light" | "dark";
+/** How much the 3D race draws. "auto" lets the device decide. */
+export type Graphics = "auto" | "low" | "medium" | "high";
 
 interface Settings {
   theme: Theme;
   toggleTheme: () => void;
   lowData: boolean;
   setLowData: (v: boolean) => void;
+  graphics: Graphics;
+  setGraphics: (g: Graphics) => void;
   lang: Lang;
   setLang: (l: Lang) => void;
   t: (key: StringKey, vars?: Record<string, string | number>) => string;
@@ -33,6 +37,7 @@ function load(key: string): string | null {
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
   const [lowData, setLowDataState] = useState(() => document.documentElement.dataset.lowdata === "1");
+  const [graphics, setGraphics] = useState<Graphics>(() => (["low", "medium", "high"] as const).find((g) => g === load("toli.graphics")) ?? "auto");
   const [lang, setLangState] = useState<Lang>(() => (load("toli.lang") === "hi" ? "hi" : "en"));
 
   useEffect(() => {
@@ -45,6 +50,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     else delete document.documentElement.dataset.lowdata;
     store("toli.lowData", lowData ? "1" : "0");
   }, [lowData]);
+
+  useEffect(() => store("toli.graphics", graphics), [graphics]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -66,11 +73,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       toggleTheme: () => setTheme((x) => (x === "dark" ? "light" : "dark")),
       lowData,
       setLowData: setLowDataState,
+      graphics,
+      setGraphics,
       lang,
       setLang: setLangState,
       t,
     }),
-    [theme, lowData, lang, t],
+    [theme, lowData, graphics, lang, t],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

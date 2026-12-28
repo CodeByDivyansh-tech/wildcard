@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Button, IconButton } from "../design/Button";
 import { Icon, type IconName } from "../design/Icon";
 import { ConnectionPill, Logo, Modal, Toggle } from "../design/primitives";
+import { RaceGraphics } from "../design/RaceGraphics";
 import { useMuted } from "../lib/sound";
 import { cn } from "../lib/cn";
 import { navigate, useRoute } from "../lib/router";
@@ -66,6 +67,7 @@ export function SettingsButton({
             help="Turns off animations and the 3D race view. Useful on slow networks and older phones."
           />
           <SoundToggle />
+          {!s.lowData && <RaceGraphics />}
         </div>
       </Modal>
     </>

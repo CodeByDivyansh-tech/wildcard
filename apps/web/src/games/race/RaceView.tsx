@@ -31,13 +31,18 @@ const clock = (ms: number) => {
  */
 export function RaceView({ room, match }: { room: RoomState; match: RaceMatch }) {
   const client = useRoomClient();
-  const { lowData } = useSettings();
+  const { lowData, graphics } = useSettings();
   const [muted] = useMuted();
   const me = room.players.find((p) => p.isYou)!;
   const racing = match.grid.includes(me.id);
   const store = useMemo(() => new RaceStore(racing ? me.id : null, Race.TRACKS[match.track]), [racing, me.id, match.track]);
   const nextCheckpoint = useRef(1);
-  const use3D = !lowData && hasWebGL();
+  const [failed3D, setFailed3D] = useState(false);
+  const use3D = !lowData && !failed3D && hasWebGL();
+  const offset = useRef(room.clockOffset);
+  offset.current = room.clockOffset;
+  const toGo = useCallback(() => match.goAt - (Date.now() + offset.current), [match.goAt]);
+  const fail3D = useCallback(() => setFailed3D(true), []);
 
   const racers: RacerLook[] = useMemo(
     () =>
@@ -196,7 +201,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
   return (
     <div className="relative h-[calc(100dvh-64px)] w-full overflow-hidden no-callout" style={{ background: LOOKS[match.track].sky }} data-testid="race-view" data-track={match.track}>
       <Suspense fallback={<div className="grid h-full place-items-center"><Spinner size={36} /></div>}>
-        {use3D ? <RaceCanvas3D store={store} racers={racers} follow={follow} nextCheckpoint={nextCheckpoint} trackId={match.track} /> : <RaceCanvas2D store={store} racers={racers} follow={follow} trackId={match.track} />}
+        {use3D ? <RaceCanvas3D store={store} racers={racers} follow={follow} nextCheckpoint={nextCheckpoint} trackId={match.track} graphics={graphics} toGo={toGo} onFail={fail3D} /> : <RaceCanvas2D store={store} racers={racers} follow={follow} trackId={match.track} />}
       </Suspense>
 
       {/* HUD: top */}
@@ -222,7 +227,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       </div>
 
       {/* Standings */}
-      <ol className="pointer-events-none absolute top-24 left-3 hidden flex-col gap-1 sm:flex" aria-label="Positions">
+      <ol className="pointer-events-none absolute top-24 left-3 hidden flex-col gap-1 sm:flex [@media(max-height:480px)]:!hidden" aria-label="Positions">
         {hud.order.slice(0, 8).map((id, i) => {
           const p = room.players.find((x) => x.id === id);
           if (!p) return null;

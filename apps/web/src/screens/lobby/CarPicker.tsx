@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { CAR_MODELS, type CarModel } from "@toli/shared";
 import { PLAYER_COLORS, type PlayerColor } from "../../design/Avatar";
 import { Icon } from "../../design/Icon";
@@ -15,6 +15,10 @@ const CAR_LABEL: Record<CarModel, string> = { sprinter: "Sprinter", buggy: "Bugg
 export function CarPicker({ me }: { me: Player }) {
   const client = useRoomClient();
   const show3D = useDecorative3D();
+  // Fetch the race itself while everyone is still choosing, so it opens at once.
+  useEffect(() => {
+    if (show3D) void import("../../games/race/RaceCanvas3D").catch(() => {});
+  }, [show3D]);
   const set = (model: CarModel, color: PlayerColor) =>
     client.send("car", { model, color });
   return (
