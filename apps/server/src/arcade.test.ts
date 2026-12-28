@@ -272,6 +272,8 @@ describe("challenge rounds over the network", () => {
     expect(r.status).toBe(200);
     const bad = await fetch(`${BASE}/api/plays`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ game: "ludo" }) });
     expect(bad.status).toBe(400); // Ludo has no solo mode
+    const trial = await fetch(`${BASE}/api/plays`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ game: "race" }) });
+    expect(trial.status).toBe(200); // Kerb Rush has its time trial
     const after = ((await (await fetch(`${BASE}/api/stats`)).json()) as Stats).plays.runner;
     expect(after).toBe(before + 1);
   });

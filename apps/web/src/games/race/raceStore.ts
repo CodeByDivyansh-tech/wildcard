@@ -20,6 +20,16 @@ export interface Pose {
   /** Drift charge (signed) and boost left, for the car's lean, sparks and flames. */
   charge: number;
   boost: number;
+  /** Seconds spent in another car's slipstream. */
+  tow: number;
+}
+
+/** Two cars touching: who, and how hard, m/s. */
+export interface Hit {
+  no: number;
+  a: string;
+  b: string;
+  v: number;
 }
 
 type Offset = { x: number; z: number; h: number };
@@ -48,6 +58,13 @@ export class RaceStore {
   controls: () => Race.CarInput | null = () => null;
   /** Called for every step taken, to send its control to the server. */
   onStep: (input: Race.CarInput, q: number, reset: boolean) => void = () => {};
+  /** Called for a step in which the player couldn't drive. */
+  onIdle: () => void = () => {};
+  /** A time trial: the referee is on this device and answers every step at once, so there is no delay to make up for. */
+  local = false;
+  /** The newest bumps. Whoever shows them remembers the last number it saw. */
+  hits: Hit[] = [];
+  private hitNo = 0;
 
   private prev: Race.Car | null = null;
   private history: Step[] = [];
@@ -85,7 +102,10 @@ export class RaceStore {
     this.clock = this.clock === null || Math.abs(seen - this.clock) > 1500 ? seen : Math.max(seen, this.clock - 0.2);
     this.snaps.push(s);
     if (this.snaps.length > 20) this.snaps.shift();
+    for (const [a, b, v] of s.bumps ?? []) this.hits.push({ no: ++this.hitNo, a, b, v });
+    if (this.hits.length > 24) this.hits.splice(0, this.hits.length - 24);
     if (this.me && s.cars[this.me]) this.reconcile(Race.unsnap(s.cars[this.me]), s.acks[this.me] ?? -1);
+    if (this.local) return; // between two steps of our own: `frame` draws it
     // How far our car is ahead of this news: the steps the server hasn't taken yet.
     const lead = this.pred && this.controls() ? this.history.length * STEP_MS + this.acc + s.t - ((this.last ?? now) + this.clock) : 0;
     this.lead = this.lead === null ? Math.min(MAX_LEAD, lead) : this.lead + (Math.min(MAX_LEAD, lead) - this.lead) * 0.06;
@@ -103,7 +123,7 @@ export class RaceStore {
     const at = this.history.find((h) => h.q === ack);
     if (at) this.agreed = { q: ack, car: at.after };
     this.history = this.history.filter((h) => h.q > ack);
-    if (this.agreed && this.agreed.q === ack && same(this.agreed.car, server)) return;
+    if (this.agreed && this.agreed.q === ack && same(this.agreed.car, server)) return void (this.pred.tow = server.tow);
     // The server saw something we couldn't (a bump, a gap in the connection): start from its answer, then replay our newer steps.
     const car = { ...server };
     let prev = { ...server };
@@ -152,7 +172,7 @@ export class RaceStore {
 
   private step() {
     const input = this.controls();
-    if (!input || !this.pred) return;
+    if (!input || !this.pred) return this.onIdle();
     const reset = this.resetNext;
     this.resetNext = false;
     this.q += 1;
@@ -194,7 +214,7 @@ export class RaceStore {
   private mine(): Pose {
     const a = this.prev!, b = this.pred!;
     const f = Math.min(1, this.acc / STEP_MS);
-    return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, h: a.h + angleDiff(b.h, a.h) * f, v: a.v + (b.v - a.v) * f, charge: b.charge, boost: b.boost };
+    return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, h: a.h + angleDiff(b.h, a.h) * f, v: a.v + (b.v - a.v) * f, charge: b.charge, boost: b.boost, tow: b.tow };
   }
 
   private other(id: string): Pose | null {
@@ -202,6 +222,10 @@ export class RaceStore {
     const s = this.snaps[n - 1];
     const c = s.cars[id];
     if (!c) return null;
+    if (this.local) {
+      const p = this.snaps[Math.max(0, n - 2)].cars[id] ?? c, f = Math.min(1, this.acc / STEP_MS);
+      return { x: p[0] + (c[0] - p[0]) * f, z: p[1] + (c[1] - p[1]) * f, h: p[2] + angleDiff(c[2], p[2]) * f, v: p[3] + (c[3] - p[3]) * f, charge: c[7], boost: c[8], tow: 0 };
+    }
     const t = this.at + this.clock! + (this.lead ?? 0) - (this.wasDriving ? 0 : WATCH_DELAY);
     if (t < s.t) {
       let i = n - 1;
@@ -209,7 +233,7 @@ export class RaceStore {
       const a = this.snaps[i], b = this.snaps[Math.min(i + 1, n - 1)];
       const p = a.cars[id] ?? c, q = b.cars[id] ?? c;
       const f = a === b ? 0 : Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t)));
-      return { x: p[0] + (q[0] - p[0]) * f, z: p[1] + (q[1] - p[1]) * f, h: p[2] + angleDiff(q[2], p[2]) * f, v: p[3] + (q[3] - p[3]) * f, charge: q[7], boost: q[8] };
+      return { x: p[0] + (q[0] - p[0]) * f, z: p[1] + (q[1] - p[1]) * f, h: p[2] + angleDiff(q[2], p[2]) * f, v: p[3] + (q[3] - p[3]) * f, charge: q[7], boost: q[8], tow: q[9] };
     }
     // Carry on the way it was going: same speed, same turn.
     const ahead = Math.min(MAX_AHEAD, t - s.t) / 1000;
@@ -220,7 +244,7 @@ export class RaceStore {
     const turn = jumped ? 0 : Math.max(-3, Math.min(3, angleDiff(c[2], p[2]) / gap));
     const speedUp = jumped ? 0 : Math.max(-20, Math.min(20, (c[3] - p[3]) / gap));
     const mid = c[2] + (turn * ahead) / 2, dist = (c[3] + (speedUp * ahead) / 2) * ahead;
-    return { x: c[0] + Math.sin(mid) * dist, z: c[1] + Math.cos(mid) * dist, h: c[2] + turn * ahead, v: c[3] + speedUp * ahead, charge: c[7], boost: c[8] };
+    return { x: c[0] + Math.sin(mid) * dist, z: c[1] + Math.cos(mid) * dist, h: c[2] + turn * ahead, v: c[3] + speedUp * ahead, charge: c[7], boost: c[8], tow: c[9] };
   }
 
   /** Where to draw car `id` in this frame. */
@@ -230,7 +254,7 @@ export class RaceStore {
 }
 
 function same(a: Race.Car, b: Race.Car) {
-  return Math.hypot(a.x - b.x, a.z - b.z) < 0.06 && Math.abs(angleDiff(a.h, b.h)) < 0.004 && Math.abs(a.v - b.v) < 0.06 && Math.abs(a.charge - b.charge) < 0.02 && Math.abs(a.boost - b.boost) < 0.02 && a.lap === b.lap && a.next === b.next;
+  return Math.hypot(a.x - b.x, a.z - b.z) < 0.06 && Math.abs(angleDiff(a.h, b.h)) < 0.004 && Math.abs(a.v - b.v) < 0.06 && Math.abs(a.charge - b.charge) < 0.02 && Math.abs(a.boost - b.boost) < 0.02 && a.lap === b.lap && a.next === b.next && (a.tow >= Race.PHYS.towTime) === (b.tow >= Race.PHYS.towTime);
 }
 
 export function angleDiff(a: number, b: number) {

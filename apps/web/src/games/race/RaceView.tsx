@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Race } from "@toli/shared";
+import { buzz } from "../../lib/motion";
 import { Avatar } from "../../design/Avatar";
 import { Icon } from "../../design/Icon";
 import { Spinner } from "../../design/primitives";
 import { cn } from "../../lib/cn";
 import { useSettings } from "../../lib/settings";
-import { saveBest, useArcade } from "../../lib/arcadeStore";
+import { meadowRestarted, saveBest, useArcade } from "../../lib/arcadeStore";
 import { engine, sfx, useMuted } from "../../lib/sound";
 import { useRoomClient, useServerNow } from "../../room/RoomProvider";
 import type { RaceMatch, RoomState } from "../../room/types";
@@ -13,13 +14,14 @@ import { hasWebGL } from "../../three/support";
 import { LOOKS } from "./looks";
 import { RaceStore } from "./raceStore";
 import type { RacerLook } from "./RaceCanvas3D";
+import { GHOST, type RaceLink, type Referee } from "./trial";
 
 const RaceCanvas3D = lazy(() => import("./RaceCanvas3D"));
 const RaceCanvas2D = lazy(() => import("./RaceCanvas2D"));
 
 const ORD = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
 const NO_KEYS: Keys = { left: false, right: false, gas: false, brake: false, drift: false };
-const clock = (ms: number) => {
+export const clock = (ms: number) => {
   const m = Math.floor(Math.max(0, ms) / 60000);
   const s = (Math.max(0, ms) % 60000) / 1000;
   return `${m}:${s.toFixed(1).padStart(4, "0")}`;
@@ -29,13 +31,17 @@ const clock = (ms: number) => {
  * Kerb Rush: the race screen. Your phone sends only controls; positions,
  * laps, checkpoints and the finishing order all come from the server.
  */
-export function RaceView({ room, match }: { room: RoomState; match: RaceMatch }) {
-  const client = useRoomClient();
-  const { lowData, graphics } = useSettings();
+export function RaceView({ room, match, trial }: { room: Pick<RoomState, "players" | "clockOffset">; match: RaceMatch; trial?: Trial }) {
+  const roomClient = useRoomClient();
+  const client: RaceLink = trial?.referee ?? roomClient;
+  const { lowData, graphics, autoGas } = useSettings();
   const [muted] = useMuted();
   const me = room.players.find((p) => p.isYou)!;
   const racing = match.grid.includes(me.id);
   const store = useMemo(() => new RaceStore(racing ? me.id : null, Race.TRACKS[match.track]), [racing, me.id, match.track]);
+  store.local = !!trial;
+  store.onIdle = () => client.idle?.();
+  const follow = racing ? me.id : null;
   const nextCheckpoint = useRef(1);
   const [failed3D, setFailed3D] = useState(false);
   const use3D = !lowData && !failed3D && hasWebGL();
@@ -48,7 +54,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
     () =>
       match.grid.map((id) => {
         const p = room.players.find((x) => x.id === id);
-        return { id, model: p?.car.model ?? "sprinter", color: p?.car.color ?? 1, name: p?.name ?? "—" };
+        return { id, model: p?.car.model ?? "sprinter", color: p?.car.color ?? 1, name: p?.name ?? "—", ghost: id === GHOST };
       }),
     // The grid and the cars don't change during a race.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -105,8 +111,9 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
   }, [reset]);
 
   // Read the controls, drive our car and send each step to the server.
-  const live = useRef({ stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: false, muted });
-  live.current = { stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: match.finishers.some((f) => f.id === me.id), muted };
+  const live = useRef({ stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: false, muted, autoGas });
+  const over = useCallback(() => live.current.finished, []);
+  live.current = { stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: match.finishers.some((f) => f.id === me.id), muted, autoGas };
   useEffect(() => {
     const driving = () => {
       const l = live.current;
@@ -125,9 +132,13 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       const want = (k.right ? 1 : 0) - (k.left ? 1 : 0);
       steer.current += (want - steer.current) * (want === 0 ? 0.5 : 0.34);
       if (Math.abs(steer.current) < 0.02) steer.current = 0;
-      input = { t: k.gas ? 1 : 0, b: k.brake ? 1 : 0, s: Math.round(steer.current * 100) / 100, d: k.drift ? 1 : 0 };
+      input = { t: k.gas || (live.current.autoGas && !k.brake) ? 1 : 0, b: k.brake ? 1 : 0, s: Math.round(steer.current * 100) / 100, d: k.drift ? 1 : 0 };
     };
-    let raf = 0, last: number | null = null, stuckFor = 0;
+    let raf = 0, last: number | null = null, stuckFor = 0, hitSeen = store.hits.at(-1)?.no ?? 0, atWall = false, vWas = 0;
+    const louder = (v: number, near = 1) => {
+      sfx.thud(Math.min(1, v / 14) * near);
+      if (near === 1) buzz(Math.round(12 + Math.min(1, v / 14) * 34));
+    };
     const tick = (now: number) => {
       const dt = Math.min(0.25, (now - (last ?? now)) / 1000);
       last = now;
@@ -136,8 +147,31 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       const on = driving();
       if (on && !live.current.muted) {
         engine.start();
-        engine.set(Math.min(1, Math.abs(store.pred?.v ?? 0) / Race.PHYS.maxSpeed), k.gas || k.drift);
+        const c = store.pred, side = c ? Race.edge(store.track, c) : 0, moving = c ? Math.abs(c.v) : 0;
+        engine.set(moving / Race.PHYS.maxSpeed, input.t === 1 || k.drift, {
+          kerb: side > 0.86 && side <= 1.02 ? 1 : 0,
+          rough: side > 1 ? 1 : 0,
+          scrape: c && moving > 3 && Race.atBarrier(store.track, c) ? 1 : 0,
+          tow: Math.min(1, c?.tow ?? 0),
+        });
       } else engine.set(0, false);
+      // Bumps the server saw. Your own you hear and feel; ones close by you only hear.
+      for (const h of store.hits) {
+        if (h.no <= hitSeen) continue;
+        hitSeen = h.no;
+        if (h.a === me.id || h.b === me.id) louder(h.v);
+        else {
+          const a = store.pose(h.a), b = store.pose(follow ?? store.latest()?.order[0] ?? "");
+          const far = a && b ? Math.hypot(a.x - b.x, a.z - b.z) : 99;
+          if (far < 40) louder(h.v, 0.5 * (1 - far / 40));
+        }
+      }
+      if (store.pred && on) {
+        const wall = Race.atBarrier(store.track, store.pred);
+        if (wall && !atWall && vWas > 7) louder(vWas * 0.6);
+        atWall = wall;
+        vWas = Math.abs(store.pred.v);
+      }
 
       const car = store.pred;
       const order = store.latest()?.order;
@@ -145,7 +179,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
         const t = store.track.tan[car.idx];
         const fwd = Math.sin(car.h) * t.x + Math.cos(car.h) * t.z;
         const wrongWay = fwd < -0.35 && Math.abs(car.v) > 3;
-        stuckFor = on && Math.abs(car.v) < 1.5 && (k.gas || k.drift) ? stuckFor + dt : 0;
+        stuckFor = on && Math.abs(car.v) < 1.5 && (input.t === 1 || k.drift) ? stuckFor + dt : 0;
         nextCheckpoint.current = car.next;
         const speed = `${Math.round(Math.abs(store.pose(me.id)?.v ?? car.v) * 3.6)} km/h`;
         if (speedEl.current && speedEl.current.textContent !== speed) speedEl.current.textContent = speed;
@@ -161,7 +195,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       cancelAnimationFrame(raf);
       engine.stop();
     };
-  }, [client, store, racing, me.id]);
+  }, [client, store, racing, me.id, follow]);
 
   // A drift that's ready, and the push when you let go.
   const was = useRef({ ready: false, boost: false });
@@ -196,18 +230,17 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
 
   const myFinish = match.finishers.find((f) => f.id === me.id);
   const myPos = hud.order.indexOf(me.id) + 1;
-  const follow = racing ? me.id : null;
 
   return (
-    <div className="relative h-[calc(100dvh-64px)] w-full overflow-hidden no-callout" style={{ background: LOOKS[match.track].sky }} data-testid="race-view" data-track={match.track}>
+    <div className="relative h-[calc(100dvh-64px)] w-full overflow-hidden no-callout" style={{ background: LOOKS[Race.placeOf(match.track)].sky }} data-testid="race-view" data-track={match.track}>
       <Suspense fallback={<div className="grid h-full place-items-center"><Spinner size={36} /></div>}>
-        {use3D ? <RaceCanvas3D store={store} racers={racers} follow={follow} nextCheckpoint={nextCheckpoint} trackId={match.track} graphics={graphics} toGo={toGo} onFail={fail3D} /> : <RaceCanvas2D store={store} racers={racers} follow={follow} trackId={match.track} />}
+        {use3D ? <RaceCanvas3D store={store} racers={racers} follow={follow} nextCheckpoint={nextCheckpoint} trackId={match.track} graphics={graphics} toGo={toGo} over={over} onFail={fail3D} /> : <RaceCanvas2D store={store} racers={racers} follow={follow} trackId={match.track} />}
       </Suspense>
 
       {/* HUD: top */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3 sm:p-4">
         <div className="flex gap-2">
-          {racing && (
+          {racing && !trial && (
             <HudBox label="Pos">
               <span data-testid="race-pos">{myFinish ? ORD(match.finishers.findIndex((f) => f.id === me.id) + 1) : myPos ? ORD(myPos) : "–"}</span>
               <span className="text-sm text-ink-3">/{match.grid.length}</span>
@@ -220,14 +253,19 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
             </HudBox>
           )}
           <HudBox label="Time">
-            <span className="tabular">{myFinish ? clock(myFinish.ms) : <RaceClock from={match.goAt} offset={room.clockOffset} />}</span>
+            <span className="tabular">{myFinish ? clock(myFinish.ms) : trial ? <TrialClock referee={trial.referee} /> : <RaceClock from={match.goAt} offset={room.clockOffset} />}</span>
           </HudBox>
+          {trial?.referee.hasGhost && (
+            <HudBox label="Gap">
+              <Gap referee={trial.referee} />
+            </HudBox>
+          )}
         </div>
         <MiniMap store={store} racers={racers} me={me.id} />
       </div>
 
       {/* Standings */}
-      <ol className="pointer-events-none absolute top-24 left-3 hidden flex-col gap-1 sm:flex [@media(max-height:480px)]:!hidden" aria-label="Positions">
+      <ol className={cn("pointer-events-none absolute top-24 left-3 hidden flex-col gap-1 [@media(max-height:480px)]:!hidden", !trial && "sm:flex")} aria-label="Positions">
         {hud.order.slice(0, 8).map((id, i) => {
           const p = room.players.find((x) => x.id === id);
           if (!p) return null;
@@ -243,7 +281,7 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       </ol>
 
       {/* Countdown */}
-      {(match.stage === "countdown" || Date.now() + room.clockOffset - match.goAt < 3000) && <Countdown goAt={match.goAt} offset={room.clockOffset} name={Race.TRACK_NAMES[match.track]} best={racing ? best?.label : undefined} />}
+      {(match.stage === "countdown" || Date.now() + room.clockOffset - match.goAt < 3000) && <Countdown goAt={match.goAt} offset={room.clockOffset} name={Race.TRACK_NAMES[match.track]} best={racing ? best?.label : undefined} note={racing && !best && match.track === "meadow" && meadowRestarted() ? "New S-bend, so best laps start again here" : undefined} />}
 
       {/* Warnings */}
       {racing && !myFinish && match.stage === "racing" && (hud.wrongWay || hud.off) && (
@@ -259,7 +297,8 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       )}
 
       {/* Finish */}
-      {myFinish && (
+      {myFinish && trial?.finish}
+      {myFinish && !trial && (
         <div className="pointer-events-none absolute inset-x-0 top-1/4 flex justify-center px-4">
           <div className="anim-pop rounded-[24px] bg-[#171a1f]/92 px-6 py-5 text-center text-[#f5f2e9] shadow-3">
             <div className="eyebrow !text-accent">Finished</div>
@@ -281,9 +320,16 @@ export function RaceView({ room, match }: { room: RoomState; match: RaceMatch })
       )}
 
       {/* Controls */}
-      {racing && !myFinish && <TouchControls keys={keys} onReset={reset} speedEl={speedEl} chargeEl={chargeEl} ready={hud.ready} boost={hud.boost} />}
+      {racing && !myFinish && <TouchControls keys={keys} onReset={reset} speedEl={speedEl} chargeEl={chargeEl} ready={hud.ready} boost={hud.boost} autoGas={autoGas} onRestart={trial?.onRestart} />}
     </div>
   );
+}
+
+/** A time trial: the referee on this device, and what to show at the end. */
+export interface Trial {
+  referee: Referee;
+  finish: React.ReactNode;
+  onRestart: () => void;
 }
 
 function HudBox({ label, children }: { label: string; children: React.ReactNode }) {
@@ -299,11 +345,34 @@ function HudBox({ label, children }: { label: string; children: React.ReactNode 
 function RaceClock({ from, offset }: { from: number; offset: number }) {
   return <>{clock(useServerNow(offset, 100) - from)}</>;
 }
+/** The trial's own clock counts the steps driven, so a phone that stutters or a hidden tab can't cost you time. */
+function useTicking(ms: number) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => tick((n) => n + 1), ms);
+    return () => window.clearInterval(id);
+  }, [ms]);
+}
+function TrialClock({ referee }: { referee: Referee }) {
+  useTicking(100);
+  return <>{clock(referee.me.ms)}</>;
+}
+/** How far ahead of (−) or behind (+) your best run you are, at this spot on the circuit. */
+function Gap({ referee }: { referee: Referee }) {
+  useTicking(250);
+  const g = referee.gap() ?? 0;
+  return (
+    <span className={cn("tabular", g < -0.04 ? "text-accent" : g > 0.04 && "text-marigold")} data-testid="trial-gap">
+      {g > 0.04 ? "+" : g < -0.04 ? "−" : ""}
+      {Math.abs(g).toFixed(1)}
+    </span>
+  );
+}
 function SecondsLeft({ until, offset }: { until: number; offset: number }) {
   return <>{Math.max(0, Math.ceil((until - useServerNow(offset, 200)) / 1000))}</>;
 }
 
-function Countdown({ goAt, offset, name, best }: { goAt: number; offset: number; name: string; best?: string }) {
+function Countdown({ goAt, offset, name, best, note }: { goAt: number; offset: number; name: string; best?: string; note?: string }) {
   const toGo = goAt - useServerNow(offset, 50);
   const n = toGo > 0 ? Math.ceil(toGo / 1000) : 0;
   const last = useRef<number | null>(null);
@@ -324,6 +393,7 @@ function Countdown({ goAt, offset, name, best }: { goAt: number; offset: number;
         <p className="absolute top-[24%] rounded-control bg-[#171a1f]/88 px-4 py-2 text-center font-display text-xl font-extrabold text-[#f5f2e9]" data-testid="race-track">
           {name}
           {best && <span className="block font-sans text-sm font-semibold text-[#cdc9bf]">Your best lap: {best}</span>}
+          {note && <span className="block font-sans text-sm font-semibold text-[#cdc9bf]">{note}</span>}
         </p>
       )}
     </div>
@@ -355,7 +425,7 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
     return () => cancelAnimationFrame(raf);
   }, [store, racers]);
   return (
-    <svg viewBox={`${box.minX} ${box.minZ} ${box.maxX - box.minX} ${box.maxZ - box.minZ}`} className="h-[84px] w-[110px] rounded-[14px] bg-[#171a1f]/88 p-1.5 sm:h-[110px] sm:w-[144px]" aria-hidden>
+    <svg viewBox={`${box.minX} ${box.minZ} ${box.maxX - box.minX} ${box.maxZ - box.minZ}`} className="h-[84px] w-[110px] rounded-[14px] bg-[#171a1f]/88 p-1.5 sm:h-[110px] sm:w-[144px]" data-testid="mini-map" aria-hidden>
       <path d={d} fill="none" stroke="#464e5b" strokeWidth={14} strokeLinejoin="round" />
       <path d={d} fill="none" stroke="#cdc9bf" strokeWidth={2} strokeLinejoin="round" />
       {racers.map((r) => (
@@ -365,7 +435,8 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
             dots.current[r.id] = el;
           }}
           r={r.id === me ? 7 : 5}
-          fill={`var(--p${r.color})`}
+          fill={r.ghost ? "#dfeaf5" : `var(--p${r.color})`}
+          opacity={r.ghost ? 0.7 : 1}
           stroke={r.id === me ? "#d5fa57" : "#171a1f"}
           strokeWidth={r.id === me ? 3 : 2}
         />
@@ -377,7 +448,7 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
 type Keys = { left: boolean; right: boolean; gas: boolean; brake: boolean; drift: boolean };
 
 /** Big thumb controls. Each button tracks its own finger, so steering and gas work together. */
-function TouchControls({ keys, onReset, speedEl, chargeEl, ready, boost }: { keys: React.MutableRefObject<Keys>; onReset: () => void; speedEl: RefObject<HTMLSpanElement | null>; chargeEl: RefObject<HTMLSpanElement | null>; ready: boolean; boost: boolean }) {
+function TouchControls({ keys, onReset, speedEl, chargeEl, ready, boost, autoGas, onRestart }: { keys: React.MutableRefObject<Keys>; onReset: () => void; speedEl: RefObject<HTMLSpanElement | null>; chargeEl: RefObject<HTMLSpanElement | null>; ready: boolean; boost: boolean; autoGas: boolean; onRestart?: () => void }) {
   const hold = (k: keyof Keys, label: string, icon: React.ReactNode, cls: string) => (
     <button
       type="button"
@@ -413,7 +484,7 @@ function TouchControls({ keys, onReset, speedEl, chargeEl, ready, boost }: { key
         {hold("left", "Steer left", <Icon name="chevronLeft" size={34} />, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[78px] min-[420px]:w-[78px] sm:h-20 sm:w-20")}
         {hold("right", "Steer right", <Icon name="chevronRight" size={34} />, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[78px] min-[420px]:w-[78px] sm:h-20 sm:w-20")}
       </div>
-      <div className="flex flex-col items-center gap-2 max-[639px]:absolute max-[639px]:bottom-full max-[639px]:left-1/2 max-[639px]:-translate-x-1/2 max-[639px]:flex-row">
+      <div className="flex flex-col items-center gap-2 max-[639px]:absolute max-[639px]:bottom-full max-[639px]:left-1/2 max-[639px]:-translate-x-1/2 max-[639px]:flex-row [@media(max-height:480px)]:flex-row">
         <span className={cn("relative min-w-[78px] overflow-hidden rounded-full px-2.5 py-1 text-center font-display text-sm font-bold whitespace-nowrap tabular", boost ? "bg-marigold text-marigold-ink" : "bg-[#171a1f]/80 text-[#f5f2e9]")}>
           <span ref={chargeEl} className={cn("absolute inset-0 origin-left", ready ? "bg-marigold/60" : "bg-white/25")} style={{ transform: "scaleX(0)" }} aria-hidden />
           <span ref={speedEl} className="relative">0 km/h</span>
@@ -421,13 +492,18 @@ function TouchControls({ keys, onReset, speedEl, chargeEl, ready, boost }: { key
         <button type="button" onClick={onReset} className="pointer-events-auto rounded-full bg-[#171a1f]/80 px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#f5f2e9]">
           Reset
         </button>
+        {onRestart && (
+          <button type="button" onClick={onRestart} className="pointer-events-auto rounded-full bg-[#171a1f]/80 px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#f5f2e9]" data-testid="trial-restart">
+            Restart
+          </button>
+        )}
       </div>
       <div className="flex items-end gap-1.5 min-[420px]:gap-2.5">
         <div className="flex flex-col gap-1.5 min-[420px]:gap-2.5 [@media(max-height:480px)]:flex-row">
         {hold("drift", "Drift", <span className="font-display text-sm font-extrabold">DRIFT</span>, cn("h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]", ready && "!bg-marigold !text-marigold-ink"))}
         {hold("brake", "Brake", <span className="font-display text-sm font-extrabold">BRAKE</span>, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]")}
         </div>
-        {hold("gas", "Accelerate", <span className="font-display text-sm font-extrabold">GAS</span>, "h-[72px] w-[60px] min-[360px]:h-[84px] min-[360px]:w-[70px] !bg-accent !text-accent-ink data-[on]:!bg-accent min-[420px]:h-[96px] min-[420px]:w-[84px] sm:h-24 sm:w-24")}
+        {!autoGas && hold("gas", "Accelerate", <span className="font-display text-sm font-extrabold">GAS</span>, "h-[72px] w-[60px] min-[360px]:h-[84px] min-[360px]:w-[70px] !bg-accent !text-accent-ink data-[on]:!bg-accent min-[420px]:h-[96px] min-[420px]:w-[84px] sm:h-24 sm:w-24")}
       </div>
     </div>
   );

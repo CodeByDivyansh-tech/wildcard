@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CAR_MODELS, EMOJIS, QUICK_LINES, type ClientMessage } from "@toli/shared";
+import { CAR_MODELS, EMOJIS, QUICK_LINES, Race, type ClientMessage } from "@toli/shared";
 
 /** Every client message is checked against this before the room looks at it. */
 export const gameId = z.enum(["ludo", "race", "pool", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf", "draw"]);
@@ -28,7 +28,7 @@ export const clientMessage = z.discriminatedUnion("type", [
     settings: z.object({
       ludoTokens: z.union([z.literal(2), z.literal(4)]).optional(),
       botLevel: z.enum(["easy", "medium", "hard"]).optional(),
-      raceTrack: z.enum(["random", "meadow", "harbour", "dunes"]).optional(),
+      raceTrack: z.enum(["random", ...Race.TRACK_IDS] as ["random", ...Race.TrackId[]]).optional(),
       raceLaps: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
       quizCategories: z.array(quizCat).min(1).max(6).optional(),
       quizRounds: z.union([z.literal(5), z.literal(8), z.literal(10)]).optional(),

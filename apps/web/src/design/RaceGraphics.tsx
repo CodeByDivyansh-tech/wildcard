@@ -1,4 +1,5 @@
 import { cn } from "../lib/cn";
+import { Toggle } from "./primitives";
 import { useSettings, type Graphics } from "../lib/settings";
 
 const CHOICES: Array<[Graphics, string]> = [["auto", "Automatic"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]];
@@ -27,4 +28,10 @@ export function RaceGraphics() {
       </div>
     </div>
   );
+}
+
+/** One thumb less to hold down. */
+export function AutoGas() {
+  const { autoGas, setAutoGas } = useSettings();
+  return <Toggle checked={autoGas} onChange={setAutoGas} label="Kerb Rush: automatic gas" help="Your car keeps going by itself. You steer, drift and brake." />;
 }

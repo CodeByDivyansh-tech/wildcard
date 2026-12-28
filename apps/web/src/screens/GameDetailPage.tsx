@@ -121,6 +121,7 @@ export function GameDetailPage({ id }: { id: GameId }) {
                         <Segmented label="Computer difficulty" options={["easy", "medium", "hard"] as const} value={level} onChange={setLevel} format={(v) => v[0].toUpperCase() + v.slice(1)} />
                       </Way>
                     )}
+                    {has("trial") && <Way icon="clock" title="Time trial" body="Three laps alone against your own best run" onClick={() => navigate(`/arcade/${id}`)} testid="play-trial" />}
                     {has("local") && <Way icon="refresh" title="Share one phone" body="Two people, taking turns" onClick={() => navigate(`/arcade/${id}?local=1`)} testid="play-local" />}
                     {has("daily") && <Way icon="clock" title="Today's deal" body="The same cards for everyone today" onClick={() => navigate(`/arcade/${id}?daily=1`)} testid="play-daily" />}
                     {has("party") && <Way icon="trophy" title={`Add to a ${t("partyShort")}`} body="Play it as one round of several" onClick={() => navigate(`/party?add=${id}`)} testid="add-party" />}

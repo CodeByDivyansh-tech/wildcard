@@ -236,9 +236,9 @@ export class Wheels {
   private rims: THREE.InstancedMesh;
   private m = new THREE.Matrix4();
   private spinM = new THREE.Matrix4();
-  constructor(scene: THREE.Object3D, count: number, shadows: boolean, mirror: THREE.Texture | null = null) {
-    this.tyres = new THREE.InstancedMesh(tyreGeo, finish({ color: "#17171a", roughness: 0.92 }, mirror), count);
-    this.rims = new THREE.InstancedMesh(rimGeo, finish({ color: mirror ? "#7f868d" : "#b9bec4", metalness: 1, roughness: 0.28, side: THREE.DoubleSide }, mirror), count);
+  constructor(scene: THREE.Object3D, count: number, shadows: boolean, mirror: THREE.Texture | null = null, ghost?: THREE.Material) {
+    this.tyres = new THREE.InstancedMesh(tyreGeo, ghost ?? finish({ color: "#17171a", roughness: 0.92 }, mirror), count);
+    this.rims = new THREE.InstancedMesh(rimGeo, ghost ?? finish({ color: mirror ? "#7f868d" : "#b9bec4", metalness: 1, roughness: 0.28, side: THREE.DoubleSide }, mirror), count);
     this.tyres.castShadow = shadows;
     for (const x of [this.tyres, this.rims]) {
       x.frustumCulled = false;
@@ -321,3 +321,18 @@ export function makeCar(o: CarOptions) {
   return { group, body, tail, wheels: s.wheels, exhaust: s.exhaust };
 }
 export type Car = ReturnType<typeof makeCar>;
+
+/** Turn a car into the ghost of one: a single pale, see-through material and no numbers or shadow. */
+export function haunt(car: Car, skin: THREE.Material) {
+  for (const x of [...car.body.children] as THREE.Mesh[]) {
+    const m = x.material as THREE.MeshStandardMaterial;
+    if (m.map) {
+      m.map.dispose();
+      x.geometry.dispose();
+      car.body.remove(x);
+    }
+    m.dispose();
+    x.material = skin;
+    x.castShadow = false;
+  }
+}

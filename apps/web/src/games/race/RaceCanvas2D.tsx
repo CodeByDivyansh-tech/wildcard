@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef } from "react";
 import { Race } from "@toli/shared";
 import { PLAYER_HEX } from "../../three/colors";
+import { prefersReducedMotion } from "../../three/support";
 import { LOOKS } from "./looks";
 import type { RacerLook } from "./RaceCanvas3D";
 import type { RaceStore } from "./raceStore";
@@ -15,8 +16,9 @@ export default memo(function RaceCanvas2D({ store, racers, follow, trackId }: { 
   useEffect(() => {
     const c = ref.current!;
     const g = c.getContext("2d")!;
-    const look = LOOKS[trackId];
+    const look = LOOKS[Race.placeOf(trackId)];
     let raf = 0;
+    const calm = prefersReducedMotion();
     const draw = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = c.clientWidth, h = c.clientHeight;
@@ -86,7 +88,16 @@ export default memo(function RaceCanvas2D({ store, racers, follow, trackId }: { 
         const p = store.pose(r.id);
         if (!p) continue;
         g.save();
+        if (r.ghost) g.globalAlpha = me ? 0.45 * Math.min(1, Math.hypot(p.x - me.x, p.z - me.z) / 4) : 0.45;
         g.translate(p.x, p.z);
+        // In a slipstream: the air streaming past.
+        if (r.id === id && p.tow > 0.2 && !calm) {
+          g.save();
+          g.rotate(-p.h);
+          g.fillStyle = `rgba(255,255,255,${(0.35 * Math.min(1, p.tow)).toFixed(2)})`;
+          for (const [x, k] of [[-1.7, 0], [1.7, 0.4], [-2.2, 0.7], [2.3, 0.2]]) g.fillRect(x, 5 - (((performance.now() / 260 + k) % 1) * 11), 0.12, 2.4);
+          g.restore();
+        }
         g.rotate(-p.h - Math.sign(p.charge) * Math.min(0.4, 0.15 + Math.abs(p.charge) * 0.2));
         if (p.boost > 0) {
           g.fillStyle = "#ffb52b";
@@ -98,15 +109,32 @@ export default memo(function RaceCanvas2D({ store, racers, follow, trackId }: { 
         }
         g.fillStyle = "#171a1f";
         g.fillRect(-1.1, -1.6, 2.2, 3.2);
-        g.fillStyle = PLAYER_HEX[r.color] ?? "#ff765e";
+        g.fillStyle = r.ghost ? "#dfeaf5" : PLAYER_HEX[r.color] ?? "#ff765e";
         g.fillRect(-0.9, -1.4, 1.8, 2.8);
         g.fillStyle = "#171a1f";
         g.fillRect(-0.6, -0.3, 1.2, 0.9);
         g.restore();
       }
+      // Where cars have just touched.
+      const now = performance.now();
+      for (const h of store.hits) {
+        if (!seen.has(h.no)) seen.set(h.no, now);
+        const age = (now - seen.get(h.no)!) / 260, a = store.pose(h.a), b = store.pose(h.b);
+        if (age > 1 || !a || !b) continue;
+        g.strokeStyle = `rgba(255,214,140,${(1 - age).toFixed(2)})`;
+        g.lineWidth = 0.3;
+        g.beginPath();
+        for (let i = 0; i < 7; i++) {
+          const w = (i / 7) * Math.PI * 2 + h.no, r = 0.8 + age * (1.2 + h.v * 0.12);
+          g.moveTo((a.x + b.x) / 2 + Math.cos(w) * r, (a.z + b.z) / 2 + Math.sin(w) * r);
+          g.lineTo((a.x + b.x) / 2 + Math.cos(w) * (r + 0.9), (a.z + b.z) / 2 + Math.sin(w) * (r + 0.9));
+        }
+        g.stroke();
+      }
       g.restore();
       raf = requestAnimationFrame(draw);
     };
+    const seen = new Map<number, number>(store.hits.map((h) => [h.no, -1e9]));
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
   }, [store, racers, follow, trackId]);

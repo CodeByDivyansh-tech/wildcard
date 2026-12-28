@@ -6,7 +6,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Race, type CarModel } from "@toli/shared";
 import { angleDiff, type RaceStore } from "../raceStore";
-import { makeCar, Wheels, type Car } from "./cars";
+import { haunt, makeCar, Wheels, type Car } from "./cars";
 import { PLACES } from "./places";
 import type { Level } from "./quality";
 import { blades, glow, leaves, puff, ribbedSteel, ripples, seeded, setSharpness, sign, sky, speckle, surface } from "./surfaces";
@@ -16,11 +16,13 @@ export interface WorldOptions {
   store: RaceStore;
   trackId: Race.TrackId;
   level: Level;
-  racers: Array<{ id: string; model: CarModel; color: number }>;
+  racers: Array<{ id: string; model: CarModel; color: number; ghost?: boolean }>;
   /** Whose car the camera follows; null = the leader. */
   follow: () => string | null;
   /** Milliseconds until GO; negative once the race is on. */
   toGo: () => number;
+  /** The player has finished: the camera goes round the car. */
+  over: () => boolean;
   /** The checkpoint this player needs next. */
   next: () => number;
   /** No graphics chip: every pixel is worked out by the processor, so draw far fewer of them. */
@@ -61,8 +63,9 @@ const PLAIN_TONE = TONE.tonemapping_pars_fragment;
  * uses. It only draws; where every car is comes from the store.
  */
 export function createWorld(o: WorldOptions) {
-  const { store, trackId, level } = o;
-  const P = PLACES[trackId], track = store.track, { pts, tan } = track, N = pts.length, hw = track.halfWidth;
+  const { store, level } = o;
+  const place = Race.placeOf(o.trackId);
+  const P = PLACES[place], track = store.track, { pts, tan } = track, N = pts.length, hw = track.halfWidth;
   const high = level === "high", low = level === "low";
   const rnd = seeded(7 + N);
   const every: Array<(time: number, dt: number) => void> = [];
@@ -202,7 +205,7 @@ export function createWorld(o: WorldOptions) {
 
   /** Add our own painting to a standard material: `into` maps a shader step to extra code after it. */
   function painted(name: string, m: THREE.MeshStandardMaterial, into: Record<string, string>) {
-    m.customProgramCacheKey = () => `${name}-${trackId}-${level}`;
+    m.customProgramCacheKey = () => `${name}-${place}-${level}`;
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, shared);
       s.vertexShader = s.vertexShader
@@ -313,14 +316,14 @@ export function createWorld(o: WorldOptions) {
       // The same tile again, much larger, hides the repeat.
       diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv * .137).rgb, .45);
       diffuseColor.rgb *= .72 + .56 * (vn(vW.xz * .021) * .6 + vn(vW.xz * .07) * .4);
-      ${trackId === "meadow" ? `
+      ${place === "meadow" ? `
       float mow = smoothstep(.45, .55, abs(fract((vW.x * .8 + vW.z * .6) / 14.) - .5) * 2.);
       diffuseColor.rgb *= .94 + .12 * mow;
       float dry = smoothstep(.62, .8, vn(vW.xz * .05 + 30.));
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.12, .72), dry * .6);` : ""}
-      ${trackId === "harbour" ? "" : `// Worn earth where the road ends.
+      ${place === "harbour" ? "" : `// Worn earth where the road ends.
       float edge = 1. - smoothstep(9.4, 15., vR.x + (vn(vW.xz * 1.1) - .5) * 4.);
-      diffuseColor.rgb = mix(diffuseColor.rgb, ${trackId === "meadow" ? "vec3(.235, .185, .115)" : "diffuseColor.rgb * .8"}, edge * .62);`}`,
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${place === "meadow" ? "vec3(.235, .185, .115)" : "diffuseColor.rgb * .8"}, edge * .62);`}`,
     ...(P.wet ? { roughnessmap_fragment: "float gw = smoothstep(.62, .8, vn(vW.xz * .08) * .7 + vn(vW.xz * .27) * .3); roughnessFactor = mix(.82, .34, gw); diffuseColor.rgb *= 1. - .3 * gw;" } : {}),
   });
   const ground = new THREE.Mesh(land, landMat);
@@ -370,7 +373,7 @@ export function createWorld(o: WorldOptions) {
         tyres.push({ x: q.x + sin(a.h) * (k - 1) * 0.82, z: q.z + cos(a.h) * (k - 1) * 0.82, turn: rnd() * 6, color: (i >> 1) % 4 === 0 ? "#c9c4b8" : "#1c1c1e" });
       }
     }
-    if (trackId === "harbour") {
+    if (place === "harbour") {
       const g = new THREE.ExtrudeGeometry(new THREE.Shape(outline([[-0.32, 0], [0.32, 0], [0.26, 0.2], [0.11, 0.42], [0.09, 0.95], [-0.09, 0.95], [-0.11, 0.42], [-0.26, 0.2]])), { depth: 2.42, bevelEnabled: false });
       const m = std({ roughness: 0.6 });
       m.side = THREE.DoubleSide;
@@ -536,7 +539,7 @@ export function createWorld(o: WorldOptions) {
   /** Leaf cards with soft light: every card is lit as if it were part of one round crown. */
   function leafy(map: THREE.Texture, name: string) {
     const m = std({ map, alphaTest: 0.42, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.9 });
-    m.customProgramCacheKey = () => `leaf-${name}-${trackId}`;
+    m.customProgramCacheKey = () => `leaf-${name}-${place}`;
     const through = `vec3(1., .93, .6) * ${(0.025 * P.sunPower).toFixed(3)}`;
     m.onBeforeCompile = (s) => {
       s.uniforms.uT = shared.uT;
@@ -587,7 +590,7 @@ export function createWorld(o: WorldOptions) {
       const d = clear(p.x, p.z);
       if (d < near - 0.5 || out.some((q) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < gap * gap)) continue;
       if (hypot(p.x - S0.x, p.z - S0.z) < 46 && s < 0) continue; // the stand is here
-      if (trackId === "harbour" && p.z < -108) continue; // the sea
+      if (place === "harbour" && p.z < -108) continue; // the sea
       out.push({ x: p.x, y: landY(p.x, p.z, d), z: p.z, turn: rnd() * 6 });
     }
     return out;
@@ -595,7 +598,7 @@ export function createWorld(o: WorldOptions) {
   const plain = (list: Item[]) => list.map((t) => ({ ...t, color: undefined }));
   const AREA = 80;
 
-  if (trackId === "meadow") {
+  if (place === "meadow") {
     const bark = std({ color: "#5b4633", roughness: 0.95 });
     const trunk = join([put(new THREE.CylinderGeometry(0.15, 0.34, 3.4, 8), 0, 1.7), put(new THREE.CylinderGeometry(0.06, 0.13, 2.4, 6), 0.55, 3.6, 0.1, 0, 0, -0.55), put(new THREE.CylinderGeometry(0.06, 0.12, 2.2, 6), -0.45, 3.5, -0.2, 0.25, 0, 0.5)]);
     const lobes = (list: number[][]) => (k: number, r: () => number): [number, number, number, number] => {
@@ -644,7 +647,7 @@ export function createWorld(o: WorldOptions) {
     }
   }
 
-  if (trackId === "dunes") {
+  if (place === "dunes") {
     /** A rock worn into layers by the wind. */
     const rock = (seed: number, detail: number) => {
       const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, col = new Float32Array(p.count * 3), r = seeded(seed), ph = [r() * 9, r() * 9, r() * 9];
@@ -702,7 +705,7 @@ export function createWorld(o: WorldOptions) {
   }
 
   const spot = glow();
-  if (trackId === "harbour") {
+  if (place === "harbour") {
     const ribs = ribbedSteel();
     /* containers, stacked in straight rows */
     const colors = ["#8f3422", "#1f4f73", "#a8741d", "#2f5f48", "#6d7075", "#7a2f3a", "#23586a"], all: Item[] = [];
@@ -787,8 +790,8 @@ export function createWorld(o: WorldOptions) {
   /* ---- grass close to the road, shrinking away with distance ---- */
   const tufts = new THREE.Group();
   scene.add(tufts);
-  if (!low && trackId !== "harbour") {
-    const items: Item[] = [], want = trackId === "dunes" ? (high ? 3000 : 1300) : high ? 15000 : 7000;
+  if (!low && place !== "harbour") {
+    const items: Item[] = [], want = place === "dunes" ? (high ? 3000 : 1300) : high ? 15000 : 7000;
     for (let k = 0; k < want; k++) {
       const p = beside((rnd() * N) | 0, (rnd() < 0.5 ? 1 : -1) * (hw + 1.9 + rnd() ** 1.5 * 17)), x = p.x + (rnd() - 0.5) * 2.4, z = p.z + (rnd() - 0.5) * 2.4;
       if (k % 4 === 0 && clear(x, z) < hw + 1.7) continue;
@@ -796,7 +799,7 @@ export function createWorld(o: WorldOptions) {
     }
     const one = new THREE.PlaneGeometry(0.95, 0.6).translate(0, 0.3, 0), g = join([one, one.clone().rotateY(1.05), one.clone().rotateY(2.1)]);
     g.attributes.normal.array.forEach((_, i, all) => ((all as Float32Array)[i] = i % 3 === 1 ? 1 : 0)); // lit like the ground it grows on
-    const m = std({ map: blades(trackId === "meadow" ? ["#5b7a31", "#729142", "#89a650", "#9baa5b"] : ["#a89258", "#c0a868", "#93824e"]), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
+    const m = std({ map: blades(place === "meadow" ? ["#5b7a31", "#729142", "#89a650", "#9baa5b"] : ["#a89258", "#c0a868", "#93824e"]), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
     m.customProgramCacheKey = () => `tuft-${level}`;
     m.onBeforeCompile = (s) => {
       s.uniforms.uT = shared.uT;
@@ -811,22 +814,22 @@ export function createWorld(o: WorldOptions) {
   }
 
   /* ---- far hills, each row paler than the one before ---- */
-  if (trackId !== "harbour")
+  if (place !== "harbour")
     [[330, 34], [480, 62], [680, 105]].forEach(([rad, h], j) => {
       const g = new THREE.CylinderGeometry(rad, rad * 0.86, 1, low ? 90 : 180, 5, true), p = g.attributes.position, ph = j * 7.1;
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x), t = p.getY(i) + 0.5, k = 1 - (1 - t) * 0.35;
-        const ridge = 0.45 + 0.3 * sin(a * 5 + ph) + 0.18 * sin(a * 13 + ph * 2) + 0.09 * sin(a * 31 + ph) + (trackId === "dunes" ? 0.12 * Math.sign(sin(a * 9 + ph)) : 0);
+        const ridge = 0.45 + 0.3 * sin(a * 5 + ph) + 0.18 * sin(a * 13 + ph * 2) + 0.09 * sin(a * 31 + ph) + (place === "dunes" ? 0.12 * Math.sign(sin(a * 9 + ph)) : 0);
         p.setXYZ(i, x * (1.25 - 0.25 * k), -3 + t ** 0.8 * h * max(0.12, ridge), z * (1.25 - 0.25 * k));
       }
       g.computeVertexNormals();
-      const far = new THREE.Mesh(g, std({ color: (trackId === "meadow" ? ["#566b38", "#5a6f4c", "#6b7f77"] : ["#b07a4c", "#a8714e", "#9a7568"])[j], roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.8 }));
+      const far = new THREE.Mesh(g, std({ color: (place === "meadow" ? ["#566b38", "#5a6f4c", "#6b7f77"] : ["#b07a4c", "#a8714e", "#9a7568"])[j], roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.8 }));
       far.renderOrder = 3 + j;
       scene.add(far);
     });
 
   /* ---- low sun through the trees ---- */
-  if (!low && trackId === "meadow") {
+  if (!low && place === "meadow") {
     const ray = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       vertexShader: "varying vec2 vu; varying float vd; void main() { vu = uv; vec4 w = modelViewMatrix * instanceMatrix * vec4(position, 1.); vd = -w.z; gl_Position = projectionMatrix * w; }",
@@ -860,15 +863,27 @@ export function createWorld(o: WorldOptions) {
     lastV: number;
     braking: number;
     due: number;
+    ghost: boolean;
+    /** The nearest track sample. */
+    near: number;
+    wheelSet: Wheels;
+    /** How hard the car was just knocked, and which way. It dies away quickly. */
+    knock: number;
     /** Where the two back tyres last left a mark. */
     mark: Array<[number, number]> | null;
   }
+  const ghostly = new THREE.MeshLambertMaterial({ color: "#e4edf6", emissive: "#8fa6bd", emissiveIntensity: P.night ? 0.55 : 0.2, transparent: true, opacity: 0.4 });
+  const wheels = new Wheels(scene, o.racers.length * 4, !low, low ? skyMap : null);
+  const ghostWheels = o.racers.some((r) => r.ghost) ? new Wheels(scene, 4, false, null, ghostly) : null;
   const cars: Driven[] = o.racers.map((r, i) => {
     const c = makeCar({ model: r.model, color: r.color, number: NUMBERS[i % 8], night: P.night, lacquer: high, shadows: !low, mirror: low ? skyMap : null });
-    const shade = new THREE.Mesh(underGeo, under);
-    shade.position.y = 0.045;
-    c.group.add(shade);
-    if (P.night) {
+    if (r.ghost) haunt(c, ghostly);
+    else {
+      const shade = new THREE.Mesh(underGeo, under);
+      shade.position.y = 0.045;
+      c.group.add(shade);
+    }
+    if (P.night && !r.ghost) {
       const pool = new THREE.Mesh(headGeo, headlight);
       pool.position.set(0, 0.06, 9.8);
       c.group.add(pool);
@@ -891,9 +906,10 @@ export function createWorld(o: WorldOptions) {
     c.body.add(flames, spark);
     c.group.visible = false;
     scene.add(c.group);
-    return { ...c, id: r.id, first: i * 4, flames, spark, roll: 0, steer: 0, slide: 0, lastH: NaN, lastV: 0, braking: 0, due: 0, mark: null };
+    return { ...c, id: r.id, ghost: !!r.ghost, near: track.start, wheelSet: r.ghost ? ghostWheels! : wheels, knock: 0, first: r.ghost ? 0 : i * 4, flames, spark, roll: 0, steer: 0, slide: 0, lastH: NaN, lastV: 0, braking: 0, due: 0, mark: null };
   });
-  const wheels = new Wheels(scene, cars.length * 4, !low, low ? skyMap : null);
+  // A wheel nobody uses (the ghost has its own) stays out of sight.
+  for (let i = 0; i < cars.length * 4; i++) wheels.hide(i);
 
   /* ---- smoke, dust and spray: one draw call for all of it ---- */
   const PUFFS = low ? 36 : 110;
@@ -930,6 +946,78 @@ export function createWorld(o: WorldOptions) {
     scene.add(marks);
   }
 
+  /* ---- sparks where metal meets metal: one draw call ---- */
+  const BITS = low ? 40 : 90;
+  const bits = Array.from({ length: BITS }, () => ({ x: 0, y: -60, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1 }));
+  let nextBit = 0;
+  const bitGeo = new THREE.InstancedBufferGeometry();
+  bitGeo.setAttribute("position", new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
+  bitGeo.setIndex([0, 1, 2, 0, 2, 3]);
+  const bitHead = new THREE.InstancedBufferAttribute(new Float32Array(BITS * 4), 4), bitTail = new THREE.InstancedBufferAttribute(new Float32Array(BITS * 3), 3);
+  bitHead.setUsage(THREE.DynamicDrawUsage);
+  bitTail.setUsage(THREE.DynamicDrawUsage);
+  bitGeo.setAttribute("aHead", bitHead);
+  bitGeo.setAttribute("aTail", bitTail);
+  bitGeo.instanceCount = BITS;
+  // Each spark is a thin streak facing the camera, hot at the front, never thinner than about two dots.
+  const bitLines = new THREE.Mesh(bitGeo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: "attribute vec4 aHead; attribute vec3 aTail; varying float vk; varying float vy; void main() { vec4 a = viewMatrix * vec4(aHead.xyz, 1.), b = viewMatrix * vec4(aTail, 1.); vec2 d = a.xy - b.xy; d = length(d) > .0001 ? normalize(d) : vec2(0., 1.); vec4 p = mix(b, a, position.y); p.xy += vec2(-d.y, d.x) * position.x * max(.018, -p.z * .0022); vk = aHead.w; vy = position.y; gl_Position = projectionMatrix * p; }",
+    fragmentShader: "varying float vk; varying float vy; void main() { if (vk <= 0.) discard; gl_FragColor = vec4(mix(vec3(1., .22, .02), vec3(1., .86, .5), vy) * vk * (.25 + vy) * 1.3, 1.); }",
+  }));
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: spot, color: "#ffd9a0", transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  bitLines.frustumCulled = false;
+  bitLines.visible = flash.visible = false;
+  scene.add(bitLines, flash);
+  let flashAge = 9, flashBig = 1;
+  /** Throw `n` sparks from a spot, mostly the way things were already going. */
+  function strike(x: number, y: number, z: number, vx: number, vz: number, n: number, hard: number) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * PI * 2, s = (2 + Math.random() * 7) * (0.5 + hard);
+      Object.assign(bits[nextBit++ % BITS], { x, y, z, vx: vx * 0.8 + sin(a) * s, vy: 2 + Math.random() * 5 * (0.5 + hard), vz: vz * 0.8 + cos(a) * s, age: 0, life: 0.3 + Math.random() * 0.4 });
+    }
+  }
+  function moveBits(dt: number) {
+    let any = false;
+    bits.forEach((b, i) => {
+      b.age += dt;
+      const k = 1 - b.age / b.life;
+      if (k <= 0) {
+        bitHead.setW(i, 0);
+        return;
+      }
+      any = true;
+      b.vy -= 16 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      if (b.y < 0.04) {
+        b.y = 0.04;
+        b.vy *= -0.4;
+      }
+      const tail = 0.04;
+      bitHead.setXYZW(i, b.x, b.y, b.z, min(1, k * 1.6));
+      bitTail.setXYZ(i, b.x - b.vx * tail, b.y - b.vy * tail, b.z - b.vz * tail);
+    });
+    bitLines.visible = any;
+    if (any) bitHead.needsUpdate = bitTail.needsUpdate = true;
+    flashAge += dt;
+    flash.visible = flashAge < 0.12;
+    if (flash.visible) {
+      flash.scale.setScalar(flashBig * (1 + flashAge * 6));
+      flash.material.opacity = 0.7 * (1 - flashAge / 0.12);
+    }
+  }
+
+  /* ---- air streaming past while in a slipstream ---- */
+  const WISPS = 9;
+  const wispMat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const wisps = new THREE.InstancedMesh(box(0.022, 0.022, 1), wispMat, WISPS);
+  wisps.frustumCulled = false;
+  wisps.visible = false;
+  scene.add(wisps);
+  const wisp = Array.from({ length: WISPS }, (_, i) => ({ x: (i % 2 ? 1 : -1) * (1.15 + rnd() * 1.1), y: 0.35 + rnd() * 1.5, at: rnd(), speed: 1.5 + rnd() * 0.9, long: 1.6 + rnd() * 1.8 }));
+
   /* ---- bloom: only on High, only for lamps ---- */
   let comp: EffectComposer | null = null;
   if (high) {
@@ -963,6 +1051,8 @@ export function createWorld(o: WorldOptions) {
   let time = 0;
   const eye = new V3(), aim = new V3(), wantEye = new V3(), wantAim = new V3();
   let started = false, over = false;
+  /** Camera: how hard it is shaking, how far it leans, seconds since the finish, and the road ahead. */
+  let shake = 0, lean = 0, round = 0, spotAt = track.start, hitSeen = store.hits[store.hits.length - 1]?.no ?? 0;
   const markAt = new V3(), markSize = new V3(), markM = new THREE.Matrix4(), markQ = new THREE.Quaternion(), UP = new V3(0, 1, 0);
 
   /** Where the back tyres touch the road, while the car is drifting. */
@@ -972,12 +1062,34 @@ export function createWorld(o: WorldOptions) {
     return [0.82, -0.82].map((side) => [x + k * side - s * 1.15, z - s * side - k * 1.15]);
   }
 
+  /** Show the bumps the server has told us about since the last picture. */
+  function bump() {
+    for (const h of store.hits) {
+      if (h.no <= hitSeen) continue;
+      hitSeen = h.no;
+      const a = store.pose(h.a), b = store.pose(h.b);
+      if (!a || !b) continue;
+      const hard = min(1, h.v / 14), x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
+      strike(x, 0.7, z, (sin(a.h) * a.v + sin(b.h) * b.v) / 2, (cos(a.h) * a.v + cos(b.h) * b.v) / 2, Math.round((low ? 5 : 8) + hard * (low ? 9 : 20)), hard);
+      flash.position.set(x, 0.8, z);
+      flashAge = 0;
+      flashBig = 1.1 + hard * 1.6;
+      for (const [id, p, q] of [[h.a, a, b], [h.b, b, a]] as const) {
+        const c = cars.find((k) => k.id === id);
+        // Rock away from the other car.
+        if (c && !o.calm) c.knock = ((q.x - p.x) * cos(p.h) - (q.z - p.z) * sin(p.h) > 0 ? 1 : -1) * (0.05 + hard * 0.11);
+        if (id === watched() && !o.calm) shake = max(shake, 0.3 + hard * 0.7);
+      }
+    }
+  }
+  const watched = () => o.follow() ?? store.latest()?.order[0] ?? null;
+
   function moveCars(dt: number) {
     for (const c of cars) {
       const p = store.pose(c.id);
       c.group.visible = !!p;
       if (!p) {
-        for (let w = 0; w < 4; w++) wheels.hide(c.first + w);
+        for (let w = 0; w < 4; w++) c.wheelSet.hide(c.first + w);
         continue;
       }
       const fast = min(1, abs(p.v) / 20);
@@ -996,10 +1108,25 @@ export function createWorld(o: WorldOptions) {
       // The tail swings out while drifting. The road position is the server's; this is only how the car sits on it.
       const swing = p.charge ? Math.sign(p.charge) * min(0.5, 0.2 + abs(p.charge) * 0.24) : 0;
       c.slide += (swing - c.slide) * min(1, dt * 9);
-      c.body.rotation.set(-c.braking * 0.02 * fast, c.slide, -c.steer * 0.09 * fast);
+      c.knock *= Math.exp(-dt * 9);
+      c.body.rotation.set(-c.braking * 0.02 * fast, c.slide, -c.steer * 0.09 * fast + c.knock);
       c.body.position.y = o.calm ? 0 : sin(time * 31 + c.first) * 0.006 * fast;
       c.group.updateMatrixWorld(true);
-      c.wheels.forEach((w, i) => wheels.set(c.first + i, c.body.matrixWorld, w, i < 2 ? c.steer - c.slide * 0.8 : 0, c.roll / w[2]));
+      c.wheels.forEach((w, i) => c.wheelSet.set(c.first + i, c.body.matrixWorld, w, i < 2 ? c.steer - c.slide * 0.8 : 0, c.roll / w[2]));
+      if (c.ghost) {
+        // Faint, and fainter still when it is right on top of you.
+        const you = store.pose(watched() ?? "");
+        ghostly.opacity = 0.42 * max(0, min(1, ((you ? hypot(p.x - you.x, p.z - you.z) : 9) - 0.8) / 4));
+        c.group.visible = ghostly.opacity > 0.02;
+        if (!c.group.visible) for (let w = 0; w < 4; w++) c.wheelSet.hide(c.first + w);
+        continue;
+      }
+      // Along the barrier: sparks from the side that touches.
+      if (abs(p.v) > 5) {
+        const at = Race.nearestIndex(track, p.x, p.z, c.near, 20), t = tan[at], off = (p.x - pts[at].x) * -t.z + (p.z - pts[at].z) * t.x;
+        c.near = at;
+        if (abs(off) > hw + Race.VERGE - 0.3 && Math.random() < dt * 40) strike(p.x - t.z * Math.sign(off) * 0.9, 0.5, p.z + t.x * Math.sign(off) * 0.9, sin(p.h) * p.v, cos(p.h) * p.v, 2, 0.25);
+      }
       c.flames.visible = p.boost > 0;
       if (p.boost > 0) c.flames.scale.set(1, 1, 0.8 + Math.random() * 0.7);
       // Sparks at the back wheels: white while charging, gold once it's worth letting go.
@@ -1027,7 +1154,7 @@ export function createWorld(o: WorldOptions) {
       }
       // What the tyres throw up.
       c.due -= dt;
-      const drift = charge > 0.08, loose = p.v > 14 && (P.wet || trackId === "dunes");
+      const drift = charge > 0.08, loose = p.v > 14 && (P.wet || place === "dunes");
       if ((drift || loose) && c.due <= 0) {
         c.due = drift ? 0.035 : 0.07;
         const s = sin(p.h), k = cos(p.h);
@@ -1038,6 +1165,7 @@ export function createWorld(o: WorldOptions) {
       }
     }
     wheels.done();
+    ghostWheels?.done();
     smoke.forEach((q, i) => {
       q.age += dt;
       const k = q.age / q.life;
@@ -1087,16 +1215,52 @@ export function createWorld(o: WorldOptions) {
   }
 
   function moveCamera(dt: number) {
-    const id = o.follow() ?? store.latest()?.order[0] ?? null, p = id ? store.pose(id) : null;
-    if (p) {
+    const id = watched(), p = id ? store.pose(id) : null, car = cars.find((c) => c.id === id);
+    if (p && car) {
       const fx = sin(p.h), fz = cos(p.h), fast = min(1, abs(p.v) / Race.PHYS.maxSpeed), back = 8.2 + fast * 1.8;
       wantEye.set(p.x - fx * back, 3.3 + fast * 0.35, p.z - fz * back);
       wantAim.set(p.x + fx * 6, 1.1, p.z + fz * 6);
+      if (!o.calm) {
+        // Look a little way into the next bend, dip when braking.
+        spotAt = Race.nearestIndex(track, p.x, p.z, spotAt, 30);
+        const ahead = tan[(spotAt + 11) % N], into = max(-0.7, min(0.7, angleDiff(Math.atan2(ahead.x, ahead.z), p.h))) * fast * 0.26;
+        wantAim.set(p.x + sin(p.h + into) * 6, 1.1 - car.braking * 0.28 * fast, p.z + cos(p.h + into) * 6);
+        wantEye.y -= car.braking * 0.3 * fast;
+        // Finished: go slowly round to the front of the car.
+        if (o.over()) {
+          round += dt;
+          const e = min(1, round / 5), a = p.h + PI + e * e * (3 - 2 * e) * 2.5;
+          wantEye.set(p.x + sin(a) * 7, 2.1, p.z + cos(a) * 7);
+          wantAim.set(p.x, 0.7, p.z);
+        }
+      }
       eye.lerp(wantEye, started ? 1 - Math.exp(-dt * 6) : 1);
       aim.lerp(wantAim, started ? 1 - Math.exp(-dt * 10) : 1);
       started = true;
       cam.position.copy(eye);
       cam.lookAt(aim);
+      if (!o.calm) {
+        // Lean into a drift, and shake for a moment after a knock.
+        lean += (Math.sign(p.charge) * min(0.05, abs(p.charge) * 0.06) - lean) * min(1, dt * 5);
+        cam.rotateZ(lean);
+        if (shake > 0.01) {
+          cam.position.y += sin(time * 97) * shake * 0.1;
+          cam.rotateZ(sin(time * 83) * shake * 0.014);
+          shake *= Math.exp(-dt * 24);
+        }
+        const tow = p.tow > 0.25 ? min(1, (p.tow - 0.25) / 0.75) : 0;
+        wispMat.opacity += (tow * 0.5 - wispMat.opacity) * min(1, dt * 6);
+        wisps.visible = wispMat.opacity > 0.01;
+        if (wisps.visible) {
+          wisps.position.set(p.x, 0, p.z);
+          wisps.rotation.y = p.h;
+          wisp.forEach((w, i) => {
+            w.at = (w.at + dt * w.speed) % 1;
+            wisps.setMatrixAt(i, markM.makeScale(1, 1, w.long).setPosition(w.x, w.y, 5.5 - w.at * 11));
+          });
+          wisps.instanceMatrix.needsUpdate = true;
+        }
+      }
       // A boost pushes the view wider for a moment.
       const fov = (narrow ? 66 : 57) + (p.boost > 0 && !o.calm ? 10 : 0);
       if (abs(cam.fov - fov) > 0.1) {
@@ -1177,6 +1341,8 @@ export function createWorld(o: WorldOptions) {
       if (!o.calm) shared.uT.value = time;
       for (const f of every) f(time, dt);
       moveCars(dt);
+      bump();
+      moveBits(dt);
       moveCamera(dt);
       draw();
     },

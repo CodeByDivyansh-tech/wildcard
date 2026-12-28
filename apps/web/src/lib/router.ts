@@ -59,7 +59,7 @@ export function parse(path: string): Route {
       const id = parts[1] as GameId;
       if (!GAME_INFO[id]?.live) return { name: "games" };
       const local = params.get("local") === "1" && GAME_INFO[id].modes.includes("local");
-      if (!local && !GAME_INFO[id].modes.includes("solo")) return { name: "game", id };
+      if (!local && !GAME_INFO[id].modes.some((m) => m === "solo" || m === "trial")) return { name: "game", id };
       return { name: "arcade", id, daily: params.get("daily") === "1" && GAME_INFO[id].modes.includes("daily"), local };
     }
     case "quick": {

@@ -12,6 +12,9 @@ interface Settings {
   setLowData: (v: boolean) => void;
   graphics: Graphics;
   setGraphics: (g: Graphics) => void;
+  /** Kerb Rush: the car keeps the gas on by itself. */
+  autoGas: boolean;
+  setAutoGas: (v: boolean) => void;
   lang: Lang;
   setLang: (l: Lang) => void;
   t: (key: StringKey, vars?: Record<string, string | number>) => string;
@@ -38,6 +41,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
   const [lowData, setLowDataState] = useState(() => document.documentElement.dataset.lowdata === "1");
   const [graphics, setGraphics] = useState<Graphics>(() => (["low", "medium", "high"] as const).find((g) => g === load("toli.graphics")) ?? "auto");
+  const [autoGas, setAutoGas] = useState(() => load("toli.autoGas") === "1");
   const [lang, setLangState] = useState<Lang>(() => (load("toli.lang") === "hi" ? "hi" : "en"));
 
   useEffect(() => {
@@ -52,6 +56,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [lowData]);
 
   useEffect(() => store("toli.graphics", graphics), [graphics]);
+  useEffect(() => store("toli.autoGas", autoGas ? "1" : "0"), [autoGas]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -75,11 +80,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setLowData: setLowDataState,
       graphics,
       setGraphics,
+      autoGas,
+      setAutoGas,
       lang,
       setLang: setLangState,
       t,
     }),
-    [theme, lowData, graphics, lang, t],
+    [theme, lowData, graphics, autoGas, lang, t],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -107,6 +107,13 @@ export const sfx = {
   lose: () => [392, 330, 262].forEach((f, i) => tone(f, 0.22, "triangle", 0.06, i * 0.16)),
   lap: () => [784, 988].forEach((f, i) => tone(f, 0.14, "square", 0.05, i * 0.08)),
   pop: () => tone(1200, 0.06, "sine", 0.05, 0, 600),
+  /** Cars touching, or a car into the barrier. `v` is how hard, 0 to 1. */
+  thud: (v = 1) => {
+    const k = Math.min(1, Math.max(0.2, v));
+    tone(120, 0.16 + k * 0.1, "sine", 0.22 * k, 0, 45);
+    noise(0.07 + k * 0.1, 0.16 * k, 0, 500);
+    if (k > 0.55) noise(0.22, 0.05 * k, 0.03, 2600);
+  },
   /** Three cards landing: a new hand. */
   deal: () => [0, 1, 2].forEach((i) => noise(0.05, 0.08, i * 0.09, 1600)),
   /** Pool: ball on ball, cushion, pocket, cue strike. */
@@ -116,46 +123,91 @@ export const sfx = {
   strike: (v = 1) => tone(900, 0.03, "triangle", 0.05 * Math.min(1, Math.max(0.3, v))),
 };
 
-/** A continuous engine note for racing; pitch follows speed. */
+/** The sounds of the road under and around the car, each from 0 to 1. */
+export interface RoadSound {
+  /** Over the kerb stones. */
+  kerb: number;
+  /** Over grass, sand or gravel. */
+  rough: number;
+  /** Along the barrier. */
+  scrape: number;
+  /** In another car's slipstream: the wind drops. */
+  tow: number;
+}
+/** Top speed in each gear, as a share of the car's top speed. */
+const GEARS = [0.2, 0.38, 0.58, 0.8, 9];
+
+/** The car while racing: an engine that changes gear, the wind, and the road. */
 export const engine = (() => {
-  let osc: OscillatorNode | null = null;
-  let osc2: OscillatorNode | null = null;
-  let gain: GainNode | null = null;
+  let on: { a: AudioContext; osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode; hum: OscillatorNode; kerb: GainNode; hiss: AudioBufferSourceNode; wind: GainNode; rough: GainNode; scrape: GainNode } | null = null;
+  let gear = 0;
   return {
     start() {
+      if (on) return;
       const a = ac();
-      if (!a || osc) return;
-      osc = a.createOscillator();
-      osc2 = a.createOscillator();
-      gain = a.createGain();
-      const lp = a.createBiquadFilter();
-      lp.type = "lowpass";
-      lp.frequency.value = 900;
+      if (!a) return;
+      const low = (hz: number, type: BiquadFilterType = "lowpass") => {
+        const f = a.createBiquadFilter();
+        f.type = type;
+        f.frequency.value = hz;
+        return f;
+      };
+      const out = () => {
+        const g = a.createGain();
+        g.gain.value = 0;
+        g.connect(a.destination);
+        return g;
+      };
+      const osc = a.createOscillator(), osc2 = a.createOscillator(), hum = a.createOscillator();
       osc.type = "sawtooth";
       osc2.type = "square";
-      gain.gain.value = 0.0001;
+      hum.type = "square";
+      hum.frequency.value = 30;
+      const [gain, kerb, wind, rough, scrape] = [out(), out(), out(), out(), out()];
+      const lp = low(900);
       osc.connect(lp);
       osc2.connect(lp);
-      lp.connect(gain).connect(a.destination);
-      osc.start();
-      osc2.start();
+      lp.connect(gain);
+      hum.connect(low(260)).connect(kerb);
+      const buf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const hiss = a.createBufferSource();
+      hiss.buffer = buf;
+      hiss.loop = true;
+      hiss.connect(low(900, "bandpass")).connect(wind);
+      hiss.connect(low(190)).connect(rough);
+      hiss.connect(low(3200, "bandpass")).connect(scrape);
+      for (const x of [osc, osc2, hum, hiss]) x.start();
+      gear = 0;
+      on = { a, osc, osc2, gain, hum, kerb, hiss, wind, rough, scrape };
     },
-    set(speed01: number, throttle: boolean) {
-      if (!osc || !osc2 || !gain || !ctx) return;
-      const f = 55 + speed01 * 150;
-      osc.frequency.setTargetAtTime(f, ctx.currentTime, 0.06);
-      osc2.frequency.setTargetAtTime(f * 0.5, ctx.currentTime, 0.06);
-      gain.gain.setTargetAtTime(throttle ? 0.045 : 0.025, ctx.currentTime, 0.1);
+    /** `speed` is a share of the car's top speed; a boost goes past 1. */
+    set(speed: number, throttle: boolean, road: RoadSound = { kerb: 0, rough: 0, scrape: 0, tow: 0 }) {
+      if (!on) return;
+      const t = on.a.currentTime;
+      while (gear < 4 && speed > GEARS[gear]) gear++;
+      while (gear > 0 && speed < GEARS[gear - 1] - 0.04) gear--;
+      // The note climbs through each gear, then drops back a little for the next.
+      const from = gear ? GEARS[gear - 1] : 0, to = gear === 4 ? 1.1 : GEARS[gear];
+      const f = 62 + gear * 14 + Math.min(1.4, (speed - from) / (to - from)) * (62 + gear * 9);
+      on.osc.frequency.setTargetAtTime(f, t, 0.045);
+      on.osc2.frequency.setTargetAtTime(f * 0.5, t, 0.045);
+      on.gain.gain.setTargetAtTime(throttle ? 0.045 : 0.024, t, 0.08);
+      on.hum.frequency.setTargetAtTime(14 + speed * 26, t, 0.05);
+      on.kerb.gain.setTargetAtTime(road.kerb * 0.09 * Math.min(1, speed * 2), t, 0.03);
+      on.rough.gain.setTargetAtTime(road.rough * 0.3 * Math.min(1, speed * 3), t, 0.05);
+      on.scrape.gain.setTargetAtTime(road.scrape * 0.07, t, 0.03);
+      on.wind.gain.setTargetAtTime(Math.max(0, speed - 0.6) ** 2 * 0.22 * (1 - 0.6 * road.tow), t, 0.15);
     },
     stop() {
+      if (!on) return;
       try {
-        osc?.stop();
-        osc2?.stop();
+        for (const x of [on.osc, on.osc2, on.hum, on.hiss]) x.stop();
+        for (const x of [on.gain, on.kerb, on.wind, on.rough, on.scrape]) x.disconnect();
       } catch {
         /* already stopped */
       }
-      osc = osc2 = null;
-      gain = null;
+      on = null;
     },
   };
 })();

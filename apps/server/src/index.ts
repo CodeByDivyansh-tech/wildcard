@@ -56,7 +56,7 @@ export async function startServer(port = PORT) {
       app.post("/api/plays", (req, res) => {
         if (!playLimit.hit(ip(req))) return res.status(429).json({ ok: false });
         const g = String(req.body?.game ?? "") as GameId;
-        if (!LIVE_GAME_IDS.includes(g) || !hasMode(g, "solo")) return res.status(400).json({ ok: false });
+        if (!LIVE_GAME_IDS.includes(g) || !(hasMode(g, "solo") || hasMode(g, "trial"))) return res.status(400).json({ ok: false });
         countPlay(g);
         res.json({ ok: true });
       });

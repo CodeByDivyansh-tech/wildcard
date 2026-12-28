@@ -4,6 +4,9 @@ import { fmtTime, participants } from "./util";
 
 const SNAP_EVERY = 2; // 30 Hz / 2 = 15 snapshots a second (clients interpolate between them)
 const CAR_RADIUS = 1.7;
+/** Slower touches than this are not worth telling anyone about, m/s. */
+const BUMP_MIN = 2.2;
+const BUMP_AGAIN_MS = 350;
 const STEP_MS = 1000 / Race.TICK_HZ;
 /** After this many steps without a word from a phone, its car rolls on by itself. */
 const QUIET_STEPS = 15;
@@ -39,6 +42,8 @@ export class RaceGame implements GameController {
   private track!: Race.Track;
   private stopTick: (() => void) | null = null;
   private tickNo = 0;
+  private bumps: Array<[string, string, number]> = [];
+  private lastBump = new Map<string, number>();
   /** When step 0 was, so steps follow real time even if the timer is late. */
   private t0 = 0;
 
@@ -61,6 +66,10 @@ export class RaceGame implements GameController {
         for (const t of Race.TRACK_IDS) seen.delete(`track:${t}`);
         left = Race.TRACK_IDS.filter((t) => t !== this.ctx.data.lastTrack);
       }
+      // A new place before the same place the other way round.
+      const last = this.ctx.data.lastTrack as Race.TrackId | undefined;
+      const elsewhere = left.filter((t) => !last || Race.placeOf(t) !== Race.placeOf(last));
+      if (elsewhere.length) left = elsewhere;
       track = left[Math.floor(Math.random() * left.length)];
     }
     seen.add(`track:${track}`);
@@ -151,8 +160,9 @@ export class RaceGame implements GameController {
     this.tickNo += 1;
     const now = this.ctx.now();
     if (this.m.stage === "racing") {
+      Race.updateTows(this.cars.values(), Race.DT);
       for (const [id, car] of this.cars) this.drive(id, car, now);
-      this.collide();
+      this.collide(now);
       if (this.m.endsAt && now >= this.m.endsAt) return this.end();
       if (now - this.m.goAt > this.m.laps * 150_000) return this.end(); // safety cap
     }
@@ -160,6 +170,7 @@ export class RaceGame implements GameController {
       const cars: Record<string, Race.CarSnap> = {};
       for (const [id, car] of this.cars) cars[id] = Race.snap(car);
       const snap: Race.RaceSnapshot = { t: Math.round(this.t0 + this.tickNo * STEP_MS), cars, order: Race.standings(this.cars, this.m.finishers.map((f) => f.id), this.track), acks: Object.fromEntries(this.acks) };
+      if (this.bumps.length) snap.bumps = this.bumps.splice(0);
       this.ctx.broadcast("race.snap", snap);
     }
   }
@@ -174,7 +185,7 @@ export class RaceGame implements GameController {
     if (this.isAuto(id)) {
       const level = this.ctx.data.players.find((p) => p.id === id)?.botLevel ?? "medium";
       if (this.tickNo % 45 === 0) this.wobble.set(id, (Math.random() - 0.5) * (level === "easy" ? 0.5 : level === "medium" ? 0.25 : 0.08));
-      const input = Race.botInput(car, level, this.track, this.wobble.get(id) ?? 0);
+      const input = Race.botInput(car, level, this.track, this.wobble.get(id) ?? 0, Race.passingLine(car, this.cars.values(), this.track));
       step(input, Race.PHYS.maxSpeed * Race.BOT_PACE[level]);
       if (car.offFor > 2.5) Race.respawn(car, this.track);
       return;
@@ -208,8 +219,8 @@ export class RaceGame implements GameController {
   }
 
   /** Cars bump: push apart along the line between them and trade a little speed. */
-  private collide() {
-    const list = [...this.cars.values()];
+  private collide(now: number) {
+    const ids = [...this.cars.keys()], list = [...this.cars.values()];
     for (let i = 0; i < list.length; i++)
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
@@ -218,6 +229,13 @@ export class RaceGame implements GameController {
         if (d === 0 || d >= CAR_RADIUS * 2) continue;
         const push = (CAR_RADIUS * 2 - d) / 2;
         const nx = dx / d, nz = dz / d;
+        // How fast they were closing, before they are pushed apart.
+        const hit = (Math.sin(a.h) * a.v - Math.sin(b.h) * b.v) * nx + (Math.cos(a.h) * a.v - Math.cos(b.h) * b.v) * nz;
+        const pair = `${ids[i]}|${ids[j]}`;
+        if (hit > BUMP_MIN && now - (this.lastBump.get(pair) ?? -1e9) > BUMP_AGAIN_MS) {
+          this.lastBump.set(pair, now);
+          this.bumps.push([ids[i], ids[j], Math.round(hit * 10) / 10]);
+        }
         a.x -= nx * push;
         a.z -= nz * push;
         b.x += nx * push;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOT_PACE, PHYS, TRACK, TRACKS, TRACK_IDS, botInput, gridSlot, sanitizeInput, standings, stepCar, type Car } from "./race";
+import { BOT_PACE, PHYS, PLACE_IDS, TRACK, TRACKS, TRACK_IDS, botInput, gridSlot, isReversed, passingLine, placeOf, sanitizeInput, snap, standings, stepCar, unsnap, updateTows, type Car } from "./race";
 
 const DT = 1 / 30;
 
@@ -14,8 +14,9 @@ describe("Kerb Rush track and physics", () => {
     expect(TRACK.checkpoints).toHaveLength(5);
   });
 
-  it("has three circuits that never cross or touch themselves, each with three boost pads on the straights", () => {
-    expect(TRACK_IDS).toHaveLength(3);
+  it("has three circuits, each in both directions, that never cross or touch themselves, each with three boost pads on the straights", () => {
+    expect(TRACK_IDS).toHaveLength(6);
+    expect(new Set(TRACK_IDS.map(placeOf)).size).toBe(3);
     for (const id of TRACK_IDS) {
       const { pts, pads, checkpoints } = TRACKS[id];
       const N = pts.length;
@@ -123,5 +124,83 @@ describe("Kerb Rush track and physics", () => {
       ["d", { ...gridSlot(3), lap: 2, next: 1 }],
     ]);
     expect(standings(cars, ["d"])).toEqual(["d", "b", "a", "c"]);
+  });
+
+  it("reversed circuits are the same road driven the other way", () => {
+    for (const p of PLACE_IDS) {
+      const a = TRACKS[p], b = TRACKS[`${p}-r`];
+      expect(isReversed(`${p}-r`)).toBe(true);
+      expect(Math.abs(a.length - b.length)).toBeLessThan(6);
+      const s = b.pts[b.start], t = b.tan[b.start];
+      const near = a.pts.reduce((k, q, i) => (Math.hypot(q.x - s.x, q.z - s.z) < Math.hypot(a.pts[k].x - s.x, a.pts[k].z - s.z) ? i : k), 0);
+      expect(Math.hypot(a.pts[near].x - s.x, a.pts[near].z - s.z)).toBeLessThan(2);
+      expect(a.tan[near].x * t.x + a.tan[near].z * t.z).toBeLessThan(-0.95);
+    }
+  });
+
+  it("a slipstream pulls after a second close behind, not from the side, and stops soon after", () => {
+    const flat = { ...TRACK, halfWidth: 9000, pads: [] };
+    const drive = (gap: number, side: number, seconds: number) => {
+      const front: Car = { ...gridSlot(0), h: 0, x: 0, z: gap, v: 36 }, back: Car = { ...gridSlot(0), h: 0, x: side, z: 0, v: 36 };
+      for (let i = 0; i < seconds * 30; i++) {
+        updateTows([front, back], DT);
+        front.z += 36 * DT;
+        back.z += 36 * DT;
+      }
+      return { front, back };
+    };
+    expect(drive(8, 0, 0.9).back.tow).toBeLessThan(PHYS.towTime);
+    const { front, back } = drive(8, 0, 1.2);
+    expect(back.tow).toBeGreaterThanOrEqual(PHYS.towTime);
+    expect(front.tow).toBe(0);
+    expect(drive(8, 4, 2).back.tow).toBe(0);
+    expect(drive(30, 0, 2).back.tow).toBe(0);
+    const alone = { ...back, tow: 0 }, pulled = { ...back };
+    for (let i = 0; i < 30; i++) for (const c of [alone, pulled]) stepCar(c, { t: 1, b: 0, s: 0 }, DT, flat);
+    expect(pulled.v).toBeGreaterThan(alone.v + 0.8);
+    for (let i = 0; i < 60; i++) updateTows([back], DT);
+    expect(back.tow).toBe(0);
+    expect(unsnap(snap(pulled)).tow).toBeCloseTo(pulled.tow, 2);
+  });
+
+  it("a computer behind a slower car steers round it", () => {
+    const t = TRACK.tan[TRACK.start], p = TRACK.pts[TRACK.start];
+    const h = Math.atan2(t.x, t.z), slow: Car = { ...gridSlot(0), x: p.x + t.x * 7, z: p.z + t.z * 7, h, v: 20 }, fast: Car = { ...gridSlot(0), x: p.x, z: p.z, h, v: 34 };
+    expect(Math.abs(passingLine(fast, [fast, slow]))).toBeGreaterThan(3);
+    expect(passingLine(slow, [fast, slow])).toBe(0);
+  });
+
+  it("slipstreams make equal races change hands, and the leader still often wins", () => {
+    const race = (slip: boolean, seed: number) => {
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const cars = Array.from({ length: 6 }, (_, i) => gridSlot(i)), by = new Map(cars.map((c, i) => [String(i), c])), wobble = cars.map(() => 0);
+      let order = standings(by, []), changes = 0, leader = "", winner = "";
+      for (let n = 0; !winner && n < 6000; n++) {
+        if (n % 45 === 0) cars.forEach((_, i) => (wobble[i] = (rnd() - 0.5) * 0.25));
+        if (slip) updateTows(cars, DT);
+        cars.forEach((c, i) => {
+          stepCar(c, botInput(c, "medium", TRACK, wobble[i], slip ? passingLine(c, cars) : 0), DT, TRACK, 40 * BOT_PACE.medium);
+          if (c.lap >= 2 && !winner) winner = String(i);
+        });
+        for (let i = 0; i < 6; i++)
+          for (let j = i + 1; j < 6; j++) {
+            const a = cars[i], b = cars[j], dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+            if (!d || d >= 3.4) continue;
+            const k = (3.4 - d) / 2 / d;
+            a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k;
+          }
+        if (n > 150 && n % 6 === 0) {
+          const now = standings(by, []);
+          if (now.join() !== order.join()) changes += 1;
+          order = now;
+        }
+        if (n === 750) leader = order[0];
+      }
+      return { changes, held: leader === winner };
+    };
+    const runs = Array.from({ length: 24 }, (_, i) => ({ with: race(true, 11 + i * 97), without: race(false, 11 + i * 97) }));
+    const sum = (k: "with" | "without") => runs.reduce((n, r) => n + r[k].changes, 0);
+    expect(sum("with")).toBeGreaterThan(sum("without") * 2);
+    expect(runs.filter((r) => r.with.held).length).toBeGreaterThanOrEqual(8); // a third
   });
 });

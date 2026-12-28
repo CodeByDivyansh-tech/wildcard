@@ -14,8 +14,9 @@ export type Category = "board" | "racing" | "party" | "quick" | "arcade" | "puzz
  * local  – two people sharing one device
  * online – friends join with a room code; the server runs the game
  * party  – can be a round in a Game Party
+ * trial  – alone against the clock and your own best run, on this device
  */
-export type Mode = "solo" | "daily" | "cpu" | "local" | "online" | "party";
+export type Mode = "solo" | "daily" | "cpu" | "local" | "online" | "party" | "trial";
 
 /** sync: everyone plays the same match together. challenge: everyone plays the same challenge on their own, ranked by verified score. */
 export type PartyKind = "sync" | "challenge";
@@ -47,7 +48,7 @@ const challenge = (g: Omit<GameInfo, "partyKind" | "min" | "max" | "bots">): Gam
 
 export const GAME_INFO: Record<GameId, GameInfo> = {
   ludo: sync({ id: "ludo", name: "Ludo", category: "board", min: 2, max: 4, minutes: 15, mood: "both", live: true, bots: true, modes: ["cpu", "online", "party"], difficulty: "Easy to learn" }),
-  race: sync({ id: "race", name: "Kerb Rush", category: "racing", min: 2, max: 8, minutes: 4, mood: "competitive", live: true, bots: true, modes: ["cpu", "online", "party"], difficulty: "Medium" }),
+  race: sync({ id: "race", name: "Kerb Rush", category: "racing", min: 2, max: 8, minutes: 4, mood: "competitive", live: true, bots: true, modes: ["cpu", "online", "party", "trial"], difficulty: "Medium" }),
   pool: sync({ id: "pool", name: "8 Ball Pool", category: "sports", min: 2, max: 4, exact: [2, 4], minutes: 10, mood: "competitive", live: true, bots: true, modes: ["solo", "cpu", "online", "party"], difficulty: "Medium" }),
   carrom: sync({ id: "carrom", name: "Carrom", category: "board", min: 2, max: 4, exact: [2, 4], minutes: 12, mood: "competitive", live: true, bots: true, modes: ["cpu", "online", "party"], difficulty: "Hard" }),
   snakes: sync({ id: "snakes", name: "Snakes & Ladders", category: "board", min: 2, max: 6, minutes: 8, mood: "fun", live: true, bots: true, modes: ["cpu", "online", "party"], difficulty: "Easy" }),

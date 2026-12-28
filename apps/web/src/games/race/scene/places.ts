@@ -30,7 +30,7 @@ export interface Place {
   grade: [string, string, number, number];
 }
 
-export const PLACES: Record<Race.TrackId, Place> = {
+export const PLACES: Record<Race.PlaceId, Place> = {
   // Farmland on a warm late afternoon.
   meadow: {
     sun: [24, -62], sunColor: "#ffe2b4", sunPower: 3.9, skyPower: 0.5, fill: "#f3efe6", fillPower: 0.75, exposure: 0.92, haze: ["#c9d6d3", 0.0021], night: false, wet: false,

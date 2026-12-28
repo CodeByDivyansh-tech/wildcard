@@ -35,10 +35,33 @@ function read(): Data {
   try {
     const x = JSON.parse(localStorage.getItem(KEY) || "null");
     cache = x && typeof x === "object" ? { ...empty, ...x } : { ...empty };
+    newMeadow(cache!);
   } catch {
     cache = { ...empty };
   }
   return cache!;
+}
+
+/** Meadow Loop has a new bend, so a best lap on the old shape can't be compared: it goes, once, and the race says so. */
+const MEADOW = "wildcard.race.meadow2";
+function newMeadow(d: Data) {
+  if (localStorage.getItem(MEADOW)) return;
+  const had = !!d.best["race:meadow"];
+  if (had) {
+    const { "race:meadow": _old, ...best } = d.best;
+    d.best = best;
+    localStorage.setItem(KEY, JSON.stringify(d));
+  }
+  localStorage.setItem(MEADOW, had ? "tell" : "1");
+}
+/** True while someone whose old Meadow Loop best was cleared hasn't set a new one. */
+export function meadowRestarted(): boolean {
+  read();
+  try {
+    return localStorage.getItem(MEADOW) === "tell";
+  } catch {
+    return false;
+  }
 }
 
 function write(next: Data) {
@@ -78,6 +101,12 @@ export function saveBest(key: string, value: number, label: string, better: (a: 
   const old = d.best[key];
   if (old && !better(value, old.value)) return false;
   write({ ...d, best: { ...d.best, [key]: { value, label, at: Date.now() } } });
+  if (key === "race:meadow")
+    try {
+      localStorage.setItem(MEADOW, "1");
+    } catch {
+      /* nothing to clear */
+    }
   return true;
 }
 

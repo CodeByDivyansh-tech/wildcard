@@ -22,7 +22,7 @@ import { ChallengeView } from "../games/arcade/ChallengeView";
 import { useRoomClient, useRoomEvents } from "../room/RoomProvider";
 import type { Player, RoomEvent, RoomState } from "../room/types";
 import { HowToPlay } from "./GameLibrary";
-import { RaceGraphics } from "../design/RaceGraphics";
+import { AutoGas, RaceGraphics } from "../design/RaceGraphics";
 import { ConnectionNotice, FitBox, GameFrame, GameHeader, ReactionsButton, RoomSubtitle } from "../design/GameShell";
 import { leaveRoom } from "./RoomGate";
 
@@ -63,7 +63,12 @@ export function GameScreen({ room }: { room: RoomState }) {
         reactions={<ReactionsButton onReact={(emoji) => send("react", { emoji })} onChat={(text) => send("chat", { text })} />}
         menu={
           <>
-            {room.match?.kind === "race" && <RaceGraphics />}
+            {room.match?.kind === "race" && (
+              <>
+                <AutoGas />
+                <RaceGraphics />
+              </>
+            )}
             <Button variant="outline" icon="logout" onClick={() => setLeaveOpen(true)} data-testid="menu-leave">
               {me.isHost ? "End match or leave" : "Leave game"}
             </Button>

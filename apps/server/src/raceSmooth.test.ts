@@ -31,7 +31,8 @@ function race(net: Net, opts: { fps?: number; seconds?: number; serverPause?: nu
   const players = [{ id: "me", name: "Me", connection: "online", isBot: false }, ...Array.from({ length: bots }, (_, i) => ({ id: `b${i}`, name: `B${i}`, connection: "online", isBot: true, botLevel: "medium" }))];
   const data = { players, settings: { raceLaps: 9, raceTrack: "meadow" }, seen: new Set(), resting: [], match: null as RaceMatch | null };
   const store = new RaceStore("me", Race.TRACKS.meadow);
-  let live = false;
+  let live = false, pulled = 0;
+  const bumps: Array<{ a: string; b: string; v: number; late: number }> = [];
   const game = new RaceGame({
     data, fast: false, now: () => now,
     later: (ms: number, fn: () => void) => (at(now + ms, fn), () => {}),
@@ -48,7 +49,13 @@ function race(net: Net, opts: { fps?: number; seconds?: number; serverPause?: nu
     },
     dirty: () => { const stage = data.match?.stage; down(() => (live = stage === "racing")); },
     event: () => {},
-    broadcast: (_t: string, s: Race.RaceSnapshot) => down(() => store.onSnapshot(s, now)),
+    broadcast: (_t: string, s: Race.RaceSnapshot) => {
+      const sent = now;
+      down(() => {
+        store.onSnapshot(s, now);
+        for (const [a, b, v] of s.bumps ?? []) bumps.push({ a, b, v, late: now - sent + 2 * (1000 / Race.TICK_HZ) }); // touched up to two steps before it was sent
+      });
+    },
     finish: () => {},
   } as unknown as GameContext);
   game.start();
@@ -78,6 +85,7 @@ function race(net: Net, opts: { fps?: number; seconds?: number; serverPause?: nu
           dist += moved;
           top = Math.max(top, p.v);
           topServer = Math.max(topServer, cars.get("me")!.v);
+          if (p.tow >= Race.PHYS.towTime) pulled++;
         }
       }
       prev.set(id, { x: p.x, z: p.z });
@@ -94,7 +102,7 @@ function race(net: Net, opts: { fps?: number; seconds?: number; serverPause?: nu
   }
   game.dispose();
   const pc = (a: number[], q: number) => [...a].sort((x, y) => x - y)[Math.floor(a.length * q)] ?? 0;
-  return { top, topServer, dist, jerk: { p95: pc(jerk, 0.95), max: Math.max(...jerk) }, others: { p95: pc(jerkOthers, 0.95), max: Math.max(0, ...jerkOthers) } };
+  return { bumps, pulled, top, topServer, dist, jerk: { p95: pc(jerk, 0.95), max: Math.max(...jerk) }, others: { p95: pc(jerkOthers, 0.95), max: Math.max(0, ...jerkOthers) } };
 }
 
 /** The same drive with no network at all: the speed this car should reach. */
@@ -122,6 +130,26 @@ describe("a race feels smooth", () => {
     const r = race({ delay: 60, jitter: 40 }, { bots: 3 });
     console.log("others", r);
     expect(r.others.p95).toBeLessThan(0.15);
+  });
+
+  it("the server tells both phones about a bump, and how hard, within a fifth of a second", () => {
+    // Drive flat out into the queue at the first corner.
+    const r = race({ delay: 60, jitter: 40 }, { bots: 5, seconds: 60, drive: (c) => ({ ...Race.botInput(c, "easy", Race.TRACKS.meadow), t: 1, b: 0 }) });
+    const mine = r.bumps.filter((b) => b.a === "me" || b.b === "me");
+    console.log("bumps", r.bumps.length, "mine", mine.length, "latest ms", Math.max(...r.bumps.map((b) => b.late)));
+    expect(mine.length).toBeGreaterThan(0);
+    for (const b of r.bumps) {
+      expect(b.v).toBeGreaterThan(2);
+      expect(b.v).toBeLessThan(110);
+      expect(b.late).toBeLessThan(200);
+    }
+  });
+
+  it("the slipstream's pull reaches the phone without the car jumping", () => {
+    const r = race({ delay: 60, jitter: 40 }, { bots: 4, seconds: 40, drive: (c) => Race.botInput(c, "medium", Race.TRACKS.meadow) });
+    console.log("slipstream frames", r.pulled, r.jerk);
+    expect(r.pulled).toBeGreaterThan(20);
+    expect(r.jerk.p95).toBeLessThan(0.15);
   });
 
   it("a server that stops for a moment every two seconds doesn't slow the race", () => {

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Four } from "@toli/shared";
 import { dailySeed } from "@toli/shared/games/rng";
 import { Button } from "../design/Button";
-import { Modal } from "../design/primitives";
+import { AutoGas, RaceGraphics } from "../design/RaceGraphics";
+import { Modal, Spinner } from "../design/primitives";
 import { gameById, type GameId } from "../data/games";
 import { FreeCellGame } from "../games/arcade/FreeCellGame";
 import { GolfGame } from "../games/arcade/GolfGame";
@@ -20,6 +21,8 @@ import type { FourMatch, Player } from "../room/types";
 import { HowToPlay } from "./GameLibrary";
 import { FitBox, GameFrame, GameHeader } from "../design/GameShell";
 
+const TimeTrial = lazy(() => import("../games/race/TimeTrial"));
+
 const freshSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 export const ARCADE: Partial<Record<GameId, (p: ArcadeProps) => React.ReactElement>> = {
@@ -29,6 +32,7 @@ export const ARCADE: Partial<Record<GameId, (p: ArcadeProps) => React.ReactEleme
   tiles: TilesGame,
   golf: GolfGame,
   pool: PoolPractice,
+  race: () => <TimeTrial />,
 };
 
 /**
@@ -53,13 +57,23 @@ export function ArcadePlay({ id, daily, local }: { id: GameId; daily: boolean; l
     <GameFrame testId="arcade-play">
       <GameHeader
         title={g.name}
-        subtitle={<span className="truncate">{local ? "Two players · one device" : daily ? `Daily deal · ${todayLocal()}` : "Solo · your best is saved here"}</span>}
+        subtitle={<span className="truncate">{local ? "Two players · one device" : daily ? `Daily deal · ${todayLocal()}` : id === "race" ? "Time trial · your best run is saved here" : "Solo · your best is saved here"}</span>}
         onBack={() => navigate(`/game/${id}`)}
         backLabel={`Back to ${g.name}`}
         onHelp={() => setHelp(true)}
+        menu={
+          id === "race" && (
+            <>
+              <AutoGas />
+              <RaceGraphics />
+            </>
+          )
+        }
       />
       <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="game-stage">
+        <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner size={36} /></div>}>
         {local ? <LocalFour /> : Game ? <Game seed={seed} mode={daily ? "daily" : "solo"} onRestart={freshSeed} /> : null}
+        </Suspense>
       </main>
       <Modal open={help} onClose={() => setHelp(false)} title={`How to play ${g.name}`}>
         <HowToPlay game={g} />

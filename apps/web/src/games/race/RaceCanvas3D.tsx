@@ -11,6 +11,8 @@ export interface RacerLook {
   model: CarModel;
   color: number;
   name: string;
+  /** Your best run in a time trial: seen, never touched. */
+  ghost?: boolean;
 }
 
 interface Props {
@@ -22,6 +24,8 @@ interface Props {
   graphics: Graphics;
   /** Milliseconds until GO. */
   toGo: () => number;
+  /** The player has finished. */
+  over: () => boolean;
   /** 3D can't run here after all. */
   onFail: () => void;
 }
@@ -30,10 +34,10 @@ interface Props {
  * Puts the 3D race on the page and keeps it drawing. React has nothing to do
  * during a race: the world reads every car's place straight from the store.
  */
-export default memo(function RaceCanvas3D({ store, racers, follow, nextCheckpoint, trackId, graphics, toGo, onFail }: Props) {
+export default memo(function RaceCanvas3D({ store, racers, follow, nextCheckpoint, trackId, graphics, toGo, over, onFail }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const live = useRef({ follow, toGo, onFail });
-  live.current = { follow, toGo, onFail };
+  const live = useRef({ follow, toGo, over, onFail });
+  live.current = { follow, toGo, over, onFail };
 
   useEffect(() => {
     const el = host.current!;
@@ -44,6 +48,7 @@ export default memo(function RaceCanvas3D({ store, racers, follow, nextCheckpoin
         host: el, store, trackId, level, racers,
         follow: () => live.current.follow,
         toGo: () => live.current.toGo(),
+        over: () => live.current.over(),
         next: () => nextCheckpoint.current,
         software: drawsInSoftware(),
         calm: prefersReducedMotion(),

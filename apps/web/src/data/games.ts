@@ -56,15 +56,17 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
   race: {
     tagline: "Arcade kart racing",
-    blurb: "Up to 8 karts on three circuits. Drift through the corners, let go for a boost, and beat your best lap.",
+    blurb: "Up to 8 cars on three circuits, each in both directions. Drift through the corners, pull out of a slipstream to pass, and chase your own ghost in the time trial.",
     howTo: [
       "Wait for the lights: 3, 2, 1, GO.",
       "Hold Drift through a corner to turn tighter. When the sparks turn gold, let go for a boost. Gold arrows on the road boost you too.",
+      "Follow close behind a car for a second and its slipstream pulls you along. Then steer out and pass.",
       "Drive through every checkpoint in order. Cutting across the grass is slow and skipped checkpoints don't count.",
       "Finish the laps first to win. Once the first car finishes, everyone else has a short time to cross the line.",
       "Stuck or facing the wrong way? Press Reset to go back on the road.",
+      "Time trial: three laps alone. Your best run comes back as a ghost to beat.",
     ],
-    controls: ["Phone: left/right buttons to steer, then Gas, Drift and Brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
+    controls: ["Automatic gas: turn it on in the game menu and you only steer, drift and brake", "Phone: left/right buttons to steer, then Gas, Drift and Brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
   },
   pool: {
     tagline: "Break, run the table, sink the 8",

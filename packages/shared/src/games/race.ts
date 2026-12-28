@@ -1,8 +1,9 @@
 /**
  * Kerb Rush: arcade racing rules shared by server and client.
  *
- * Three circuits. Hold Drift through a corner to turn tighter and charge up;
- * let go and the charge becomes a boost. Boost pads lie on the straights.
+ * Three circuits, each in both directions. Hold Drift through a corner to turn
+ * tighter and charge up; let go and the charge becomes a boost. Boost pads lie
+ * on the straights. Follow a car closely and its slipstream pulls you along.
  *
  * The SERVER runs `stepCar` for every car at a fixed 30 Hz from each player's
  * latest controls (throttle, brake, steer), decides checkpoints, laps,
@@ -31,14 +32,21 @@ export interface Track {
   pads: Array<{ idx: number; side: number }>;
 }
 
-export type TrackId = "meadow" | "harbour" | "dunes";
-export const TRACK_NAMES: Record<TrackId, string> = { meadow: "Meadow Loop", harbour: "Harbour Run", dunes: "Dune Sweep" };
+/** The three places. */
+export type PlaceId = "meadow" | "harbour" | "dunes";
+/** A place driven the usual way, or the other way round ("-r"). */
+export type TrackId = PlaceId | `${PlaceId}-r`;
+export const PLACE_IDS: PlaceId[] = ["meadow", "harbour", "dunes"];
+const NAMES: Record<PlaceId, string> = { meadow: "Meadow Loop", harbour: "Harbour Run", dunes: "Dune Sweep" };
+export const placeOf = (id: TrackId) => id.replace("-r", "") as PlaceId;
+export const isReversed = (id: TrackId) => id.endsWith("-r");
 
 /** Control points of each circuit, clockwise seen from above (x right, z down). */
-const CONTROL: Record<TrackId, Array<[number, number]>> = {
+const CONTROL: Record<PlaceId, Array<[number, number]>> = {
+  // Fast and open, with one tight S on the far side.
   meadow: [
     [-60, -72], [0, -76], [60, -74], [104, -50], [118, -6], [100, 36], [62, 46], [34, 26], [4, 44],
-    [-30, 74], [-78, 70], [-112, 34], [-118, -14], [-100, -54],
+    [-30, 74], [-74, 74], [-112, 56], [-118, 28], [-88, 10], [-86, -12], [-116, -26], [-112, -56], [-88, -70],
   ],
   // Long straights and hairpins: brake late, drift out.
   harbour: [
@@ -51,8 +59,9 @@ const CONTROL: Record<TrackId, Array<[number, number]>> = {
     [-54, 50], [-82, 84], [-124, 66], [-138, 14], [-128, -46],
   ],
 };
-/** Where the start line sits along each lap (on a straight). */
-const START_AT: Record<TrackId, number> = { meadow: 0.06, harbour: 0.05, dunes: 0.06 };
+/** Where the start line sits along each lap (on a straight), and the spot nearest to it when driven the other way. */
+const START_AT: Record<PlaceId, number> = { meadow: 0.06, harbour: 0.05, dunes: 0.06 };
+const START_BACK: Record<PlaceId, [number, number]> = { meadow: [16, -76], harbour: [6, -80], dunes: [6, -96] };
 
 function catmull(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {
   const t2 = t * t, t3 = t2 * t;
@@ -61,7 +70,8 @@ function catmull(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {
 }
 
 export function buildTrack(id: TrackId = "meadow", spacing = 2.5, halfWidth = 9, checkpointCount = 6): Track {
-  const cps = CONTROL[id].map(([x, z]) => ({ x, z }));
+  const place = placeOf(id), back = isReversed(id);
+  const cps = (back ? [...CONTROL[place]].reverse() : CONTROL[place]).map(([x, z]) => ({ x, z }));
   const dense: Vec2[] = [];
   const n = cps.length;
   for (let i = 0; i < n; i++) {
@@ -93,7 +103,12 @@ export function buildTrack(id: TrackId = "meadow", spacing = 2.5, halfWidth = 9,
     const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     return { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
   });
-  const start = Math.round(N * START_AT[id]); // on the long top straight
+  // On the long top straight.
+  let start = Math.round(N * START_AT[place]);
+  if (back) {
+    const [x, z] = START_BACK[place];
+    start = pts.reduce((best, p, i) => (Math.hypot(p.x - x, p.z - z) < Math.hypot(pts[best].x - x, pts[best].z - z) ? i : best), 0);
+  }
   const checkpoints = Array.from({ length: checkpointCount - 1 }, (_, j) => (start + Math.round(((j + 1) * N) / checkpointCount)) % N);
   // Pads go on the three straightest stretches that aren't near the start or each other.
   const bend = (i: number) => {
@@ -113,8 +128,9 @@ export function buildTrack(id: TrackId = "meadow", spacing = 2.5, halfWidth = 9,
   return { pts, tan, halfWidth, start, checkpoints, length: N * spacing, pads };
 }
 
-export const TRACKS: Record<TrackId, Track> = { meadow: buildTrack("meadow"), harbour: buildTrack("harbour"), dunes: buildTrack("dunes") };
-export const TRACK_IDS = Object.keys(TRACKS) as TrackId[];
+export const TRACK_IDS: TrackId[] = [...PLACE_IDS, ...PLACE_IDS.map((p) => `${p}-r` as const)];
+export const TRACK_NAMES = Object.fromEntries(TRACK_IDS.map((id) => [id, NAMES[placeOf(id)] + (isReversed(id) ? ", reversed" : "")])) as Record<TrackId, string>;
+export const TRACKS = Object.fromEntries(TRACK_IDS.map((id) => [id, buildTrack(id)])) as Record<TrackId, Track>;
 /** The first circuit, and the default everywhere a track isn't given. */
 export const TRACK = TRACKS.meadow;
 
@@ -144,6 +160,8 @@ export interface Car {
   charge: number;
   /** Seconds of boost left. */
   boost: number;
+  /** Slipstream: seconds spent close behind another car. From `towTime` on, it pulls. Only `updateTows` changes it. */
+  tow: number;
 }
 
 export const PHYS = {
@@ -164,6 +182,12 @@ export const PHYS = {
   boostPerRad: 1, // seconds of boost for each radian
   boostSpeed: 1.28,
   padBoost: 0.8,
+  towTime: 1, // seconds behind a car before its slipstream pulls
+  towSpeed: 1.08,
+  towNear: 3.2, // how far behind counts, in metres
+  towFar: 16,
+  towSide: 2.1, // and how far to the side
+  towKeep: 0.7, // the pull lasts this long after you steer out to pass
 };
 
 /** The server runs the race at this rate, and so does each phone for its own car. */
@@ -193,6 +217,13 @@ export function nearestIndex(track: Track, x: number, z: number, hint: number, w
   }
   return best;
 }
+
+/** How far from the middle of the road a car is, as a share of its half width: 1 is the edge. */
+export const edge = (track: Track, car: Pick<Car, "x" | "z" | "idx">) => Math.abs(lateralOffset(track, car.x, car.z, car.idx)) / track.halfWidth;
+/** Metres of ground beside the road before the barrier. */
+export const VERGE = 10;
+/** Pressed against the barrier? */
+export const atBarrier = (track: Track, car: Pick<Car, "x" | "z" | "idx">) => Math.abs(lateralOffset(track, car.x, car.z, car.idx)) > track.halfWidth + VERGE - 0.15;
 
 /** Is this spot off the road? */
 export function isOff(track: Track, x: number, z: number, idx: number): boolean {
@@ -232,9 +263,10 @@ export function stepCar(car: Car, input: CarInput, dt: number, track = TRACK, ma
   car.boost = car.off ? 0 : Math.max(0, car.boost - dt);
   const boosted = car.boost > 0;
   const throttle = input.t || input.d;
-  const road = maxSpeed * (boosted ? P.boostSpeed : drifting ? P.driftSpeed : 1);
+  const pulled = car.tow >= P.towTime;
+  const road = maxSpeed * (boosted ? P.boostSpeed : pulled ? P.towSpeed : drifting ? P.driftSpeed : 1);
   const top = car.off ? Math.min(maxSpeed, P.grassMax) : road;
-  if (throttle && car.v >= 0) car.v += P.accel * (boosted ? 1.9 : 1) * dt * (1 - Math.max(0, car.v) / (top * 1.08));
+  if (throttle && car.v >= 0) car.v += P.accel * (boosted ? 1.9 : pulled ? 1.25 : 1) * dt * (1 - Math.max(0, car.v) / (top * 1.08));
   if (input.b) car.v -= (car.v > 0.5 ? P.brake : P.accel * 0.6) * dt;
   if (!throttle && !input.b) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), P.roll * dt);
   car.v -= car.v * (car.off ? P.grassDrag : P.drag) * dt;
@@ -255,11 +287,11 @@ export function stepCar(car: Car, input: CarInput, dt: number, track = TRACK, ma
   car.off = lat > track.halfWidth;
   car.offFor = car.off ? car.offFor + dt : 0;
   // Hard boundary well beyond the grass verge: you can cut a corner, not the infield.
-  if (lat > track.halfWidth + 10) {
+  if (lat > track.halfWidth + VERGE) {
     const p = track.pts[car.idx], t = track.tan[car.idx];
     const side = Math.sign(lateralOffset(track, car.x, car.z, car.idx));
-    car.x = p.x + -t.z * side * (track.halfWidth + 10);
-    car.z = p.z + t.x * side * (track.halfWidth + 10);
+    car.x = p.x + -t.z * side * (track.halfWidth + VERGE);
+    car.z = p.z + t.x * side * (track.halfWidth + VERGE);
     car.v *= 0.6;
   }
 
@@ -293,6 +325,7 @@ export function respawn(car: Car, track = TRACK) {
   car.offFor = 0;
   car.charge = 0;
   car.boost = 0;
+  car.tow = 0;
 }
 
 /** Grid slot i: two columns, staggered, behind the start line. */
@@ -315,7 +348,25 @@ export function gridSlot(i: number, track = TRACK): Car {
     offFor: 0,
     charge: 0,
     boost: 0,
+    tow: 0,
   };
+}
+
+/**
+ * Slipstream for every car, once per step and before the cars move. The server
+ * does this, because only it knows where everyone really is.
+ */
+export function updateTows(cars: Iterable<Car>, dt: number) {
+  const P = PHYS, list = [...cars];
+  for (const c of list) {
+    const s = Math.sin(c.h), k = Math.cos(c.h);
+    const behind = !c.off && c.v > 18 && list.some((o) => {
+      if (o === c || o.v < 14) return false;
+      const dx = o.x - c.x, dz = o.z - c.z, ahead = dx * s + dz * k;
+      return ahead > P.towNear && ahead < P.towFar && Math.abs(dx * k - dz * s) < P.towSide && Math.sin(o.h) * s + Math.cos(o.h) * k > 0.8;
+    });
+    c.tow = behind ? Math.min(P.towTime + P.towKeep, c.tow + dt) : c.off ? 0 : Math.max(0, c.tow - dt);
+  }
 }
 
 /** Distance (in samples) still to go to the car's next checkpoint: smaller is further ahead. */
@@ -342,12 +393,24 @@ export function standings(cars: Map<string, Car>, finished: string[], track = TR
 
 export const BOT_PACE = { easy: 0.8, medium: 0.9, hard: 0.94 } as const;
 
-/** Look ahead along the racing line and steer for it; lift and brake for tight corners. */
-export function botInput(car: Car, level: keyof typeof BOT_PACE, track = TRACK, wobble = 0): CarInput {
+/** A computer that has caught someone: which way to go round, in metres from the middle of the road (0 = stay). */
+export function passingLine(car: Car, others: Iterable<Car>, track = TRACK): number {
+  const s = Math.sin(car.h), k = Math.cos(car.h);
+  for (const o of others) {
+    if (o === car) continue;
+    const dx = o.x - car.x, dz = o.z - car.z, ahead = dx * s + dz * k;
+    if (ahead < 1 || ahead > 11 || Math.abs(dx * k - dz * s) > 2.6 || (car.tow < PHYS.towTime && car.v < o.v + 1)) continue;
+    return lateralOffset(track, o.x, o.z, o.idx) > 0 ? -4.2 : 4.2;
+  }
+  return 0;
+}
+
+/** Look ahead along the racing line (or `side` metres beside it) and steer for it; lift and brake for tight corners. */
+export function botInput(car: Car, level: keyof typeof BOT_PACE, track = TRACK, wobble = 0, side = 0): CarInput {
   const N = track.pts.length;
   const ahead = Math.round(5 + Math.max(0, car.v) * 0.22);
-  const tgt = track.pts[(car.idx + ahead) % N];
-  const want = Math.atan2(tgt.x - car.x, tgt.z - car.z);
+  const at = (car.idx + ahead) % N, tgt = track.pts[at], dir = track.tan[at];
+  const want = Math.atan2(tgt.x - dir.z * side - car.x, tgt.z + dir.x * side - car.z);
   let diff = want - car.h;
   while (diff > Math.PI) diff -= 2 * Math.PI;
   while (diff < -Math.PI) diff += 2 * Math.PI;
@@ -366,8 +429,8 @@ export function botInput(car: Car, level: keyof typeof BOT_PACE, track = TRACK, 
 /* Snapshot encoding: compact arrays, ~20 bytes a car                  */
 /* ------------------------------------------------------------------ */
 
-/** [x, z, heading, speed, lap, next, idx, charge, boost] rounded for the wire. */
-export type CarSnap = [number, number, number, number, number, number, number, number, number];
+/** [x, z, heading, speed, lap, next, idx, charge, boost, tow] rounded for the wire. */
+export type CarSnap = [number, number, number, number, number, number, number, number, number, number];
 
 export interface RaceSnapshot {
   t: number; // race time on the server, ms: exactly 1/30 s for every step
@@ -375,7 +438,9 @@ export interface RaceSnapshot {
   order: string[];
   /** For each car, the sequence number of the last control message the server applied (for client prediction). */
   acks: Record<string, number>;
+  /** Cars that hit each other since the last snapshot, and how hard (metres a second). */
+  bumps?: Array<[string, string, number]>;
 }
 
-export const snap = (c: Car): CarSnap => [Math.round(c.x * 100) / 100, Math.round(c.z * 100) / 100, Math.round(c.h * 10000) / 10000, Math.round(c.v * 100) / 100, c.lap, c.next, c.idx, Math.round(c.charge * 1000) / 1000, Math.round(c.boost * 1000) / 1000];
-export const unsnap = (s: CarSnap): Car => ({ x: s[0], z: s[1], h: s[2], v: s[3], lap: s[4], next: s[5], idx: s[6], off: false, offFor: 0, charge: s[7] ?? 0, boost: s[8] ?? 0 });
+export const snap = (c: Car): CarSnap => [Math.round(c.x * 100) / 100, Math.round(c.z * 100) / 100, Math.round(c.h * 10000) / 10000, Math.round(c.v * 100) / 100, c.lap, c.next, c.idx, Math.round(c.charge * 1000) / 1000, Math.round(c.boost * 1000) / 1000, Math.round(c.tow * 1000) / 1000];
+export const unsnap = (s: CarSnap): Car => ({ x: s[0], z: s[1], h: s[2], v: s[3], lap: s[4], next: s[5], idx: s[6], off: false, offFor: 0, charge: s[7] ?? 0, boost: s[8] ?? 0, tow: s[9] ?? 0 });
