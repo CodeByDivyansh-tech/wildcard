@@ -50,15 +50,17 @@ interface Hour {
   ground: string;
   fill: number;
   haze: string;
+  /** The haze round the sun, and the sun on glass and water. */
+  glow: string;
   night: number;
   exposure: number;
 }
 const HOURS: Hour[] = [
-  { at: 0, sun: [20, 58], sunColor: "#ffdcae", sunPower: 3.1, sky: ["#3f78b4", "#93bbd6", "#f1dcc0"], ground: "#8d7c6c", fill: 2.0, haze: "#d9d3c6", night: 0, exposure: 0.82 },
-  { at: 45, sun: [52, 40], sunColor: "#fff3df", sunPower: 3.5, sky: ["#2f6fb6", "#83b4da", "#d5e0e0"], ground: "#8c8478", fill: 2.1, haze: "#c8d5da", night: 0, exposure: 0.74 },
-  { at: 95, sun: [15, -52], sunColor: "#ffbf7a", sunPower: 3.7, sky: ["#38618f", "#a9a7a6", "#f3b87a"], ground: "#8a6a54", fill: 1.75, haze: "#e0b48c", night: 0.12, exposure: 0.86 },
-  { at: 132, sun: [5, -64], sunColor: "#ff8f5c", sunPower: 1.7, sky: ["#1d2f55", "#5d5a7a", "#d98464"], ground: "#4a4048", fill: 1.5, haze: "#8c6a70", night: 0.75, exposure: 1.2 },
-  { at: 165, sun: [38, 30], sunColor: "#a9c1ea", sunPower: 0.85, sky: ["#080f22", "#16243f", "#33415c"], ground: "#1d2230", fill: 1.35, haze: "#26314a", night: 1, exposure: 1.42 },
+  { at: 0, sun: [20, 58], sunColor: "#ffdcae", sunPower: 3.7, sky: ["#3f78b4", "#93bbd6", "#f1dcc0"], ground: "#8d7c6c", fill: 1.75, haze: "#d9d3c6", glow: "#ffe3ba", night: 0, exposure: 0.82 },
+  { at: 45, sun: [52, 40], sunColor: "#fff3df", sunPower: 4.0, sky: ["#2f6fb6", "#83b4da", "#d5e0e0"], ground: "#8c8478", fill: 1.85, haze: "#c8d5da", glow: "#f1f0e4", night: 0, exposure: 0.74 },
+  { at: 95, sun: [15, -52], sunColor: "#ffbf7a", sunPower: 4.3, sky: ["#38618f", "#a9a7a6", "#f3b87a"], ground: "#8a6a54", fill: 1.55, haze: "#e0b48c", glow: "#ffd08a", night: 0.12, exposure: 0.86 },
+  { at: 132, sun: [5, -64], sunColor: "#ff8f5c", sunPower: 1.7, sky: ["#1d2f55", "#5d5a7a", "#d98464"], ground: "#4a4048", fill: 1.5, haze: "#8c6a70", glow: "#f08f66", night: 0.75, exposure: 1.2 },
+  { at: 165, sun: [38, 30], sunColor: "#a9c1ea", sunPower: 0.85, sky: ["#080f22", "#16243f", "#33415c"], ground: "#1d2230", fill: 1.35, haze: "#26314a", glow: "#3b4c70", night: 1, exposure: 1.42 },
 ];
 
 /** Many copies of one thing. Fill it, then `done`; what isn't filled isn't drawn. */
@@ -141,7 +143,7 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     s.normalBias = 0.05;
     s.radius = 3;
   }
-  const shared = { uNoise: { value: speckle() }, uNight: { value: 0 }, uT: { value: 0 } };
+  const shared = { uNoise: { value: speckle() }, uNight: { value: 0 }, uT: { value: 0 }, uClock: { value: 0 }, uSkyC: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uSunD: { value: new V3() } };
 
   /** Matt on phones, a full physical material on High. */
   function std(p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
@@ -150,71 +152,216 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     return new THREE.MeshLambertMaterial(rest) as unknown as THREE.MeshStandardMaterial;
   }
   /** A material that knows where in the world it is, so big surfaces need no texture coordinates and never repeat in step. */
-  function placed(name: string, m: THREE.MeshStandardMaterial, code: { color?: string; light?: string; bump?: THREE.Texture; bumpScale?: number }) {
+  function placed(name: string, m: THREE.MeshStandardMaterial, code: { color?: string; light?: string; move?: string; bump?: THREE.Texture; bumpScale?: number }) {
     m.customProgramCacheKey = () => `run-${name}-${level}`;
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, shared, { uBump: { value: code.bump ?? null } });
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW; varying vec3 vN; varying vec3 vO; flat varying float vOwn;").replace(
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW; varying vec3 vN; varying vec3 vO; flat varying float vOwn; flat varying float vTop; flat varying vec3 vSize; uniform float uT;").replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
+        ${code.move ?? ""}
         { mat4 at = modelMatrix;
         #ifdef USE_INSTANCING
         at = at * instanceMatrix;
         #endif
-        vW = (at * vec4(position, 1.)).xyz; vN = normalize(mat3(at) * normal); vO = position; vOwn = floor(at[3].x * 1.7 + at[3].z * 2.3) * .137 + 60.; }`,
+        vW = (at * vec4(transformed, 1.)).xyz; vTop = at[3].y; vSize = vec3(length(at[0].xyz), length(at[1].xyz), length(at[2].xyz)); vN = normalize(mat3(at) * normal); vO = position; vOwn = floor(at[3].x * 1.7 + at[3].z * 2.3) * .137 + 60.; }`,
       );
       s.fragmentShader = s.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vW; varying vec3 vN; varying vec3 vO; flat varying float vOwn; uniform sampler2D uNoise; uniform sampler2D uBump; uniform float uNight; uniform float uT;\nfloat rnd(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.55); }")
+        .replace("#include <common>", "#include <common>\nvarying vec3 vW; varying vec3 vN; varying vec3 vO; flat varying float vOwn; flat varying float vTop; flat varying vec3 vSize; uniform sampler2D uNoise; uniform sampler2D uBump; uniform float uNight; uniform float uT; uniform float uClock; uniform vec3 uSkyC; uniform vec3 uGlow; uniform vec3 uSunD;\nfloat rnd(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.55); }")
         .replace("#include <map_fragment>", `vec2 face = abs(vN.y) > .5 ? vW.xz : abs(vN.x) > .5 ? vW.zy : vW.xy;\n${code.color ?? ""}`)
         .replace("#include <normal_fragment_maps>", code.bump && !low ? `if (vN.y > .5) { vec3 nb = texture2D(uBump, face * ${(code.bumpScale ?? 0.4).toFixed(3)}).xyz * 2. - 1.; normal = normalize(normal + mat3(viewMatrix) * vec3(nb.x, 0., -nb.y) * .55); }` : "")
-        .replace("#include <emissivemap_fragment>", code.light ?? "#include <emissivemap_fragment>");
+        .replace("#include <emissivemap_fragment>", code.light ?? "#include <emissivemap_fragment>")
+        .replace("#include <fog_fragment>", `#ifdef USE_FOG
+          float thick = 1. - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+          thick = max(thick, smoothstep(-3., -22., vW.y) * .78 * (1. - exp(-vFogDepth * .05)));
+          float toSun = pow(max(0., dot(normalize(vW - cameraPosition), uSunD)), 5.);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uGlow, toSun * .7), thick);
+          #endif`);
     };
     return m;
   }
 
   /* ---- roofs ---- */
   const terrace = surface("concrete", ["#a8694e", "#bf8463", "#d8ab8c"], 256), slab = surface("concrete", ["#8f8b84", "#aaa59b", "#cbc6ba"], 256), lawn = surface("grass", ["#46642c", "#6c8a3c", "#a2ac58"], 256), tin = ribbedSteel();
-  const EDGE_DARK = `float rim = ${EDGE.toFixed(1)} - abs(vW.x); diffuseColor.rgb *= .62 + .38 * smoothstep(0., .9, rim);
-      vec3 spots = texture2D(uNoise, vW.xz * .011).rgb; diffuseColor.rgb *= .74 + .5 * (spots.r * .55 + spots.g * .45);`;
+  const EDGE_DARK = `float rim = ${EDGE.toFixed(1)} - abs(vW.x), along = (vO.z + .5) * vSize.z, ends = min(along, vSize.z - along);
+      diffuseColor.rgb *= .74 + .5 * (spots.r * .55 + spots.g * .45);
+      // Dust and moss gather where rain leaves them: along the walls.
+      float moss = smoothstep(1.5, .1, rim + spots.b * 1.3 - .5) * smoothstep(.35, .6, fine.g);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .29, .13), moss * .6);
+      diffuseColor.rgb *= .5 + .5 * smoothstep(0., 1.1, rim); diffuseColor.rgb *= .7 + .3 * smoothstep(0., .8, ends);`;
   /** Two faint worn lines show where the lanes are, whatever the roof is made of. */
-  const LANES = (c: string) => `float ln = min(abs(vW.x - 1.3), abs(vW.x + 1.3)); diffuseColor.rgb = mix(diffuseColor.rgb, ${c}, (1. - smoothstep(.035, .075, ln)) * .26);`;
-  const top = (name: string, t: { map: THREE.Texture; normalMap: THREE.Texture }, scale: number, extra: string, line: string) => placed(name, std({ map: t.map, roughness: 0.9 }), { bump: t.normalMap, bumpScale: scale, color: `diffuseColor.rgb *= texture2D(map, face * ${scale}).rgb;\nif (vN.y > .5) {\n${extra}\n${EDGE_DARK}\n${LANES(line)} } else diffuseColor.rgb *= .8;` });
+  const LANES = (c: string) => `float ln = min(abs(vW.x - 1.3), abs(vW.x + 1.3)); diffuseColor.rgb = mix(diffuseColor.rgb, ${c}, (1. - smoothstep(.035, .075, ln)) * .34 * (.5 + .7 * fine.r));`;
+  /** A chalk pattern painted where a jump over the street comes down. */
+  const RANGOLI = `vec2 rg = vec2(vW.x, along - 6.5); float rr = length(rg) / 2.5, ra = atan(rg.y, rg.x);
+      if (rr < 1.05) {
+        float petal = abs(sin(ra * 6.)), wear = smoothstep(.25, .55, fine.b + .12), px = fwidth(rr) + .012;
+        float a1 = 1. - smoothstep(.022, .022 + px, abs(rr - 1.)), a2 = 1. - smoothstep(.03, .03 + px, abs(rr - (.62 + .3 * petal))), a3 = 1. - smoothstep(.03, .03 + px, abs(rr - (.28 + .2 * abs(cos(ra * 6.))))), a4 = 1. - smoothstep(.1, .1 + px, rr);
+        vec3 ink = mix(vec3(.93, .90, .82), mix(vec3(.80, .22, .30), vec3(.10, .50, .55), step(.5, fract(ra * .9549 + .25))), max(a2, 0.) * .75);
+        float fillIn = smoothstep(.62 + .3 * petal, .60 + .3 * petal, rr) * smoothstep(.48, .5, rr);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .52, .16), fillIn * .34 * wear);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ink, clamp(a1 + a2 + a3 + a4, 0., 1.) * .72 * wear);
+      }`;
+  /** Rain left in the hollows, holding a piece of sky. */
+  const PUDDLES = low ? undefined : `if (vN.y > .5) {
+      vec3 eye = normalize(cameraPosition - vW); float facing = 1. - max(0., eye.y), shine = .06 + .94 * facing * facing * facing;
+      totalEmissiveRadiance += wet * shine * (uSkyC * .85 + uGlow * uGlow * pow(max(0., dot(reflect(-eye, vec3(0., 1., 0.)), uSunD)), 24.) * 1.3);
+      diffuseColor.rgb *= 1. - .45 * wet; }`;
+  const top = (name: string, t: { map: THREE.Texture; normalMap: THREE.Texture }, scale: number, extra: string, line: string, damp = 0.72) =>
+    placed(name, std({ map: t.map, roughness: 0.9 }), {
+      bump: t.normalMap,
+      bumpScale: scale,
+      color: `diffuseColor.rgb *= texture2D(map, face * ${scale}).rgb; float wet = 0.;\nif (vN.y > .5) {\nvec3 spots = texture2D(uNoise, vW.xz * .011).rgb, fine = texture2D(uNoise, vW.xz * .09).rgb;\n${extra}\n${EDGE_DARK}\n${LANES(line)}\n${low ? "" : RANGOLI}\nwet = smoothstep(${damp.toFixed(2)}, ${(damp + 0.05).toFixed(2)}, spots.r * .8 + fine.r * .2) * (1. - moss); } else diffuseColor.rgb *= .8;`,
+      light: PUDDLES,
+    });
   const roofMat = {
-    tiles: top("tiles", terrace, 0.23, "vec2 cell = floor(face * .46); diffuseColor.rgb *= .88 + .24 * rnd(cell);", "vec3(.95, .82, .68)"),
-    tin: top("tin", { map: tin.map, normalMap: tin.normalMap }, 0.18, "diffuseColor.rgb *= vec3(.62, .70, .74); float seam = smoothstep(.03, .0, abs(fract(vW.z / 6.) - .5)); diffuseColor.rgb *= 1. - .45 * seam;", "vec3(.86, .9, .92)"),
-    garden: top("garden", lawn, 0.2, "float path = 1. - smoothstep(4.1, 4.25, abs(vW.x)); vec2 b = vec2(vW.x, vW.z * 3.2); float plank = rnd(floor(b.yy)); vec3 wood = mix(vec3(.34, .22, .13), vec3(.52, .36, .22), plank) * (.8 + .3 * texture2D(uNoise, vec2(vW.x * .1, vW.z * .9)).g); wood *= .72 + .28 * smoothstep(.0, .09, abs(fract(b.y) - .5) * -1. + .5); diffuseColor.rgb = mix(diffuseColor.rgb, wood, path);", "vec3(.82, .72, .56)"),
-    works: top("works", slab, 0.15, "diffuseColor.rgb *= .9; float damp = smoothstep(.62, .75, texture2D(uNoise, vW.xz * .02 + 3.).b); diffuseColor.rgb *= 1. - .35 * damp;", "vec3(.92, .88, .78)"),
+    tiles: top("tiles", terrace, 0.23, `vec2 tg = vec2(face.x, face.y) / 1.3, cell = floor(tg), tq = abs(fract(tg) - .5); float pick = rnd(cell);
+      diffuseColor.rgb *= mix(vec3(.80, .74, .72), vec3(1.16, 1.06, .98), pick); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.82, .9, .98), step(.86, pick) * .7);
+      float gap = max(tq.x, tq.y), gw = fwidth(tg.y) + .008; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .045, .035), smoothstep(.5 - gw - .014, .5 - .010, gap) * .75);`, "vec3(.95, .82, .68)", 2),
+    tin: top("tin", { map: tin.map, normalMap: tin.normalMap }, 0.18, `vec3 rs = fine.brg; diffuseColor.rgb *= vec3(.62, .70, .74);
+      float sheet = floor(vW.z / 6. + .5), seam = smoothstep(.03, .0, abs(fract(vW.z / 6.) - .5)); diffuseColor.rgb *= .86 + .26 * rnd(vec2(sheet, floor(vW.x / 3.7)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .20, .09), smoothstep(.56, .74, rs.r * .6 + rs.g * .4 + seam * .12) * .8); diffuseColor.rgb *= 1. - .45 * seam;`, "vec3(.86, .9, .92)", 0.6),
+    garden: top("garden", lawn, 0.2, "float path = 1. - smoothstep(4.1, 4.25, abs(vW.x)); vec2 b = vec2(vW.x, vW.z * 3.2); float plank = rnd(floor(b.yy)); vec3 wood = mix(vec3(.34, .22, .13), vec3(.52, .36, .22), plank) * (.8 + .3 * rnd(vec2(floor(b.y), 3.))); wood *= .72 + .28 * smoothstep(.0, .09, abs(fract(b.y) - .5) * -1. + .5); diffuseColor.rgb = mix(diffuseColor.rgb * (.8 + .4 * fine.r), wood, path); diffuseColor.rgb *= 1. - .5 * smoothstep(.22, .0, abs(abs(vW.x) - 4.3));", "vec3(.82, .72, .56)", 2),
+    works: top("works", slab, 0.15, "vec2 pg = vW.xz / vec2(3.9, 4.4); vec2 pq = abs(fract(pg) - .5); diffuseColor.rgb *= .82 + .16 * rnd(floor(pg)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.2, .19, .18), smoothstep(.485, .5, max(pq.x, pq.y)) * .7); float crack = abs(fine.b - .5); diffuseColor.rgb *= 1. - .4 * smoothstep(.012, .0, crack);", "vec3(.92, .88, .78)", 0.57),
   };
-  /** Walls with rows of windows, some lit at night. */
+  /**
+   * The town's walls. Three kinds of building, picked by where it stands: old
+   * ones with shutters, blocks with balconies, and newer ones with long
+   * windows. Everything is drawn by its own size on screen, so far windows
+   * melt together instead of flickering.
+   */
   const wallMat = placed("wall", std({ roughness: 0.9 }), {
     color: `
-      float side = 1. - step(.5, abs(vN.y));
+      float side = 1. - step(.5, abs(vN.y)), lit = 0., glassy = 0.;
       vec3 grime = texture2D(uNoise, face * vec2(.03, .012)).rgb;
-      diffuseColor.rgb *= .72 + .42 * (grime.r * .5 + grime.g * .5);
-      float own = fract(vOwn), own2 = fract(vOwn * 7.31);
-      vec2 g = vec2(face.x / (2.5 + own * 1.7), (vW.y + 40.) / 3.3), id = floor(g), q = fract(g);
-      float wide = own2 < .28 ? .06 : .16 + .16 * own, pane = side * step(wide, q.x) * step(q.x, 1. - wide) * step(own2 > .7 ? .12 : .32, q.y) * step(q.y, .78);
-      float frame = side * step(wide - .05, q.x) * step(q.x, 1.05 - wide) * step(own2 > .7 ? .07 : .27, q.y) * step(q.y, .83) - pane;
-      float lit = pane * step(.52, rnd(id + floor(vW.x * .02) * 7.));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .84, .79), frame * .7);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.10, .14, .18), vec3(.34, .43, .50), q.y) * (1. - .75 * uNight), pane);
-      // Balcony slabs on some, a painted band on others.
-      float slab = side * step(q.y, .075);
-      diffuseColor.rgb = mix(diffuseColor.rgb, own > .55 ? diffuseColor.rgb * .62 : vec3(.80, .77, .70), slab * .8);
-      diffuseColor.rgb *= 1. - .28 * side * step(.075, q.y) * step(q.y, .16) * step(.55, own);
-      if (vN.y > .5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.40, .37, .34), .55) * (.8 + .4 * texture2D(uNoise, vW.xz * .02).g);
-      diffuseColor.rgb *= mix(.45, 1., smoothstep(${STREET.toFixed(1)}, -4., vW.y));`,
-    light: "totalEmissiveRadiance += mix(vec3(1., .36, .05), vec3(1., .58, .2), rnd(id.yx)) * lit * uNight * (.22 + .4 * rnd(id * 1.7));",
+      diffuseColor.rgb *= .74 + .4 * (grime.r * .5 + grime.g * .5);
+      float own = fract(vOwn), own2 = fract(vOwn * 7.31), own3 = fract(vOwn * 3.77), fromTop = vTop - vW.y;
+      if (side > .5) {
+        vec2 g = vec2(face.x / (2.7 + own * 1.4), (vW.y + 40.) / 3.3), id = floor(g), q = fract(g), aa = clamp(fwidth(g) * .8, .004, .5);
+        float seen = 1. - smoothstep(.22, .5, max(aa.x, aa.y));
+        #define IN(a, b, x, w) (smoothstep((a) - (w), (a) + (w), x) * (1. - smoothstep((b) - (w), (b) + (w), x)))
+        if (seen < .02) { diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.12, .14, .16), uSkyC, .25 * (1. - uNight * .7)), .3); lit = .16; } else {
+        float olden = step(own2, .4), balcony = step(.4, own2) * step(own2, .74), modern = step(.74, own2);
+        float hw = olden * .17 + balcony * .25 + modern * .455, y0 = olden * .24 + balcony * .07 + modern * .34, y1 = olden * .8 + balcony * .76 + modern * .8;
+        float body = smoothstep(.75, .95, fromTop);
+        float pane = IN(.5 - hw, .5 + hw, q.x, aa.x) * IN(y0, y1, q.y, aa.y) * body;
+        float frame = IN(.455 - hw, .545 + hw, q.x, aa.x) * IN(y0 - .045, y1 + .045, q.y, aa.y) * body - pane;
+        // What rain has washed down from every sill.
+        float streak = IN(.5 - hw, .5 + hw, q.x, .05) * smoothstep(y0 - .3, y0 - .03, q.y) * step(q.y, y0) * grime.b;
+        diffuseColor.rgb *= 1. - .3 * streak * seen;
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.88, .85, .78), diffuseColor.rgb * .6, modern), frame * .85);
+        // Shutters, folded back beside the old windows.
+        float wing = (IN(.5 - hw - .17, .5 - hw - .025, q.x, aa.x) + IN(.5 + hw + .025, .5 + hw + .17, q.x, aa.x)) * IN(y0, y1, q.y, aa.y) * olden * body;
+        vec3 paintC = own3 < .35 ? vec3(.13, .33, .33) : own3 < .7 ? vec3(.30, .38, .24) : vec3(.36, .22, .16);
+        diffuseColor.rgb = mix(diffuseColor.rgb, paintC * (.75 + .4 * mix(.5, step(.45, fract(q.y * 17.)), seen)), wing);
+        // Behind the glass: a dark room, a curtain, and on the glass a piece of sky.
+        float who = rnd(id + floor(vOwn)), drawn = step(.45, who) * step(abs(q.x - .5), hw) * step(.5 * hw * fract(who * 9.), abs(q.x - .5));
+        vec3 room = mix(vec3(.055, .07, .085), mix(vec3(.62, .55, .45), vec3(.42, .46, .50), fract(who * 5.)), drawn * .75);
+        float shadeIn = max(smoothstep(y1 - .13, y1 - .02, q.y), smoothstep(.5 - hw + .07, .5 - hw, q.x) * .7);
+        glassy = pane * (1. - drawn * .6) * (.28 + .5 * q.y);
+        room = mix(room, uSkyC, glassy * (1. - uNight * .7) * .8) * (1. - .6 * shadeIn * seen);
+        float bar = (modern > .5 ? smoothstep(.025 + aa.x, .0, abs(fract(q.x * 3.) - .5) * .33) : smoothstep(.018 + aa.x, .0, abs(q.x - .5))) + smoothstep(.016 + aa.y, .0, abs(q.y - mix(y0, y1, .66))) * (1. - modern);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(room, vec3(.74, .71, .65), clamp(bar, 0., 1.) * .8 * seen), pane);
+        lit = pane * step(.5, fract(who * 13.)) * (1. - .5 * drawn) * (1. - bar * .7);
+        // Balconies: a slab, its shadow on the wall below, and thin bars.
+        float slab = IN(.07, .93, q.x, aa.x) * step(q.y, .075) * balcony * body, below = IN(.07, .93, q.x, .03) * smoothstep(.72, 1., q.y) * balcony * body;
+        diffuseColor.rgb *= 1. - .5 * below;
+        float rail = IN(.07, .93, q.x, aa.x) * IN(.075, .37, q.y, aa.y) * balcony * body, rod = mix(.38, step(.62, fract(q.x * 15.)), smoothstep(.5, .2, aa.x * 15.));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.13, .15, .16), max(rail * rod, rail * step(.345, q.y)) * .85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82, .79, .72), slab);
+        lit *= 1. - rail * rod * .7;
+        // A floor line, a pipe down the wall, and the ledge at the top with its shadow.
+        diffuseColor.rgb *= 1. - .2 * smoothstep(.03 + aa.y, .0, abs(q.y - .985)) * olden;
+        float pipe = smoothstep(.02 + aa.x, .012, abs(q.x - .03)) * step(.8, rnd(vec2(id.x, floor(vOwn)))) * body;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.30, .29, .27), pipe * .7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .82, .74) * (.85 + .2 * grime.g), 1. - smoothstep(.3, .36, fromTop));
+        diffuseColor.rgb *= 1. - .42 * smoothstep(.34, .38, fromTop) * (1. - smoothstep(.4, .95, fromTop));
+        }
+      } else {
+        // A flat roof with a low wall round it.
+        vec2 inn = (.5 - abs(vO.xz)) * vSize.xz; float rim = min(inn.x, inn.y);
+        vec3 deckC = own3 < .4 ? vec3(.50, .33, .26) : own3 < .75 ? vec3(.47, .45, .42) : vec3(.36, .42, .40);
+        diffuseColor.rgb = mix(diffuseColor.rgb, deckC * (.75 + .5 * texture2D(uNoise, vW.xz * .02).g), smoothstep(.28, .34, rim));
+        diffuseColor.rgb *= 1. - .5 * smoothstep(.3, .36, rim) * (1. - smoothstep(.36, 1.3, rim));
+      }
+      diffuseColor.rgb *= mix(.4, 1., smoothstep(${STREET.toFixed(1)}, -2., vW.y));`,
+    light: `totalEmissiveRadiance += mix(vec3(1., .36, .05), vec3(1., .62, .26), rnd(floor(vec2(face.x, vW.y) * .3))) * lit * uNight * .5;
+      totalEmissiveRadiance += uGlow * uGlow * glassy * pow(max(0., dot(reflect(normalize(vW - cameraPosition), normalize(vN)), uSunD)), 40.) * 1.6 * (1. - uNight);`,
   });
   const plaster = placed("plaster", std({ roughness: 0.92 }), { color: "vec3 gr = texture2D(uNoise, face * .045).rgb; diffuseColor.rgb *= .8 + .32 * (gr.r * .5 + gr.g * .5); diffuseColor.rgb *= mix(.72, 1., smoothstep(0., .5, vO.y + .5));" });
 
   const roofs = Object.fromEntries(THEMES.map((t) => [t, new Stock(scene, box(1, 1, 1).translate(0, -0.5, 0), roofMat[t], 4, { order: 1 })])) as Record<(typeof THEMES)[number], Stock>;
-  const walls = new Stock(scene, box(1, 1, 1).translate(0, -0.5, 0), wallMat, 190, { order: 2, receive: false });
+  const walls = new Stock(scene, box(1, 1, 1).translate(0, -0.5, 0), wallMat, low ? 200 : 300, { order: 2, receive: false });
   const rims = new Stock(scene, box(1, 1, 1).translate(0, 0.5, 0), plaster, 40, { cast: high });
   const caps = new Stock(scene, box(1, 1, 1).translate(0, 0.5, 0), std({ color: "#d9d2c4", roughness: 0.8 }), 40);
 
+  /** Paint that has stood outside: uneven, dirty at the foot, streaked by rain, and with a little sky along its edges. */
+  const WORN = `vec3 wr = texture2D(uNoise, vec2((vW.x + vW.z) * .14, vW.y * .06)).rgb; diffuseColor.rgb *= .8 + .34 * wr.r;
+      diffuseColor.rgb *= 1. - .3 * smoothstep(.5, .72, wr.g) * (1. - abs(vN.y));
+      diffuseColor.rgb *= mix(.5, 1., smoothstep(0., .75, vO.y)); if (vN.y > .6) diffuseColor.rgb *= 1.1;`;
+  const EDGE_SKY = "{ float ed = 1. - abs(dot(normalize(cameraPosition - vW), normalize(vN))); totalEmissiveRadiance += uSkyC * ed * ed * ed * .22 * diffuseColor.rgb * 2.; }";
+  const many = placed("many", std({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), { color: WORN, light: low ? undefined : EDGE_SKY });
+
+  /* ---- the town's skyline: tiled roofs, domes, masts, and a clock tower at every 500 metres ---- */
+  const gableG = (() => {
+    const g = new THREE.BufferGeometry(), a = 0.56, b = 0.54;
+    // Two slopes with an overhang, and the two ends.
+    const p = [[-a, 0, b], [a, 0, b], [a, 1, 0], [-a, 0, b], [a, 1, 0], [-a, 1, 0], [a, 0, -b], [-a, 0, -b], [-a, 1, 0], [a, 0, -b], [-a, 1, 0], [a, 1, 0], [0.5, 0, -0.5], [0.5, 0.94, 0], [0.5, 0, 0.5], [-0.5, 0, 0.5], [-0.5, 0.94, 0], [-0.5, 0, -0.5]];
+    g.setAttribute("position", new THREE.Float32BufferAttribute(p.flat(), 3));
+    g.computeVertexNormals();
+    return g;
+  })();
+  const gables = new Stock(scene, gableG, placed("gable", std({ roughness: 0.9, side: THREE.DoubleSide }), {
+    color: `if (abs(vN.x) < .5) { float row = (1. - vO.y) * length(vec2(vSize.y, vSize.z * .5)) * 2.6, col = vW.x * 3.2 + floor(row) * .5; vec2 fw = clamp(vec2(fwidth(col), fwidth(row)), 0., 1.); float seenT = 1. - smoothstep(.3, .8, max(fw.x, fw.y));
+      diffuseColor.rgb *= mix(.9, .72 + .5 * rnd(vec2(floor(col), floor(row))), seenT) * (1. - .45 * seenT * smoothstep(.72, 1., fract(row))) * (.8 + .4 * texture2D(uNoise, vW.xz * .03).r); } else diffuseColor.rgb = vec3(.74, .68, .58);`,
+  }), 46);
+  const domeG = join([painted(put(new THREE.CylinderGeometry(1, 1.04, 0.7, 18), 0, 0.35), "#e6dcc6"), ...[0, 1, 2, 3, 4, 5].map((k) => painted(put(box(0.24, 0.46, 0.06), sin(k * 1.047) * 1.01, 0.36, cos(k * 1.047) * 1.01, 0, k * 1.047), "#3a4348")), painted(put(new THREE.CylinderGeometry(1.1, 1.1, 0.1, 18), 0, 0.74), "#f0e8d6"), painted(put(new THREE.SphereGeometry(1.02, 18, 9, 0, PI * 2, 0, PI / 2).scale(1, 1.12, 1), 0, 0.78), "#4f8f86"), painted(put(new THREE.CylinderGeometry(0.14, 0.18, 0.3, 10), 0, 2.02), "#f0e8d6"), painted(put(new THREE.ConeGeometry(0.17, 0.5, 10), 0, 2.4), "#d9a441")]);
+  const domes = new Stock(scene, domeG, many, 8);
+  const mastG = join([painted(put(new THREE.CylinderGeometry(0.05, 0.12, 9, 5), 0, 4.5), "#7b6f6c"), ...[3, 5, 7].map((y) => painted(put(box(1.5 - y * 0.13, 0.07, 0.07), 0, y), "#8b807c"))]);
+  const masts = new Stock(scene, mastG, many, 24);
+  const panelG = join([-1.05, 0, 1.05].flatMap((x) => [painted(put(box(0.98, 0.05, 1.7), x, 0.75, 0, 0.5), "#c9ced0"), painted(put(box(0.92, 0.052, 1.62), x, 0.757, 0, 0.5), "#17263f")]).concat([-1.3, 1.3].map((x) => painted(put(box(0.06, 1.1, 0.06), x, 0.55, -0.55), "#7d868b"))));
+  const panels = new Stock(scene, panelG, many, 16);
+  /** The clock tower. Its hands are drawn by the shader and show the time of day in the run. */
+  const towerG = join([
+    painted(put(box(6, 30, 6), 0, -15), "#c98d63"),
+    ...[-3, 3].flatMap((x) => [-3, 3].map((z) => painted(put(box(0.7, 30, 0.7), x, -15, z), "#e9dcc2"))),
+    ...[-24, -16, -8.2, -0.2].map((y) => painted(put(box(6.9, 0.5, 6.9), 0, y), "#efe4cd")),
+    ...[-20, -12].flatMap((y) => [-1.5, 1.5].map((x) => painted(put(box(0.9, 3.4, 0.1), x, y, -3.02), "#2c3338"))),
+    painted(put(box(5.2, 3.2, 5.2), 0, 1.8), "#d59d72"), ...[-1.4, 0, 1.4].map((x) => painted(put(box(0.8, 2.2, 0.1), x, 1.7, -2.62), "#262c30")),
+    painted(put(box(6, 0.4, 6), 0, 3.5), "#efe4cd"), painted(put(new THREE.ConeGeometry(4.1, 5.4, 4), 0, 6.3, 0, 0, PI / 4), "#3f7f78"), painted(put(new THREE.CylinderGeometry(0.06, 0.1, 2.4, 6), 0, 10), "#d9a441"),
+  ]);
+  const towers = new Stock(scene, towerG, many, 2);
+  const faces = new Stock(scene, new THREE.CircleGeometry(2.25, 36).rotateY(PI), placed("clock", std({ roughness: 0.6 }), {
+    color: `vec2 c = vec2(-vO.x, vO.y) / 2.25; float cr = length(c), px = fwidth(cr) + .01, ca = atan(c.x, c.y);
+      vec3 dial = vec3(.97, .93, .84); float ink = 1. - smoothstep(.05, .05 + px, abs(cr - .93));
+      ink = max(ink, step(.74, cr) * step(cr, .86) * (1. - smoothstep(.05, .05 + px * 2., abs(fract(ca * 1.90986 + .5) - .5) * .5236 * cr)));
+      float h1 = (uClock / 12.) * 6.28318, h2 = fract(uClock) * 6.28318; vec2 d1 = vec2(sin(h1), cos(h1)), d2 = vec2(sin(h2), cos(h2));
+      ink = max(ink, (1. - smoothstep(.055, .055 + px, abs(dot(c, vec2(d1.y, -d1.x))))) * step(-.08, dot(c, d1)) * step(dot(c, d1), .5));
+      ink = max(ink, (1. - smoothstep(.035, .035 + px, abs(dot(c, vec2(d2.y, -d2.x))))) * step(-.1, dot(c, d2)) * step(dot(c, d2), .74));
+      diffuseColor.rgb = mix(dial, vec3(.10, .12, .13), ink);`,
+    light: "totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .82, .5) * uNight * .75;",
+  }), 2, { receive: false });
+  /** Little flags on a string across the way: a street to jump is coming. */
+  const flagG = (() => {
+    const parts: THREE.BufferGeometry[] = [], n = 22, hue = ["#e8533a", "#f4f0e4", "#1f9e8f", "#f2b632", "#f4f0e4", "#3d7fb0"];
+    const sagAt = (u: number) => 4.75 - 1.0 * (1 - (u * 2 - 1) ** 2);
+    for (let k = 0; k < n; k++) {
+      const u = (k + 0.5) / n, x = (u - 0.5) * EDGE * 2, y = sagAt(u), g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute([x - 0.25, y, 0, x + 0.25, y, 0, x, y - 0.52, 0], 3));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 0.2, -1, 0, 0.2, -1, 0, 0.2, -1], 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 2));
+      parts.push(painted(g, hue[k % hue.length]));
+      const u1 = (k + 1) / n, u0 = k / n, y0 = sagAt(u0), y1 = sagAt(u1), w = (EDGE * 2) / n;
+      parts.push(painted(put(box(Math.hypot(w, y1 - y0) + 0.01, 0.025, 0.025), x, (y0 + y1) / 2, 0, 0, 0, Math.atan2(y1 - y0, w)), "#e9e4d8"));
+    }
+    for (const x of [-EDGE, EDGE]) parts.push(painted(put(new THREE.CylinderGeometry(0.05, 0.07, 4.9, 6), x, 2.45), "#6b5846"));
+    return join(parts);
+  })();
+  const flags = new Stock(scene, flagG, placed("flags", std({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), {
+    move: `float fl = step(abs(position.x), ${(EDGE - 0.1).toFixed(1)}) * step(.2, abs(normal.y)) * step(abs(normal.y), .25); transformed.z += fl * sin(uT * 4. + position.x * 1.7) * .16 * fract(position.y * 1.9);`,
+    light: "totalEmissiveRadiance += diffuseColor.rgb * uGlow * pow(max(0., dot(normalize(vW - cameraPosition), uSunD)), 3.) * .5;",
+  }), 8);
+
   /* ---- things on the roofs, beside the run ---- */
-  const many = std({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
   const ribs = (n: number, r: number, h: number) => Array.from({ length: n }, (_, i) => put(new THREE.TorusGeometry(r, 0.03, 5, 18), 0, h * ((i + 0.7) / n), 0, PI / 2));
   const tankG = join([
     painted(join([put(new THREE.CylinderGeometry(0.86, 0.9, 1.55, 20), 0, 1.45), ...ribs(5, 0.89, 1.55).map((g) => g.translate(0, 0.68, 0)), put(new THREE.CylinderGeometry(0.3, 0.86, 0.32, 20), 0, 2.38), put(new THREE.CylinderGeometry(0.27, 0.27, 0.14, 14), 0, 2.58)]), "#33393c"),
@@ -263,9 +410,17 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     return painted(put(g, x0 + w / 2, 2.5 - h / 2 - sag), color);
   };
   const posts = [-1.26, 1.26].map((x) => painted(put(new THREE.CylinderGeometry(0.045, 0.055, 2.6, 8), x, 1.3), "#6b5846"));
+  const line = painted(put(new THREE.CylinderGeometry(0.012, 0.012, 2.52, 5), 0, 2.5, 0, 0, 0, PI / 2), "#e9e4d8");
+  const pegs = [-1.12, -0.46, -0.3, 0.3, 0.46, 1.12].map((x) => painted(put(box(0.03, 0.1, 0.04), x, 2.49), "#d9b98a"));
+  /** The cloths themselves are drawn apart, because they move in the wind. */
+  const washG = join([cloth(-1.18, 0.78, 1.32, 0.02, PUR), cloth(-0.36, 0.72, 1.36, 0.04, "#a77be6"), cloth(0.4, 0.78, 1.3, 0.02, "#7442c2")]);
+  const linenG = join([cloth(-1.18, 0.78, 1.32, 0.02, "#f4efe4"), cloth(-0.36, 0.72, 1.02, 0.04, "#c9dbe0"), cloth(0.4, 0.78, 1.3, 0.02, "#eec9a4"), line.clone(), ...posts.map((g) => g.clone())]);
+  const WIND = "float hang = max(0., 2.5 - position.y) * step(abs(position.x), 1.2), gust = sin(uT * 3.1 + position.x * 3. + instanceMatrix[3].z) * .7 + sin(uT * 5.3 + position.x * 7.) * .3; transformed.z += hang * (.11 * gust + .07);";
+  const WEAVE = "vec3 wv = texture2D(uNoise, vO.xy * .6).rgb; diffuseColor.rgb *= .86 + .22 * wv.r; diffuseColor.rgb *= .84 + .16 * sin(vO.x * 16. + vO.y * 1.5);";
+  const washMat = placed("wash", std({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }), { move: WIND, color: WEAVE, light: "totalEmissiveRadiance += diffuseColor.rgb * uGlow * pow(max(0., dot(normalize(vW - cameraPosition), uSunD)), 3.) * .5;" });
   const highG = [
     // Washing on a line, all of it purple.
-    join([...posts, painted(put(new THREE.CylinderGeometry(0.012, 0.012, 2.52, 5), 0, 2.5, 0, 0, 0, PI / 2), "#e9e4d8"), cloth(-1.18, 0.78, 1.32, 0.02, PUR), cloth(-0.36, 0.72, 1.36, 0.04, "#a77be6"), cloth(0.4, 0.78, 1.3, 0.02, "#7442c2")]),
+    join([...posts, line, ...pegs]),
     // An air duct across the way.
     join([painted(put(box(2.6, 0.78, 0.8), 0, 1.72), PUR), ...[-1.05, -0.35, 0.35, 1.05].map((x) => painted(put(box(0.07, 0.86, 0.88), x, 1.72), "#5d34a6")), ...stripes(2.6, 0.12, 0.84, 1.29, INK, "#c9a8f5"), ...[-1.2, 1.2].map((x) => painted(put(box(0.1, 1.3, 0.5), x, 0.65), "#6b7276"))]),
     // An awning on poles, low at the front.
@@ -279,9 +434,10 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     // Stacked crates with red covers.
     join([painted(put(box(2.25, 1.2, 1.6), 0, 0.6), RED), painted(put(box(2.0, 1.15, 1.45), 0.06, 1.8, 0.03, 0, 0.06), "#bf3326"), ...[-0.75, 0.75].map((x) => painted(put(box(0.12, 1.24, 1.66), x, 0.6), "#f0e3d0")), ...[-0.65, 0.7].map((x) => painted(put(box(0.1, 1.18, 1.5), x, 1.8, 0.03, 0, 0.06), "#f0e3d0"))]),
   ];
-  const solid = std({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
+  const solid = placed("solid", std({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }), { color: WORN, light: low ? undefined : EDGE_SKY });
   const made = { low: lowG, high: highG, block: blockG };
   const things = Object.fromEntries((["low", "high", "block"] as const).map((k) => [k, made[k].map((g) => new Stock(scene, g, solid, 16, { cast: !low }))])) as Record<Exclude<Cell, "none">, Stock[]>;
+  const wash = new Stock(scene, washG, washMat, 16, { cast: !low }), linen = new Stock(scene, linenG, washMat, 14, { cast: false });
   // Soft dark under everything that stands on a roof: it is what makes a thing stand instead of float.
   const under = new Stock(scene, new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: glow(0.35, 1.2), color: "#000000", transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 150, { receive: false, order: 3 });
 
@@ -342,11 +498,18 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
         c += uSunC * (pow(s, 10.) * .22 + pow(s, 120.) * .5 * (1. - uNight * .6));
         c = mix(c, uSunC * 2.4, smoothstep(.99955, .9998, s) * (1. - uNight * .25));
         vec2 k = d.xz / (d.y + .24) * .11 + uT * .0004;
-        float big = texture2D(uNoise, k * .22).r, n = big * .5 + texture2D(uNoise, k * .55 + .3).r * .26 + texture2D(uNoise, k * .7).g * .14 + texture2D(uNoise, k * 2.1).g * .1;
+        // Hills beyond the town, two rows of them.
+        float az = atan(d.x, d.z);
+        if (d.y < .13) for (int i = 0; i < 2; i++) {
+          float f = float(i), hill = (.075 - f * .028) * (.35 + texture2D(uNoise, vec2(az * (.09 + f * .05) + f * .4, .31 + f * .2)).r * 1.1);
+          vec3 hc = mix(uLow * .82 + uMid * .12, uMid * .45 + uLow * .22, .35 + f * .3) + uSunC * pow(s, 6.) * .12;
+          c = mix(c, hc, smoothstep(hill + .0015, hill - .0015, d.y) * (.72 + f * .2));
+        }
+        vec3 puffs = texture2D(uNoise, k * .6 + .3).rgb; float n = d.y < .03 ? 0. : texture2D(uNoise, k * .22).r * .5 + puffs.r * .26 + puffs.g * .14 + texture2D(uNoise, k * 2.1).g * .1;
         float cl = smoothstep(.5, .78, n) * smoothstep(.03, .22, d.y) * .85;
         vec3 light = mix(uMid * 1.05 + .1, uSunC * 1.05, .45 + .4 * s);
         c = mix(c, mix(light, uMid * .7, smoothstep(.6, .9, n)), cl * (1. - uNight * .55));
-        c += step(.9965, fract(sin(dot(floor(d.xz / (d.y + .4) * 130.), vec2(12.99, 78.23))) * 43758.55)) * uNight * uNight * (1. - cl) * smoothstep(.08, .3, d.y) * .8;
+        if (uNight > .05) c += step(.9965, fract(sin(dot(floor(d.xz / (d.y + .4) * 130.), vec2(12.99, 78.23))) * 43758.55)) * uNight * uNight * (1. - cl) * smoothstep(.08, .3, d.y) * .8;
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -367,7 +530,7 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
   const birds = new Stock(scene, birdG, birdMat, 24, { receive: false });
 
   /* ---- the runner, a soft spot under the feet, dust and sparkle ---- */
-  const hero = makeHero(std, !low);
+  const hero = makeHero((p) => placed("hero", std(p), { light: low ? undefined : "{ float ed = 1. - max(0., dot(normalize(cameraPosition - vW), normalize(vN))); ed *= ed * ed; totalEmissiveRadiance += (uSkyC * .10 + uGlow * uGlow * .16 * (1. - uNight * .7)) * ed; }" }), !low);
   scene.add(hero.group);
   const spot = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: glow(0.2, 1.4), color: "#000000", transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
   spot.renderOrder = 4;
@@ -417,6 +580,7 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
 
   let laid = NaN, laidFor: RunState | null = null;
   const pastel = ["#d8b48c", "#c98f6b", "#b9c0b4", "#d9cfb8", "#a9b7bd", "#cf9f8c", "#c9b27c", "#9fa8a0", "#dbc6ae", "#b88672"].map((c) => new THREE.Color(c));
+  const tileC = ["#b5563a", "#9c4a34", "#7f5a4a"].map((c) => new THREE.Color(c));
   function layOut(s: RunState) {
     const from = s.dist - 14, to = s.dist + AHEAD;
     for (const r of s.roofs) {
@@ -483,7 +647,9 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
       w.cells.forEach((c, lane) => {
         if (c === "none") return;
         const same = w.cells.every((q) => q === c);
-        things[c][(w.look + (same ? 0 : lane)) % 3].put(laneX(lane), 0, w.z + (c === "block" ? 0.85 : 0));
+        const kind = (w.look + (same ? 0 : lane)) % 3;
+        things[c][kind].put(laneX(lane), 0, w.z + (c === "block" ? 0.85 : 0));
+        if (c === "high" && kind === 0) wash.put(laneX(lane), 0, w.z);
         under.put(laneX(lane), 0.02, w.z + (c === "block" ? 0.85 : 0), 0, c === "block" ? 3.6 : 3.1, 1, c === "block" ? 3 : c === "low" ? 1.5 : 0.9);
       });
     }
@@ -499,23 +665,52 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     const S = 17, first = floor((s.dist - 30) / S);
     for (let i = first; i < first + (low ? 15 : 19); i++)
       for (const side of [1, -1]) {
-        const h = hash(i * 7 + side * 3.3), h2 = hash(i * 13 + side * 9.1);
-        const w = 11 + h * 6, topY = -3.5 - h2 * 9;
-        walls.put(side * (EDGE + 5 + w / 2), topY, i * S + h2 * 3, 0, w, topY - STREET, 11 + h * 4.5, pastel[floor(h * 10)]);
-        if (!low && h > 0.35 && i < first + 9) tanks.put(side * (EDGE + 7 + h2 * 4), topY, i * S + h2 * 3, 0, 1);
-        const far = 20 + h2 * 20, ty = 2 + hash(i * 3 + side) * 13 - 4;
-        walls.put(side * (EDGE + 24 + far / 2), ty, i * S + h * 9, 0, 13 + h * 8, ty - STREET, 13, pastel[floor(h2 * 10)]);
+        const h = hash(i * 7 + side * 3.3), h2 = hash(i * 13 + side * 9.1), h3 = hash(i * 19 + side * 5.7), near = i < first + 11;
+        const w = 11 + h * 6, d = 11 + h * 4.5, topY = -3.5 - h2 * 9, x = side * (EDGE + 5 + w / 2), z = i * S + h2 * 3;
+        walls.put(x, topY, z, 0, w, topY - STREET, d, pastel[floor(h * 10)]);
+        if (h3 < 0.34) gables.put(x, topY, z, h3 < 0.17 ? 0 : PI / 2, h3 < 0.17 ? w : d, 2.6 + h * 1.6, h3 < 0.17 ? d : w, tileC[floor(h2 * 3)]);
+        else if (!low && near) {
+          // A room on the roof, and what people keep up there.
+          if (h3 < 0.62) walls.put(x + side * 2, topY + 2.7, z + d * 0.22, 0, 4.2, 2.7, 3.6, pastel[floor(h3 * 10)]);
+          const y = topY + 0.02, ix = side * (EDGE + 7.2 + h2 * 2);
+          if (h > 0.66) panels.put(ix, y, z - 1.5, side * 0.5, 1.15);
+          else if (h > 0.36) tanks.put(ix, y, z, 0, 1);
+          else linen.put(ix, y, z - 1, side * 0.4 + PI / 2, 1.1);
+          if (h2 > 0.5) for (let b = 0; b < 3; b++) bushes.put(ix + side * (1.8 + b * 0.9), y, z - d * 0.32 + b * 0.4, h * 9 + b, 1 + hash(h2 * 9 + b) * 0.7);
+        }
+        const far = 20 + h2 * 20, ty = 2 + hash(i * 3 + side) * 13 - 4, fx = side * (EDGE + 24 + far / 2), fz = i * S + h * 9, fw = 13 + h * 8;
+        walls.put(fx, ty, fz, 0, fw, ty - STREET, 13, pastel[floor(h2 * 10)]);
+        if (h2 < 0.36) gables.put(fx, ty, fz, 0, fw, 3.4 + h * 2, 13, tileC[floor(h * 3)]);
+        else if (h2 < 0.68) {
+          walls.put(fx + side * 1.5, ty + 3.4, fz, 0, fw * 0.55, 3.6, 8, pastel[floor(h3 * 10)]);
+          if (!low && h3 > 0.5) masts.put(fx, ty + 3.3, fz, h * 3, 0.7);
+        } else if (h2 > 0.93 && !low) domes.put(fx, ty, fz, 0, 4.2);
         if (i % 2 === 0) {
-          const tw = 14 + h * 14, tt = 16 + h2 * 38;
-          walls.put(side * (78 + h * 60), tt, i * S + h2 * 20, 0, tw, tt - STREET, tw, pastel[floor(h * 10)]);
+          // Towers step in as they rise, and end in a mast.
+          const tw = 14 + h * 14, tt = 16 + h2 * 38, tx = side * (78 + h * 60), tz = i * S + h2 * 20, c = pastel[floor(h * 10)];
+          walls.put(tx, tt * 0.72, tz, 0, tw, tt * 0.72 - STREET, tw, c);
+          walls.put(tx, tt, tz, 0, tw * 0.7, tt * 0.3, tw * 0.7, c);
+          if (h3 > 0.4) {
+            walls.put(tx, tt + 4, tz, 0, tw * 0.36, 4.2, tw * 0.36, c);
+            if (!low) masts.put(tx, tt + 3.9, tz, 0, 1.2);
+          }
         }
       }
     // And at the end of the view.
     for (let i = 0; i < 12; i++) {
-      const base = floor(s.dist / 60) * 60, h = hash(i * 5 + floor(s.dist / 240)), x = (i - 5.5) * 27, t = 8 + h * 42 + abs(x) * 0.08;
-      walls.put(x, t, base + 300 + h * 40, 0, 17 + h * 10, t - STREET, 16, pastel[floor(h * 10)]);
+      const base = floor(s.dist / 60) * 60, h = hash(i * 5 + floor(s.dist / 240)), x = (i - 5.5) * 27, t = 8 + h * 42 + abs(x) * 0.08, z = base + 300 + h * 40, c = pastel[floor(h * 10)];
+      walls.put(x, t * 0.75, z, 0, 17 + h * 10, t * 0.75 - STREET, 16, c);
+      walls.put(x, t, z, 0, 10 + h * 7, t * 0.27, 11, c);
     }
-    for (const st of [...Object.values(roofs), walls, rims, caps, tanks, pots, dishes, vents, units, sacks, beds, bars, bushes, ...Object.values(things).flat(), under, decks, ramps, fronts, bulbs]) st.done();
+    // Each 500 metres has its clock tower, now on one side, now on the other. You see it long before you pass it.
+    for (let m = max(1, floor((s.dist - 20) / 500)); m * 500 < s.dist + 340; m++) {
+      const side = m % 2 ? 1 : -1, x = side * 21;
+      if (m * 500 < s.dist - 20) continue;
+      towers.put(x, 11, m * 500);
+      faces.put(x, 7.0, m * 500 - 3.06);
+    }
+    for (const g of s.gaps) if (g.z > from && g.z < to) flags.put(0, 0, g.z - 1.1);
+    for (const st of [...Object.values(roofs), walls, rims, caps, tanks, pots, dishes, vents, units, sacks, beds, bars, bushes, gables, domes, masts, panels, towers, faces, flags, wash, linen, ...Object.values(things).flat(), under, decks, ramps, fronts, bulbs]) st.done();
     glows?.done();
     laid = floor(s.dist / 5);
     laidFor = s;
@@ -548,6 +743,10 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     hemi.intensity = num(a.fill, b.fill);
     mix(a.haze, b.haze, k, fog.color);
     shared.uNight.value = num(a.night, b.night);
+    shared.uSkyC.value.copy(skyU.uMid.value);
+    mix(a.glow, b.glow, k, shared.uGlow.value).convertLinearToSRGB(); // mixed in after the picture's own colour curve
+    shared.uSunD.value.copy(sunDir);
+    shared.uClock.value = 6.5 + (seconds / 180) * 14; // the town's clock: half past six to half past eight in the evening
     gl.toneMappingExposure = num(a.exposure, b.exposure);
     const n = shared.uNight.value;
     (bulbs.mesh.material as THREE.MeshBasicMaterial).color.set("#ffd9a0").multiplyScalar(0.55 + n * 1.6);
@@ -559,8 +758,10 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
   /* Every picture                                                       */
   /* ================================================================== */
 
+  /** 1: the camera looks at the runner and the town, for the screens before and after a run. 0: behind the runner. */
+  let show = 1, wantShow = 1, offAt = NaN;
   let time = 0, over = false, narrow = false, camX = 0, camY = 0, shake = 0, dip = 0, seenTheRun: RunState | null = null, foot = 0;
-  const seat = new V3(), look = new V3();
+  const seat = new V3(), look = new V3(), aside = new V3();
   const scared = new Map<number, number>();
 
   function react(s: RunState, events: RunEvent[]) {
@@ -702,6 +903,21 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
       seat.x += sin(time * 71) * shake * 0.12;
       seat.y += sin(time * 93) * shake * 0.1;
     }
+    show = calm ? wantShow : show + (wantShow - show) * (1 - Math.exp(-dt * 3.2));
+    if (abs(show - wantShow) < 0.002) show = wantShow;
+    if (show > 0) {
+      // Low and to one side, drifting slowly, with the way ahead in view.
+      const k = show * show * (3 - 2 * show), a = 0.62 + (calm ? 0 : sin(time * 0.22) * 0.16), R = narrow ? 4.3 : 4.0;
+      seat.lerp(aside.set(x + sin(a) * R, s.y + 1.55 + (calm ? 0 : sin(time * 0.31) * 0.08), z - cos(a) * R), k);
+      look.lerp(aside.set(x - 0.5, s.y + 1.35, z + 2.2), k);
+    }
+    // Leave room for the words: the picture moves up on a tall screen and to the right on a wide one.
+    if (offAt !== show) {
+      offAt = show;
+      const w = o.host.clientWidth || 1, h = o.host.clientHeight || 1;
+      if (show) cam.setViewOffset(w, h, narrow ? 0 : -w * 0.2 * show, narrow ? h * 0.27 * show : 0, w, h);
+      else cam.clearViewOffset();
+    }
     cam.position.copy(seat);
     cam.lookAt(look);
     if (!calm) cam.rotateZ((x - camX) * 0.008);
@@ -732,6 +948,7 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     gl.setSize(w, h, false);
     cam.aspect = w / h;
     narrow = w < h;
+    offAt = NaN;
     cam.fov = narrow ? 70 : 58;
     cam.updateProjectionMatrix();
   };
@@ -760,6 +977,11 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     scene,
     frame,
     lighten,
+    /** Before and after a run the camera steps aside; `now` skips the walk there. */
+    stepAside(yes: boolean, now = false) {
+      wantShow = yes ? 1 : 0;
+      if (now) show = wantShow;
+    },
     /** Compile everything while nobody is running yet, a little at a time. */
     async prepare(s: RunState) {
       const breath = () => new Promise<void>((done) => setTimeout(done, 0));

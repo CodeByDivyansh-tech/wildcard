@@ -7,7 +7,7 @@ import type { RunState } from "@toli/shared/games/runner";
  * shapes on real joints, so legs bend at the knee and arms swing from the
  * shoulder. Poses are blended, never switched.
  */
-const C = { skin: "#9a6240", hair: "#1d1512", hoodie: "#e8703a", hoodDark: "#b84f22", trouser: "#2b3a52", shoe: "#f1ede4", sole: "#d8452e", bag: "#1f7f78", strap: "#145450", sock: "#f4f1ea" };
+const C = { skin: "#9a6240", hair: "#1d1512", hoodie: "#e8703a", hoodDark: "#b84f22", trouser: "#2b3a52", shoe: "#f1ede4", sole: "#d8452e", bag: "#1f7f78", strap: "#145450", scarf: "#f0e4c8", scarfDark: "#d9c79c", sock: "#f4f1ea" };
 
 type Part = [THREE.BufferGeometry, string];
 const tint = ([g, color]: Part) => {
@@ -66,12 +66,17 @@ export function makeHero(material: (p: THREE.MeshStandardMaterialParameters) => 
     [ball(0.17, 0, 0.36, 0, 1.16, 0.72, 0.84), C.hoodie],
     [new THREE.TorusGeometry(0.105, 0.05, 8, 16).rotateX(1.25).translate(0, 0.5, -0.045), C.hoodDark],
     [ball(0.12, 0, 0.44, -0.12, 1, 0.85, 0.55), C.hoodDark],
+    [new THREE.TorusGeometry(0.082, 0.036, 8, 16).rotateX(1.45).translate(0, 0.545, 0.005), C.scarf],
+    [new THREE.BoxGeometry(0.3, 0.035, 0.2).translate(0, 0.02, 0), C.hoodDark],
     // Backpack
     [new THREE.CapsuleGeometry(0.115, 0.17, 5, 12).scale(1.12, 1, 0.72).translate(0, 0.24, -0.215), C.bag],
     [new THREE.CapsuleGeometry(0.075, 0.06, 4, 10).rotateZ(Math.PI / 2).scale(1, 1, 0.6).translate(0, 0.16, -0.3), C.strap],
     [new THREE.TorusGeometry(0.15, 0.018, 6, 14).scale(0.55, 1.05, 1).rotateY(0).translate(0.095, 0.3, 0.02), C.strap],
     [new THREE.TorusGeometry(0.15, 0.018, 6, 14).scale(0.55, 1.05, 1).translate(-0.095, 0.3, 0.02), C.strap],
   ]));
+  // The scarf's loose end: four short pieces, each following the one before.
+  const tail: THREE.Group[] = [];
+  for (let i = 0; i < 4; i++) tail.push(joint(tail[i - 1] ?? chest, i ? 0 : 0.05, i ? -0.13 : 0.53, i ? 0 : -0.075, made([[new THREE.BoxGeometry(0.105 - i * 0.008, 0.14, 0.022).translate(0, -0.065, 0), i % 2 ? C.scarfDark : C.scarf]])));
   const head = joint(chest, 0, 0.54, 0.01, made([
     [new THREE.CylinderGeometry(0.05, 0.06, 0.1, 10).translate(0, 0.01, 0), C.skin],
     [ball(0.108, 0, 0.15, 0.012, 0.92, 1.1, 1), C.skin],
@@ -115,7 +120,7 @@ export function makeHero(material: (p: THREE.MeshStandardMaterialParameters) => 
         : { hipY: 0.24, lean: -1.25, twist: 0, roll: 0.25, head: 0.5, arms: [0.8, 1.1], spread: 0.8, elbows: [0.4, 0.5], legs: [1.35, 1.1], knees: [0.35, 0.9] };
       quick = 9;
     } else if (s.power.kite > 0) to = { hipY: 0.9, lean: 0.55, twist: a * 0.06, roll: 0, head: -0.35, arms: [-2.75, -2.75], spread: 0.28, elbows: [0.12, 0.12], legs: [-0.5 + a * 0.12, -0.75 - a * 0.12], knees: [0.7, 1.0] };
-    else if (s.slide > 0 && !s.air) to = { hipY: 0.25, lean: -0.9, twist: 0.1, roll: 0.06, head: 0.6, arms: [1.0, -0.4], spread: 0.6, elbows: [0.35, 0.5], legs: [1.95, 1.72], knees: [0.08, 0.95] };
+    else if (s.slide > 0 && !s.air) to = { hipY: 0.23, lean: -0.72, twist: 0.22, roll: 0.12, head: 0.5, arms: [0.95, -1.15], spread: 0.3, elbows: [0.25, 0.9], legs: [1.86, 2.25], knees: [0.05, 1.75] };
     else if (s.air) {
       const up = s.vy > 0;
       to = { hipY: 0.98, lean: up ? 0.22 : 0.1, twist: 0, roll: 0, head: up ? 0.05 : 0.2, arms: up ? [-1.5, 0.9] : [-0.7, -0.5], spread: up ? 0.35 : 0.75, elbows: [0.7, 0.8], legs: up ? [1.35, -0.55] : [0.75, 0.1], knees: up ? [1.35, 0.8] : [0.5, 0.25] };
@@ -147,6 +152,12 @@ export function makeHero(material: (p: THREE.MeshStandardMaterialParameters) => 
     hips.rotation.set(now.lean * 0.45, now.twist * 0.7, now.roll);
     chest.rotation.set(now.lean * 0.55, -now.twist * 1.7, 0);
     head.rotation.set(-now.lean * 0.7 - now.head, now.twist, 0);
+    // Standing still it hangs; at speed it streams out behind, higher the faster, and flaps.
+    const wind = calm ? 0.5 : s.crashed ? 0.1 : Math.min(1, v / 20) + (s.air ? 0.25 : 0);
+    tail.forEach((t, i) => {
+      t.rotation.x = (i ? 0.1 : 1.15 * wind + 0.12 - now.lean * 0.9) + (calm ? 0 : Math.sin(stride * 1.7 - i * 1.1) * (0.08 + i * 0.07) * wind);
+      t.rotation.z = calm ? 0 : Math.sin(stride * 1.1 - i * 0.9) * 0.12 * wind;
+    });
     [1, -1].forEach((side, i) => {
       arms[i].upper.rotation.set(now.arms[i], 0, side * now.spread);
       arms[i].fore.rotation.x = -now.elbows[i];

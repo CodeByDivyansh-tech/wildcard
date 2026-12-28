@@ -598,3 +598,13 @@
 @media (prefers-reduced-motion: reduce) {
   .run-tip { animation: none; }
 }
+
+/* Terrace Dash: words over the city. */
+.run-words { margin-top: auto; padding: 64px 18px max(16px, env(safe-area-inset-bottom)); background: linear-gradient(to bottom, transparent, rgb(16 20 28 / 0.72) 64px, rgb(16 20 28 / 0.9)); }
+@container runner (min-aspect-ratio: 1/1) {
+  .run-panel { background: linear-gradient(to right, rgb(16 20 28 / 0.92), rgb(16 20 28 / 0.74) 34%, transparent 66%); }
+  .run-words { margin: auto 0; width: min(47%, 430px); padding: 14px 10px 14px clamp(16px, 4cqw, 56px); background: none; }
+}
+.run-road { animation: run-road 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes run-road { from { width: 0; } }
+@media (prefers-reduced-motion: reduce) { .run-road { animation: none; } }

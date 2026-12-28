@@ -1,67 +1,102 @@
 /**
  * Steering by tilting the phone. The numbers here have nothing to do with the
  * race itself: they turn what the motion sensor says into a steady -1 to 1.
+ *
+ * Two facts about real phones shape all of it:
+ * - Chrome sends a reading only when the phone has moved by about a tenth of a
+ *   degree. Silence means "held still", not "gone", so a turn has to be kept
+ *   through it, and the smoothing has to run by the clock, not by readings.
+ * - Most people hold a phone leaning back. Turned like a wheel in that pose,
+ *   its edge drops far less than it turned, so the drop alone feels dead.
  */
-export type Sensitivity = "low" | "medium" | "high";
-/** How far to lean for full lock, degrees. */
-const FULL: Record<Sensitivity, number> = { low: 36, medium: 26, high: 18 };
-/** Small movements of a hand are not steering, degrees. */
-export const DEAD = 2.2;
+
+/** How far to tilt for full steering, degrees: the choices, and where everyone starts. */
+export const TILT = { min: 12, max: 36, step: 2, start: 20 };
+/** Smaller movements of a hand are not steering, degrees. The steering starts from nothing at its edge. */
+export const DEAD = 0.9;
 /** Holding the phone more crooked than this is not a sensible middle, degrees. */
-const MAX_NEUTRAL = 30;
-/** The sensor counts as gone after this long without a word, ms. */
-const QUIET = 800;
+const MAX_NEUTRAL = 40;
+/** The sensor counts as gone after this long without a word: at first, and once it has spoken, ms. */
+const QUIET = 800, LOST = 4000;
+/** The middle is worked out from this much of the past, seconds. */
+const REST = 0.6;
 
 const rad = Math.PI / 180;
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /**
- * How far the phone leans to the player's right, in degrees. It works the same
- * held flat, held up, and turned to either side, because it asks one question:
- * how much of "down" points to the right edge of the picture?
+ * How far the phone is turned to the player's right, in degrees, the way a
+ * wheel turns. "Down" is split into how much of it points to the right of the
+ * picture and how much to its bottom, and the angle between them is the turn.
+ * That gives the same answer held up or leaning back. Near flat almost nothing
+ * points to the bottom, so that part never counts as less than FLAT.
  */
+const FLAT = 0.5;
 export function leanRight(beta: number, gamma: number, screenAngle: number): number {
   const b = beta * rad, g = gamma * rad, a = screenAngle * rad;
   // "Down" along the phone's own right side and its top.
   const x = Math.cos(b) * Math.sin(g), y = -Math.sin(b);
-  return Math.asin(Math.max(-1, Math.min(1, x * Math.cos(a) - y * Math.sin(a)))) / rad;
+  const right = x * Math.cos(a) - y * Math.sin(a), bottom = -(x * Math.sin(a) + y * Math.cos(a));
+  return Math.atan2(right, Math.max(FLAT, bottom)) / rad;
 }
 
-/** Turns leaning into steering: a middle, a dead zone, a limit, and smoothing that lets quick turns through. */
+/** From how much of the full tilt is used (0 to 1) to how much of the wheel: calm near the middle, full only at the end. */
+export const curve = (k: number) => 0.62 * k + 0.38 * k * k * k;
+
+/**
+ * Turns tilting into steering. `hear` takes readings whenever they come;
+ * `step` moves the wheel towards the last one, every picture, like a wheel on
+ * a damped spring: it has no jumps, never swings past, and hurries when the
+ * phone is far ahead of it.
+ */
 export class TiltSteering {
   neutral = 0;
-  private smooth: number | null = null;
-  private recent: number[] = [];
+  private aim: number | null = null;
+  private at = 0;
+  private speed = 0;
+  private clock = 0;
+  private recent: { t: number; lean: number }[] = [];
 
-  constructor(public sensitivity: Sensitivity = "medium") {}
+  constructor(public full: number = TILT.start) {}
 
-  /** One reading, `dt` seconds after the last. Returns -1 (left) to 1 (right). */
-  feed(lean: number, dt: number): number {
-    if (!Number.isFinite(lean)) return this.value();
-    this.recent.push(lean);
-    if (this.recent.length > 20) this.recent.shift();
-    if (this.smooth === null) this.smooth = lean;
-    const move = lean - this.smooth;
-    // Steady hands get heavy smoothing, a real turn gets almost none.
-    const hz = 3.5 + Math.min(14, Math.abs(move) * 2.2);
-    this.smooth += move * (1 - Math.exp(-2 * Math.PI * hz * Math.max(0, Math.min(0.1, dt))));
+  hear(lean: number) {
+    if (!Number.isFinite(lean)) return;
+    if (this.aim === null) this.at = lean;
+    this.aim = lean;
+    this.recent.push({ t: this.clock, lean });
+    if (this.recent.length > 90) this.recent.shift();
+  }
+  /** `dt` seconds have passed. Returns -1 (left) to 1 (right). */
+  step(dt: number): number {
+    if (this.aim === null) return 0;
+    dt = clamp(dt, 0, 0.1);
+    this.clock += dt;
+    const off = this.at - this.aim, w = 30 + Math.min(40, Math.abs(off) * 8);
+    // The exact answer for a critically damped spring, so a slow phone gets the same wheel.
+    const k = (this.speed + w * off) * dt, e = Math.exp(-w * dt);
+    this.speed = (this.speed - w * k) * e;
+    this.at = this.aim + (off + k) * e;
     return this.value();
   }
+  /** Degrees from the middle. */
+  get tilt(): number {
+    return this.aim === null ? 0 : this.at - this.neutral;
+  }
   value(): number {
-    if (this.smooth === null) return 0;
-    const off = this.smooth - this.neutral, size = Math.abs(off);
-    if (size <= DEAD) return 0;
-    const k = Math.min(1, (size - DEAD) / (FULL[this.sensitivity] - DEAD));
-    return Math.sign(off) * k ** 1.2;
+    const size = Math.abs(this.tilt);
+    return size <= DEAD ? 0 : Math.sign(this.tilt) * curve(Math.min(1, (size - DEAD) / (this.full - DEAD)));
   }
   /** However the phone is held now is straight ahead. */
   center() {
-    if (!this.recent.length) return;
-    const s = [...this.recent].sort((a, b) => a - b), mid = s[s.length >> 1];
-    this.neutral = Math.max(-MAX_NEUTRAL, Math.min(MAX_NEUTRAL, mid));
-    this.smooth = mid;
+    if (this.aim === null) return;
+    const now = this.recent.filter((r) => this.clock - r.t <= REST).map((r) => r.lean);
+    now.push(this.aim); // no readings lately: held still, at the last one
+    now.sort((a, b) => a - b);
+    this.neutral = clamp(now[now.length >> 1], -MAX_NEUTRAL, MAX_NEUTRAL);
   }
   forget() {
-    this.smooth = null;
+    this.aim = null;
+    this.speed = 0;
     this.recent = [];
   }
 }
@@ -82,13 +117,15 @@ const refused = () => {
 /** The phone's motion sensor, shared by everything on the page that steers. */
 class MotionSensor {
   state: MotionState = "waiting";
-  /** Leaning to the right, degrees, for the way the screen is turned now. */
+  /** Turned to the right, degrees, for the way the screen is turned now. */
   lean = 0;
   private at = 0;
   private users = 0;
   private listening = false;
   private subs = new Set<() => void>();
-  private readers = new Set<(lean: number, now: number) => void>();
+  private readers = new Set<(lean: number) => void>();
+  /** Readings so far, for the speed numbers. */
+  heard = 0;
   private timer = 0;
   /** Has this page already asked? */
   private answered = false;
@@ -109,7 +146,7 @@ class MotionSensor {
   }
 
   /** Use the sensor until the returned function is called. Never asks for anything by itself. */
-  use(read?: (lean: number, now: number) => void): () => void {
+  use(read?: (lean: number) => void): () => void {
     this.users += 1;
     if (read) this.readers.add(read);
     if (typeof window === "undefined" || typeof DeviceOrientationEvent === "undefined" || !window.isSecureContext) this.set("off");
@@ -152,7 +189,7 @@ class MotionSensor {
     if (this.state !== "on") this.set("waiting");
     window.addEventListener("deviceorientation", this.hear);
     this.timer = window.setInterval(() => {
-      if (performance.now() - this.at <= QUIET || document.visibilityState !== "visible") return;
+      if (performance.now() - this.at <= (this.state === "on" ? LOST : QUIET) || document.visibilityState !== "visible") return;
       // Silence. An iPhone says nothing until it has been asked from a tap; a laptop has no sensor; a phone can lose it.
       this.set(this.state !== "on" && !this.answered && this.ask() && !refused() ? "asking" : "off");
     }, 300);
@@ -169,7 +206,8 @@ class MotionSensor {
     this.at = now;
     this.lean = leanRight(e.beta, e.gamma, screenAngle());
     this.set("on");
-    for (const f of this.readers) f(this.lean, now);
+    this.heard += 1;
+    for (const f of this.readers) f(this.lean);
   };
 }
 export const motion = new MotionSensor();

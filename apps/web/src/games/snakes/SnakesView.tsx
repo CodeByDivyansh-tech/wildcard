@@ -281,11 +281,11 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
 
       {!wide && (
         <div className="safe-bottom flex min-h-[128px] shrink-0 flex-col justify-center gap-2 border-t border-line bg-surface px-3 pt-2 pb-2">
+          <p className="truncate text-center text-xs font-semibold text-ink-2" aria-live="polite">{lastText}</p>
           <div className="flex items-center gap-2">
             {dice(40)}
-            <div className="flex min-w-0 flex-1 flex-col gap-1" aria-live="polite">
-              <div className="truncate">{status}</div>
-              <p className="truncate text-xs font-semibold text-ink-2">{lastText}</p>
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-center [&_span]:max-w-full [&_span]:!rounded-[14px] [&_span]:!px-2 [&_span]:text-[13px] [&_span]:leading-tight" aria-live="polite">
+              <div>{status}</div>
               {s.winner === null && <TimeBar deadline={match.turnDeadline} now={now} total={15_000} />}
             </div>
             {!pickers && (

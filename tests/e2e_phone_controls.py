@@ -239,20 +239,75 @@ with sync_playwright() as p:
         assert pg.evaluate("scrollY") == 0
         pg.context.close()
 
-    @check("M6. The sensor stops halfway: the car goes straight and sliding takes over")
+    # What the race takes from the wheel, read off the steering line: -100 to 100.
+    WHEEL = "Math.round(new DOMMatrix(getComputedStyle(document.querySelector('[data-testid=race-wheel] .will-change-transform')).transform).e/52*100)"
+
+    @check("M6. Held perfectly still the phone sends nothing: the turn is kept. Only after a long silence is the sensor counted as gone, and sliding takes over")
     def m6():
         pg = person("Sensor")
         pg.goto(NORMAL + "#/arcade/race")
         ph = Phone(pg)
-        ph.tilt(40, 0)
+        ph.tilt(45, 0)
         pg.click("[data-testid=trial-start]")
         pg.wait_for_selector("[data-testid=race-pad][data-steer=tilt]", timeout=20000)
-        ph.tilt(40, 25, 200)
+        pg.wait_for_timeout(5200)
+        ph.tilt(45, 12, 500)
         pg.evaluate("clearInterval(window.__tilt)")
-        pg.wait_for_selector("[data-testid=race-pad][data-steer=drag]", timeout=4000)
-        dot = pg.evaluate("getComputedStyle(document.querySelector('[data-testid=race-pad] .will-change-transform')).transform")
-        assert dot in ("none", "matrix(1, 0, 0, 1, 0, 0)"), dot
+        pg.wait_for_timeout(300)
+        kept = []
+        for _ in range(5):
+            kept.append(pg.evaluate(WHEEL))
+            pg.wait_for_timeout(500)
+        assert min(kept) > 20 and max(kept) - min(kept) <= 1, kept
+        pg.wait_for_selector("[data-testid=race-pad][data-steer=drag]", timeout=6000)
+        assert pg.evaluate(WHEEL) == 0
         pg.context.close()
+        return f"steering stayed at {kept} percent over 2.5 s without a reading"
+
+    @check("M11. Small tilt, small steering; more tilt, more; full only at a strong one; back to the middle without a jump")
+    def m11():
+        pg = person("Amount")
+        pg.goto(NORMAL + "#/arcade/race")
+        ph = Phone(pg)
+        ph.tilt(40, 0)
+        pg.click("[data-testid=trial-start]")
+        pg.wait_for_selector("[data-testid=race-calibrate]", timeout=20000)
+        pg.wait_for_timeout(5400)
+        assert pg.locator("[data-testid=race-calibrate]").count() == 0
+        got = {}
+        for way in (1, -1):
+            seen = []
+            for g in (4, 9, 15, 30):
+                ph.tilt(40, g * way, 450)
+                seen.append(pg.evaluate(WHEEL) * way)
+            assert 3 <= seen[0] <= 25 and seen[0] + 8 < seen[1] < seen[2] - 12 and seen[2] < 92 and seen[3] >= 98, seen
+            got[way] = seen
+            # Every picture on the way back to the middle.
+            path = pg.evaluate("""async(b)=>{clearInterval(window.__tilt);const out=[],t0=performance.now();
+              window.dispatchEvent(new DeviceOrientationEvent('deviceorientation',{alpha:0,beta:b,gamma:0}));
+              while(performance.now()-t0<700){await new Promise(requestAnimationFrame);out.push([performance.now()-t0,""" + WHEEL + """])}return out}""", 40)
+            v = [abs(x[1]) for x in path]
+            assert v[-1] == 0 and all(b <= a + 1 for a, b in zip(v, v[1:])), v
+            quick = next(t for t, x in path if x == 0)
+            assert quick < 450, quick
+        # The setting: less tilt for the same steering.
+        pg.click("[data-testid=game-menu]")
+        ph.tilt(40, 0, 900)
+        pg.locator("[data-testid=tilt-range]").fill("12")
+        assert pg.inner_text("[data-testid=tilt-full]") == "12°"
+        ph.tilt(40, 9, 500)
+        assert int(pg.inner_text("[data-testid=tilt-says]").strip("%")) > got[1][1] + 15
+        pg.screenshot(path=f"{args.shots}/m11-menu.png")
+        pg.keyboard.press("Escape")
+        # A new middle from a tap on the steering line.
+        pg.wait_for_timeout(300)
+        ph.tilt(40, 9, 800)
+        assert pg.evaluate(WHEEL) > 40
+        pg.tap("[data-testid=race-wheel]")
+        pg.wait_for_timeout(300)
+        assert pg.evaluate(WHEEL) == 0
+        pg.context.close()
+        return f"4, 9, 15 and 30 degrees gave {got[1]} right and {got[-1]} left"
 
     @check("M7. iPhone rules: asked once from a tap; refusing it still leaves a race you can drive")
     def m7():

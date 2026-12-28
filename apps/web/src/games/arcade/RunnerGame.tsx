@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as Run from "@toli/shared/games/runner";
-import { ArcadePad, StageButton, StageCard } from "../../design/GameShell";
+import { ArcadePad, StageButton } from "../../design/GameShell";
 import { Icon } from "../../design/Icon";
 import { saveBest, useArcade } from "../../lib/arcadeStore";
 import { cn } from "../../lib/cn";
@@ -20,6 +20,8 @@ import { newFx, RunnerScene, type Fx } from "./runnerScene";
 import type { ArcadeProps } from "./types";
 
 type Phase = "loading" | "ready" | "count" | "run" | "paused" | "ending" | "over";
+/** Metres between two clock towers. */
+const TOWER = 500;
 const TAUGHT = "wildcard.runner.taught";
 const POWER_NAME: Record<Run.Power, string> = { kite: "Kite", magnet: "Magnet", umbrella: "Umbrella", double: "Double points" };
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
@@ -71,6 +73,7 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
     dist: useRef<HTMLSpanElement>(null),
     coins: useRef<HTMLSpanElement>(null),
     speed: useRef<HTMLSpanElement>(null),
+    road: useRef<HTMLSpanElement>(null),
     time: useRef<HTMLSpanElement>(null),
     times: useRef<HTMLSpanElement>(null),
     chain: useRef<HTMLSpanElement>(null),
@@ -87,6 +90,7 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
     els.forEach((r, i) => {
       if (r.current) r.current.textContent = vals[i];
     });
+    if (hud.road.current) hud.road.current.style.transform = `scaleX(${((s.dist % TOWER) / TOWER).toFixed(3)})`;
     const m = Run.multiplier(s);
     if (hud.times.current) hud.times.current.textContent = `×${m}`;
     if (hud.chain.current) hud.chain.current.style.transform = `scaleX(${m === Run.MAX_FLOW ? 1 : ((s.flow % Run.FLOW_STEP) / Run.FLOW_STEP).toFixed(2)})`;
@@ -448,6 +452,11 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
     window.setTimeout(() => setPhase((p) => (p === "ending" ? "over" : p)), calmRef.current ? 150 : 900);
   };
 
+  // The camera steps aside for the words before and after a run.
+  useEffect(() => {
+    world.current?.stepAside(phase === "loading" || phase === "ready" || phase === "over");
+  }, [phase]);
+
   const [shown, setShown] = useState<ReturnType<typeof progress>>([]);
   const again = () => {
     // Today's run stays the same rooftops all day; any other run is a new one.
@@ -487,14 +496,14 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
-        style={{ touchAction: "none" }}
+        style={{ touchAction: "none", container: "runner / size" }}
         data-testid="runner-stage"
       >
         {in3D ? <div ref={host} className="absolute inset-0" role="img" aria-label="Terrace Dash. Swipe, or use the arrow keys." data-testid="runner-3d" /> : <canvas ref={canvas} className="absolute inset-0 block h-full w-full" role="img" aria-label="Terrace Dash. Swipe, or use the arrow keys." />}
         <SpeedMeter />
 
         {/* HUD */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-2 sm:p-3" data-testid="runner-hud">
+        <div className={cn("pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-2 transition-opacity duration-300 sm:p-3", (phase === "loading" || phase === "ready" || phase === "over") && "opacity-0")} data-testid="runner-hud">
           <div className="rounded-[14px] bg-[#141614]/60 px-3 py-1.5 text-[#f5f3ed]">
             <div className="text-[10px] leading-none font-bold tracking-[0.12em] uppercase opacity-70">Score</div>
             <span ref={hud.score} className="font-display tabular block text-[26px] leading-tight font-extrabold" data-testid="runner-score">
@@ -513,6 +522,12 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
                   left
                 </>
               )}
+            </span>
+            <span className="mt-1 flex items-center gap-1.5" title="To the next clock tower">
+              <span className="block h-1 flex-1 overflow-hidden rounded-full bg-white/20">
+                <span ref={hud.road} className="block h-full w-full origin-left bg-[#5fd0c0]" style={{ transform: "scaleX(0)" }} />
+              </span>
+              <Tower className="h-3.5 w-2.5 text-[#f5f3ed]" />
             </span>
           </div>
           <div className="flex flex-wrap items-start justify-end gap-1.5">
@@ -548,7 +563,7 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
             )}
           </div>
         </div>
-        <div ref={hud.powers} className="pointer-events-none absolute top-[88px] left-2 z-10 flex flex-col gap-1 sm:left-3" data-testid="runner-powers">
+        <div ref={hud.powers} className="pointer-events-none absolute top-[104px] left-2 z-10 flex flex-col gap-1 sm:left-3" data-testid="runner-powers">
           {(Object.keys(POWER_NAME) as Run.Power[]).map((k) => (
             <div key={k} data-power={k} hidden className="relative overflow-hidden rounded-[10px] bg-[#141614]/65 px-2.5 py-1 text-xs font-bold text-[#f5f3ed]">
               <span className="relative z-10">{POWER_NAME[k]}</span>
@@ -574,28 +589,35 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
 
         {/* States */}
         {phase === "loading" && (
-          <StageCard testId="runner-loading">
+          <Panel testId="runner-loading">
             <Icon name="refresh" size={28} className="anim-spin" />
             <p className="font-bold">Loading the terraces…</p>
-          </StageCard>
+          </Panel>
         )}
         {phase === "ready" && (
-          <StageCard testId="runner-ready">
-            <p className="font-display text-[28px] leading-none font-extrabold">Terrace Dash</p>
-            <ul className="grid w-full grid-cols-2 gap-2 text-left text-[13px] leading-snug">
-              <Rule swatch="bg-[#f6c445]" title="Yellow hurdle" body="Jump" />
-              <Rule swatch="bg-[#9a8afb]" title="Purple bar" body="Slide" />
-              <Rule swatch="bg-[#ef6a5e]" title="Red wall" body="Change lane" />
-              <Rule swatch="bg-[#f8c94a] rounded-full" title="Coin" body="+10 points" />
+          <Panel testId="runner-ready">
+            <div className="flex w-full items-end justify-between gap-3">
+              <p className="font-display text-[34px] leading-[0.95] font-extrabold text-balance sm:text-[44px]">Terrace Dash</p>
+              {best && (
+                <p className="shrink-0 text-right text-xs leading-tight font-semibold">
+                  <span className="opacity-75">Your best</span>
+                  <b className="font-display tabular block text-lg text-[#f3c65d]">{best.label.replace(" pts", "")}</b>
+                </p>
+              )}
+            </div>
+            <ul className="grid w-full grid-cols-4 gap-1.5 text-center text-xs font-bold">
+              <Rule art="low" body="Jump" />
+              <Rule art="high" body="Slide" />
+              <Rule art="block" body="Go round" />
+              <Rule art="coin" body="+10" />
             </ul>
-            <p className="text-xs opacity-75">{touch ? "Swipe left, right, up and down." : "Arrow keys or W A S D. Space jumps too."} Clean moves raise your multiplier.</p>
+            <p className="w-full text-[13px] leading-snug opacity-85 [@media(max-height:460px)]:hidden">{touch ? "Swipe left, right, up and down." : "Arrow keys or W A S D. Space jumps too."} Clean moves raise your multiplier.</p>
             <Goals list={progress(book, counts(Run.createRun(1)))} title={`Goals · ${rank(book.done)}`} />
-            {best && <p className="text-sm font-bold text-[#f3c65d]">Your best: {best.label}</p>}
             {!best && oldBest && <p className="text-xs opacity-75">New rules, new best to set. Under the old rules: {oldBest.label}</p>}
             <StageButton icon="play" onClick={start} testId="runner-start">
               Start run
             </StageButton>
-          </StageCard>
+          </Panel>
         )}
         {phase === "count" && (
           <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-[#141614]/35" data-testid="runner-countdown" aria-live="assertive">
@@ -605,7 +627,7 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
           </div>
         )}
         {phase === "paused" && (
-          <StageCard testId="runner-paused">
+          <Panel testId="runner-paused">
             <Icon name="pause" size={30} />
             <p className="font-display text-2xl font-extrabold">{challenge ? "You stepped away" : "Paused"}</p>
             {challenge && <p className="text-sm opacity-80">Challenge rounds can't be paused: the round clock kept running.</p>}
@@ -622,15 +644,21 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
                 </StageButton>
               </div>
             )}
-          </StageCard>
+          </Panel>
         )}
         {phase === "over" && (
-          <StageCard testId="runner-over">
-            <p className="eyebrow !text-[#f3c65d]">{!final.crashed ? "You made it to the end" : final.on === "gap" ? "Missed the jump" : final.on === "low" ? "Tripped over it" : final.on === "high" ? "Should have slid" : "Ran into it"}</p>
-            <p className="font-display tabular text-[52px] leading-none font-extrabold" data-testid="runner-final">
-              {final.score.toLocaleString("en-IN")}
-            </p>
-            <p className="text-xs font-bold tracking-wide uppercase opacity-70">points</p>
+          <Panel testId="runner-over">
+            <div className="flex w-full items-end justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-[#f3c65d]">{!final.crashed ? "You made it to the end" : final.on === "gap" ? "Missed the jump" : final.on === "low" ? "Tripped over it" : final.on === "high" ? "Should have slid" : "Ran into it"}</p>
+                <p className="font-display tabular text-[54px] leading-[0.95] font-extrabold" data-testid="runner-final">
+                  <CountUp to={final.score} still={calm} />
+                </p>
+                <p className="text-xs font-semibold opacity-75">points</p>
+              </div>
+              {isBest && <p className="anim-pop mb-1 shrink-0 rounded-full bg-[#f3c65d] px-3 py-1.5 text-sm font-extrabold text-[#242824]">New personal best!</p>}
+            </div>
+            <Route dist={final.dist} />
             <dl className="grid w-full grid-cols-3 gap-2 text-center">
               <Stat label="Distance" value={`${final.dist} m`} />
               <Stat label="Coins" value={String(final.coins)} />
@@ -640,22 +668,21 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
               <Stat label="Best" value={challenge ? "—" : best ? best.label.replace(" pts", "") : String(final.score)} />
             </dl>
             {!challenge && <Goals list={shown} title={`Goals · ${rank(book.done)}`} />}
-            {isBest && <p className="rounded-full bg-[#f3c65d] px-3 py-1 text-sm font-extrabold text-[#242824]">New personal best!</p>}
             {!challenge ? (
-              <>
+              <div className="grid w-full grid-cols-[1fr_auto] gap-2">
                 <StageButton icon="refresh" onClick={again} testId="runner-again">
                   Run again
                 </StageButton>
-                <StageButton variant="ghost" icon="chevronLeft" onClick={() => navigate("/game/runner")}>
-                  Back to game page
-                </StageButton>
-              </>
+                <button type="button" onClick={() => navigate("/game/runner")} aria-label="Back to game page" className="grid h-full min-h-12 w-14 place-items-center rounded-[16px] border-2 border-white/25 text-[#f5f3ed]">
+                  <Icon name="chevronLeft" size={22} />
+                </button>
+              </div>
             ) : (
               <p className="flex items-center gap-2 text-sm font-semibold opacity-85">
                 <Icon name="refresh" size={16} className="anim-spin" /> Sending your run to be checked…
               </p>
             )}
-          </StageCard>
+          </Panel>
         )}
       </div>
 
@@ -691,22 +718,104 @@ function Chip({ label, children }: { label: string; children: React.ReactNode })
 /** `extra` ones make way on a short screen, so the button that starts the next run is always in sight. */
 function Stat({ label, value, extra }: { label: string; value: string; extra?: boolean }) {
   return (
-    <div className={cn("rounded-[14px] bg-white/8 px-2 py-2", extra && "[@media(max-height:660px)]:hidden")}>
+    <div className={cn("rounded-[14px] bg-black/35 px-2 py-2", extra && "[@media(max-height:660px)]:hidden")}>
       <dt className="text-[10px] font-bold tracking-wide uppercase opacity-65">{label}</dt>
       <dd className="font-display tabular text-[17px] font-extrabold">{value}</dd>
     </div>
   );
 }
-function Rule({ swatch, title, body }: { swatch: string; title: string; body: string }) {
+/** Words over the city: along the bottom of a tall screen, down the left of a wide one. The picture stays in view. */
+function Panel({ children, testId }: { children: ReactNode; testId: string }) {
   return (
-    <li className="flex items-center gap-2 rounded-[12px] bg-white/8 px-2.5 py-2">
-      <span className={cn("h-4 w-4 shrink-0 rounded-[4px]", swatch)} aria-hidden />
-      <span>
-        <b className="block leading-tight">{title}</b>
-        <span className="opacity-75">{body}</span>
-      </span>
+    <div className="run-panel absolute inset-0 z-20 flex" data-testid={testId}>
+      <div className="run-words anim-rise flex max-h-full w-full flex-col items-center gap-2.5 overflow-y-auto text-[#f5f3ed] sm:gap-3.5">{children}</div>
+    </div>
+  );
+}
+/** The things themselves, drawn small, in the colours and shapes they have on the roofs. */
+const ART: Record<"low" | "high" | "block" | "coin", ReactNode> = {
+  low: (
+    <>
+      <path d="M8 15v13M32 15v13" stroke="#8b9094" strokeWidth="3" />
+      <rect x="3" y="12" width="34" height="6" rx="3" fill="#f3b61f" />
+      <rect x="3" y="20" width="34" height="4.5" rx="2.2" fill="#d99c12" />
+      <path d="M12 12v6M20 12v6M28 12v6" stroke="#22252a" strokeWidth="2.6" />
+    </>
+  ),
+  high: (
+    <>
+      <path d="M5 3v26M35 3v26" stroke="#8a7460" strokeWidth="2.4" />
+      <path d="M5 5h30" stroke="#e9e4d8" strokeWidth="1.2" />
+      <path d="M7 5h8l-1 13q-3 2-7 0zM16.500 5h7v14q-4 1.500-7 0zM25 5h8v13q-4 2-7 0z" fill="#8a55d6" />
+      <path d="M16.500 5h7v14q-4 1.500-7 0z" fill="#ab82ea" />
+    </>
+  ),
+  block: (
+    <>
+      <rect x="8" y="6" width="24" height="23" fill="#d8392b" />
+      <rect x="6" y="3" width="28" height="4" fill="#efe4d2" />
+      <rect x="15" y="13" width="10" height="16" fill="#7d1f17" />
+      <circle cx="22.500" cy="21" r="1.100" fill="#e9c25a" />
+    </>
+  ),
+  coin: (
+    <>
+      <circle cx="20" cy="16" r="11" fill="#c98a14" />
+      <circle cx="20" cy="16" r="8.500" fill="#f8c94a" />
+      <path d="M16.500 13.500a5 5 0 0 1 5-2.500" stroke="#fff3cf" strokeWidth="2" fill="none" strokeLinecap="round" />
+    </>
+  ),
+};
+function Rule({ art, body }: { art: keyof typeof ART; body: string }) {
+  return (
+    <li className="flex flex-col items-center gap-1 rounded-[14px] bg-black/35 px-1 py-2">
+      <svg viewBox="0 0 40 32" className="h-8 w-10" aria-hidden>
+        {ART[art]}
+      </svg>
+      {body}
     </li>
   );
+}
+function Tower({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 10 14" className={className} fill="currentColor" aria-hidden>
+      <path d="M5 0l3.500 4H8v10H2V4h-.5zM5 5.200a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z" fillRule="evenodd" />
+    </svg>
+  );
+}
+/** How far you came, against the clock towers you passed and the next one. */
+function Route({ dist }: { dist: number }) {
+  const next = Math.floor(dist / TOWER) + 1, end = next * TOWER;
+  return (
+    <div className="w-full" data-testid="runner-route">
+      <div className="relative h-6">
+        <span className="absolute inset-x-0 bottom-1 h-1.5 rounded-full bg-white/20" />
+        <span className="run-road absolute bottom-1 left-0 h-1.5 rounded-full bg-[#5fd0c0]" style={{ width: `${(dist / end) * 100}%` }} />
+        {Array.from({ length: next }, (_, i) => (
+          <span key={i} className={cn("absolute inset-y-0", i === next - 1 ? "text-white" : "text-[#5fd0c0]")} style={{ left: `${((i + 1) / next) * 100}%` }}>
+            <Tower className={cn("absolute bottom-2 h-4 w-3", i === next - 1 ? "-left-3" : "-left-1.5")} />
+          </span>
+        ))}
+      </div>
+      <p className="text-xs leading-tight font-semibold opacity-80">{end - dist} m to {next === 1 ? "the first clock tower" : `clock tower ${next}`}</p>
+    </div>
+  );
+}
+/** The score runs up to its number. */
+function CountUp({ to, still }: { to: number; still: boolean }) {
+  const [n, setN] = useState(still ? to : 0);
+  useEffect(() => {
+    if (still) return setN(to);
+    let raf = 0;
+    const from = performance.now(), tick = (t: number) => {
+      const k = Math.min(1, (t - from) / 700);
+      setN(Math.round(to * (1 - (1 - k) ** 3)));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [to, still]);
+  return <>{n.toLocaleString("en-IN")}</>;
 }
 
 function loadTaught(): string[] {
@@ -719,7 +828,7 @@ function loadTaught(): string[] {
 /** Three goals with how far along they are. */
 function Goals({ list, title }: { list: ReturnType<typeof progress>; title: string }) {
   return (
-    <div className="w-full rounded-[14px] bg-white/8 px-3 py-2 text-left [@media(max-height:660px)]:hidden" data-testid="runner-goals">
+    <div className="w-full rounded-[14px] bg-black/35 px-3 py-2 text-left [@media(max-height:660px)]:hidden" data-testid="runner-goals">
       <p className="text-[11px] font-bold tracking-wide uppercase opacity-70">{title}</p>
       <ul className="mt-1 flex flex-col gap-1.5">
         {list.map((g) => (

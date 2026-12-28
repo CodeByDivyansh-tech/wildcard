@@ -157,7 +157,7 @@ export function ImposterView({
               </div>
             )}
             {(peek || match.phase === "reveal") && (
-              <span className="absolute right-4 bottom-3 text-xs font-semibold text-ink-3">
+              <span className="mt-1 block text-right text-xs font-semibold text-ink-3">
                 Tap to hide
               </span>
             )}

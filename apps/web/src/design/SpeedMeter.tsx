@@ -11,7 +11,7 @@ export function SpeedMeter() {
     const id = window.setInterval(() => {
       const r = perf.log.read();
       if (el.current && r)
-        el.current.textContent = `${Math.round(r.fps)} fps of ${Math.round(1000 / perf.target)} · slowest ${Math.round(r.worst)} ms · page ${perf.work.toFixed(1)} ms${perf.network ? ` · network ${Math.round(perf.network)} ms` : ""}${perf.look ? ` · ${perf.look}` : ""}`;
+        el.current.textContent = `${Math.round(r.fps)} fps of ${Math.round(1000 / perf.target)} · slowest ${Math.round(r.worst)} ms · page ${perf.work.toFixed(1)} ms${perf.network ? ` · network ${Math.round(perf.network)} ms` : ""}${perf.look ? ` · ${perf.look}` : ""}${perf.tilt ? ` · ${perf.tilt}` : ""}`;
     }, 500);
     return () => window.clearInterval(id);
   }, [showSpeed]);

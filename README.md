@@ -21,7 +21,7 @@ tests/e2e_mobile_pool.py  Mobile gameplay at 320–457 px, landscape, tablet, de
 tests/e2e_home.py      Homepage: 13 checks (every way to start, moving background, readable words, glow cards, fallbacks, phones, Hindi)
 tests/e2e_games.py     Phase 5: Quick Clash, two-dice Snakes & Ladders, best of three, three circuits, golf courses, double points, Kerb Rush buttons
 tests/e2e_kerb_rush.py  Kerb Rush: bumps felt on both phones, reversed circuits, automatic gas, and time trials driven to the finish against a ghost (needs both servers, about 12 minutes)
-tests/e2e_phone_controls.py  Kerb Rush on a phone: tilt, hold to drive, drag, permission, lesson, menu (simulated sensor): 10 checks
+tests/e2e_phone_controls.py  Kerb Rush on a phone: tilt, hold to drive, drag, permission, lesson, menu (simulated sensor): 11 checks
 tests/e2e_terrace_dash.py  Terrace Dash: swipes, first-run tips, goals, today's run, 3D at four sizes, simple view: 8 checks
 tests/e2e_party.py     Rooms and Game Party: five real browsers finish Kerb Rush, Carrom and Ludo in one party
 tests/e2e_platform.py  Phase 1 gate: rooms, lobby, host transfer, kick, closing, reconnection, 4 real browsers

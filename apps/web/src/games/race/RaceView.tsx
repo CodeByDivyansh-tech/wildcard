@@ -38,7 +38,7 @@ export const clock = (ms: number) => {
 export function RaceView({ room, match, trial }: { room: Pick<RoomState, "players" | "clockOffset">; match: RaceMatch; trial?: Trial }) {
   const roomClient = useRoomClient();
   const client: RaceLink = trial?.referee ?? roomClient;
-  const { lowData, graphics, autoGas, steer: steerBy, steerSense } = useSettings();
+  const { lowData, graphics, autoGas, steer: steerBy, steerSense, tiltFull } = useSettings();
   const [touch] = useState(isTouch);
   const byHand = touch && steerBy !== "buttons";
   const hands = useRef<Hands>({ ...NO_HANDS });
@@ -142,7 +142,7 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
       // Tilting and sliding are already smooth; keys are eased.
       if (!want && (h.steer || h.gas || h.brake)) steer.current = h.steer;
       else steer.current += (want - steer.current) * (want === 0 ? 0.5 : 0.34);
-      if (Math.abs(steer.current) < 0.02) steer.current = 0;
+      if (!h.steer && Math.abs(steer.current) < 0.02) steer.current = 0;
       const auto = live.current.autoGas;
       // Both sides held together is a drift. With automatic gas the right side is only for drifting.
       const drift = k.drift || (h.gas && (h.brake || auto)), brake = k.brake || (h.brake && !drift);
@@ -338,7 +338,7 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
 
       {/* Controls */}
       {racing && !myFinish && byHand && (
-        <PhoneControls hands={hands} steer={steerBy} sense={steerSense} autoGas={autoGas} goAt={match.goAt} now={serverNow}>
+        <PhoneControls hands={hands} steer={steerBy} sense={steerSense} tiltFull={tiltFull} autoGas={autoGas} goAt={match.goAt} now={serverNow}>
           <span className={cn("relative min-w-[78px] overflow-hidden rounded-full px-2.5 py-1 text-center font-display text-sm font-bold whitespace-nowrap tabular", hud.boost ? "bg-marigold text-marigold-ink" : "bg-[#171a1f]/80 text-[#f5f2e9]")}>
             <span ref={chargeEl} className={cn("absolute inset-0 origin-left", hud.ready ? "bg-marigold/60" : "bg-white/25")} style={{ transform: "scaleX(0)" }} aria-hidden />
             <span ref={speedEl} className="relative">0 km/h</span>

@@ -1,81 +1,193 @@
 import { describe, expect, it } from "vitest";
-import { DEAD, leanRight, TiltSteering } from "./tilt";
+import * as Race from "@toli/shared/games/race";
+import { curve, DEAD, leanRight, TILT, TiltSteering } from "./tilt";
 
-/** The sensor's angles for a phone in a given pose, worked out from a turning matrix (Z, then X, then Y), as browsers do. */
+const rad = Math.PI / 180;
+/** The sensor's angles for a phone in a given pose. `up` is where the sky is, seen from the phone: [its right side, its top, out of its screen]. */
 function angles(up: [number, number, number]) {
-  // up = where the sky is, seen from the phone: [to its right side, to its top, out of its screen]
-  const beta = Math.asin(Math.max(-1, Math.min(1, up[1])));
-  const gamma = Math.atan2(-up[0], up[2]);
-  return [(beta * 180) / Math.PI, (gamma * 180) / Math.PI] as const;
+  const n = Math.hypot(...up);
+  return [Math.asin(Math.max(-1, Math.min(1, up[1] / n))) / rad, Math.atan2(-up[0], up[2]) / rad] as const;
 }
-const unit = (v: number[]) => v.map((x) => x / Math.hypot(...v)) as [number, number, number];
-const s = Math.sin(Math.PI / 9), c = Math.cos(Math.PI / 9); // 20 degrees
+/** Leaning `back` degrees from upright and turned like a wheel by `turn` degrees to the player's right. */
+function held(back: number, turn: number, screen = 0) {
+  const c = Math.cos(back * rad), right = -Math.sin(turn * rad) * c, top = Math.cos(turn * rad) * c, a = screen * rad;
+  // From the picture's sides to the phone's own.
+  return angles([right * Math.cos(a) + top * Math.sin(a), -right * Math.sin(a) + top * Math.cos(a), Math.sin(back * rad)]);
+}
+const read = (back: number, turn: number, screen = 0) => leanRight(...held(back, turn, screen), screen);
+
+/** A phone in a hand, heard the way Chrome tells it: 60 times a second, but only when an angle changed by a tenth of a degree. */
+class Phone {
+  t = new TiltSteering();
+  private told: readonly [number, number] | null = null;
+  private seed = 3;
+  time = 0;
+  heard = 0;
+  constructor(public back = 45, public shake = 0.2) {}
+  private rnd() {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return this.seed / 2147483647 - 0.5;
+  }
+  /** One picture with the hand at `turn`. */
+  frame(turn: number, fps = 60) {
+    this.time += 1 / fps;
+    const now = held(this.back, turn + (Math.sin(this.time * 52) * 0.6 + this.rnd()) * this.shake);
+    if (!this.told || now.some((v, i) => Math.abs(v - this.told![i]) >= 0.1)) {
+      this.told = now;
+      this.heard += 1;
+      this.t.hear(leanRight(...now, 0));
+    }
+    return this.t.step(1 / fps);
+  }
+  hold(turn: number, secs: number, fps = 60) {
+    const out: number[] = [];
+    for (let i = 0; i < secs * fps; i++) out.push(this.frame(turn, fps));
+    return out;
+  }
+  ready(turn = 0) {
+    this.hold(turn, 1);
+    this.t.center();
+    return this;
+  }
+}
+const last = (x: number[]) => x[x.length - 1];
+
+describe("reading the phone", () => {
+  it("a turn of the wheel reads the same upright or leaning back, and whichever way the screen is turned", () => {
+    for (const screen of [0, 90, 270])
+      for (const back of [0, 25, 45, 55])
+        for (const turn of [-20, -5, 5, 20]) expect(read(back, turn, screen), `${screen} ${back} ${turn}`).toBeCloseTo(turn, 0);
+  });
+  it("nearly flat it still points the right way, and never grows wild", () => {
+    for (const screen of [0, 90, 270]) {
+      expect(read(80, 20, screen)).toBeGreaterThan(4);
+      expect(read(80, -20, screen)).toBeLessThan(-4);
+    }
+    // Flat, and leaning over to the right by 10 degrees.
+    expect(leanRight(...angles([-Math.sin(10 * rad), 0, Math.cos(10 * rad)]), 0)).toBeGreaterThan(8);
+    expect(leanRight(...angles([-Math.sin(10 * rad), 0, Math.cos(10 * rad)]), 0)).toBeLessThan(22);
+  });
+});
 
 describe("steering by tilting", () => {
-  it("leaning right is positive, leaning left negative, however the phone is held", () => {
-    for (const back of [0.05, 0.6, 3, 40]) {
-      // Upright: from nearly flat to straight up and down.
-      for (const [side, want] of [[s, 1], [-s, -1]] as const) {
-        const [b, g] = angles(unit([-side, c * Math.cos(Math.atan(back)), c * Math.sin(Math.atan(back))]));
-        expect(leanRight(b, g, 0) * want, `upright ${back}`).toBeCloseTo(20, 0);
+  it("small, medium and large tilts give small, medium and large steering, the same both ways", () => {
+    const at = (deg: number) => last(new Phone().ready().hold(deg, 1));
+    const small = at(5), medium = at(11), large = at(17);
+    expect(small).toBeGreaterThan(0.08);
+    expect(small).toBeLessThan(0.22);
+    expect(medium).toBeGreaterThan(0.3);
+    expect(medium).toBeLessThan(0.5);
+    expect(large).toBeGreaterThan(0.65);
+    expect(large).toBeLessThan(0.9);
+    for (const deg of [5, 11, 17]) expect(at(-deg)).toBeCloseTo(-at(deg), 1);
+  });
+
+  it("full steering comes only at the end, and never more", () => {
+    expect(curve(0.9)).toBeLessThan(0.9);
+    expect(curve(1)).toBeCloseTo(1);
+    const p = new Phone().ready();
+    expect(last(p.hold(TILT.start * 0.85, 1))).toBeLessThan(0.9);
+    expect(last(p.hold(TILT.start + 1, 1))).toBeGreaterThan(0.98);
+    for (const v of p.hold(70, 1)) expect(v).toBeLessThanOrEqual(1);
+  });
+
+  it("a turn held perfectly still is kept, though the phone goes silent", () => {
+    const p = new Phone(45, 0).ready();
+    p.hold(12, 1);
+    const heard = p.heard, now = p.hold(12, 5);
+    expect(p.heard).toBe(heard); // not one reading in five seconds
+    expect(Math.min(...now)).toBeGreaterThan(0.35);
+    expect(Math.max(...now) - Math.min(...now)).toBeLessThan(0.001);
+  });
+
+  it("back in the middle the car goes straight, even if the phone then says nothing more", () => {
+    const p = new Phone(45, 0).ready();
+    p.hold(14, 1);
+    const out = p.hold(0, 0.6);
+    expect(last(out)).toBe(0);
+    // All the way down without swinging past or stepping back up.
+    for (let i = 1; i < out.length; i++) expect(out[i]).toBeLessThanOrEqual(out[i - 1] + 1e-9);
+    expect(Math.min(...out)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("a shaking hand neither steers in the middle nor makes a held turn tremble", () => {
+    const p = new Phone(45, 0.35).ready();
+    for (const v of p.hold(0, 10)) expect(v).toBe(0);
+    p.hold(11, 1);
+    const held = p.hold(11, 5);
+    expect(Math.max(...held) - Math.min(...held)).toBeLessThan(0.03);
+  });
+
+  it("even a phone thrown over at once turns the wheel without a jump, and within a tenth of a second or so", () => {
+    for (const fps of [30, 60]) {
+      const p = new Phone().ready();
+      let was = p.hold(0, 0.2, fps).at(-1)!, step = 0;
+      const out = p.hold(15, 0.6, fps);
+      for (const v of out) {
+        step = Math.max(step, Math.abs(v - was));
+        was = v;
       }
-      // Sideways, top of the phone to the left: the sky is at its right side, and the player's right is its bottom.
-      for (const [side, want] of [[s, 1], [-s, -1]] as const) {
-        const [b, g] = angles(unit([c * Math.cos(Math.atan(back)), side, c * Math.sin(Math.atan(back))]));
-        expect(leanRight(b, g, 90) * want, `sideways ${back}`).toBeCloseTo(20, 0);
-        const [b2, g2] = angles(unit([-c * Math.cos(Math.atan(back)), -side, c * Math.sin(Math.atan(back))]));
-        expect(leanRight(b2, g2, 270) * want, `other way ${back}`).toBeCloseTo(20, 0);
-      }
+      // Per thirtieth of a second, which is how often the race takes the wheel.
+      expect(step * (fps / 30)).toBeLessThan(0.62);
+      expect(out.findIndex((v) => v > last(out) * 0.8) / fps, `${fps}`).toBeLessThan(0.12);
     }
   });
 
-  it("a shaking hand never steers", () => {
-    const t = new TiltSteering();
-    for (let i = 0; i < 60; i++) t.feed(4 + Math.sin(i * 1.7) * 0.8, 1 / 60);
-    t.center();
-    for (let i = 0; i < 600; i++) expect(t.feed(4 + Math.sin(i * 1.7) * 1.2 + Math.sin(i * 0.31) * 0.7, 1 / 60)).toBe(0);
+  it("the middle is wherever you hold it", () => {
+    const p = new Phone().ready(9);
+    expect(last(p.hold(9, 0.5))).toBe(0);
+    expect(last(p.hold(9 + 11, 1))).toBeGreaterThan(0.3);
+    expect(last(p.hold(9 - 11, 1))).toBeLessThan(-0.3);
   });
 
-  it("the middle is wherever you hold it, and coming back to it goes straight", () => {
-    const t = new TiltSteering();
-    for (let i = 0; i < 30; i++) t.feed(9, 1 / 60);
-    t.center();
-    expect(t.value()).toBe(0);
-    for (let i = 0; i < 30; i++) t.feed(9 + 15, 1 / 60);
-    expect(t.value()).toBeGreaterThan(0.35);
-    for (let i = 0; i < 40; i++) t.feed(9, 1 / 60);
-    expect(t.value()).toBe(0);
-    for (let i = 0; i < 40; i++) t.feed(9 - 15, 1 / 60);
-    expect(t.value()).toBeLessThan(-0.35);
-  });
-
-  it("a quick turn gets through within a tenth of a second, and never past full lock", () => {
-    const t = new TiltSteering("medium");
-    for (let i = 0; i < 30; i++) t.feed(0, 1 / 60);
-    let n = 0;
-    while (t.value() < 0.8 && n < 60) {
-      t.feed(26, 1 / 60);
-      n++;
-    }
-    expect(n / 60).toBeLessThan(0.1);
-    for (let i = 0; i < 60; i++) expect(t.feed(80, 1 / 60)).toBeLessThanOrEqual(1);
-  });
-
-  it("higher sensitivity needs less leaning", () => {
-    const at = (x: "low" | "medium" | "high") => {
-      const t = new TiltSteering(x);
-      for (let i = 0; i < 60; i++) t.feed(12, 1 / 60);
-      return t.value();
+  it("a lower setting needs less tilting, and the smallest useful tilt is about a degree on all of them", () => {
+    const at = (full: number, deg: number) => {
+      const p = new Phone();
+      p.t.full = full;
+      return last(p.ready().hold(deg, 1));
     };
-    expect(at("low")).toBeLessThan(at("medium"));
-    expect(at("medium")).toBeLessThan(at("high"));
+    expect(at(TILT.min, 8)).toBeGreaterThan(at(TILT.start, 8));
+    expect(at(TILT.start, 8)).toBeGreaterThan(at(TILT.max, 8));
+    for (const full of [TILT.min, TILT.start, TILT.max]) expect(at(full, DEAD + 1.2)).toBeGreaterThan(0);
   });
 
   it("nonsense from the sensor changes nothing", () => {
-    const t = new TiltSteering();
-    for (let i = 0; i < 30; i++) t.feed(DEAD + 10, 1 / 60);
-    const was = t.value();
-    expect(t.feed(NaN, 1 / 60)).toBe(was);
-    expect(t.feed(Infinity, 1 / 60)).toBe(was);
+    const p = new Phone(45, 0).ready();
+    const was = last(p.hold(10, 1));
+    p.t.hear(NaN);
+    p.t.hear(Infinity);
+    expect(p.t.step(1 / 60)).toBeCloseTo(was);
+  });
+});
+
+describe("a lap by tilting", () => {
+  /** Looks up the road, sees it 0.15 s late, turns tired wrists, and shakes. */
+  function lap(id: Race.TrackId, back: number) {
+    const track = Race.TRACKS[id], car = Race.gridSlot(0, track), N = track.pts.length, p = new Phone(back, 0.25).ready();
+    const late: number[] = [];
+    let hand = 0, off = 0, turned = 0, s = 0, i = 0;
+    for (; i < 60 * 60 && car.lap < 1; i++) {
+      const ahead = track.pts[(car.idx + Math.round((Math.max(8, car.v) * 0.55 + 5) / 2.2)) % N];
+      const e = car.h - Math.atan2(ahead.x - car.x, ahead.z - car.z), err = Math.atan2(Math.sin(e), Math.cos(e));
+      late.push(err);
+      const seen = late.length > 9 ? late[late.length - 10] : 0;
+      hand += (Math.max(-32, Math.min(32, (seen / rad) * 0.9)) - hand) * (1 - Math.exp(-1 / 60 / 0.09));
+      turned += Math.abs(hand);
+      s = p.frame(hand);
+      if (i % 2) continue;
+      const tight = Math.abs(err) > 0.42 && car.v > 22;
+      Race.stepCar(car, { t: tight ? 0 : 1, b: tight ? 1 : 0, s: Math.round(s * 100) / 100, d: 0 }, Race.DT, track);
+      if (car.off) off += Race.DT;
+    }
+    return { done: car.lap >= 1, off, turned: turned / i };
+  }
+  it("stays on the road on every circuit with an easy turn of the hands, however far back the phone leans", () => {
+    for (const id of Race.TRACK_IDS)
+      for (const back of [15, 45, 60]) {
+        const r = lap(id, back);
+        expect(r.done, `${id} ${back}`).toBe(true);
+        expect(r.off, `${id} ${back}`).toBeLessThan(1);
+        expect(r.turned, `${id} ${back}`).toBeLessThan(14);
+      }
   });
 });

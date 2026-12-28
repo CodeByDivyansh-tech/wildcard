@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { Icon } from "../../design/Icon";
 import { useMotionState } from "../../design/SteerSettings";
 import { cn } from "../../lib/cn";
+import { perf } from "../../lib/perf";
 import type { Sense, Steer } from "../../lib/settings";
 import { motion, TiltSteering } from "./tilt";
 
@@ -42,46 +43,61 @@ export async function fillScreen() {
  * the same thumb. Every finger is followed on its own, and losing one for any
  * reason (a call, a swipe from the edge, the page hidden) lets go of its side.
  */
-export function PhoneControls({ hands, steer, sense, autoGas, goAt, now, children }: { hands: RefObject<Hands>; steer: Exclude<Steer, "buttons">; sense: Sense; autoGas: boolean; goAt: number; now: () => number; children: ReactNode }) {
+export function PhoneControls({ hands, steer, sense, tiltFull, autoGas, goAt, now, children }: { hands: RefObject<Hands>; steer: Exclude<Steer, "buttons">; sense: Sense; tiltFull: number; autoGas: boolean; goAt: number; now: () => number; children: ReactNode }) {
   const pad = useRef<HTMLDivElement>(null);
   const dot = useRef<HTMLSpanElement>(null);
+  const fill = useRef<HTMLSpanElement>(null);
   const sensor = useMotionState();
   const tilting = steer === "tilt" && sensor === "on";
   const live = useRef({ tilting, sense });
   live.current = { tilting, sense };
   const [teach, setTeach] = useState(() => !taught());
   const [offer, setOffer] = useState(true);
+  const [waiting, setWaiting] = useState(() => now() < goAt);
   const [full, setFull] = useState(() => !!document.fullscreenElement);
 
   /* ---------- tilt ---------- */
   useEffect(() => {
     if (steer !== "tilt") return;
-    const t = new TiltSteering(sense);
-    let last = 0, settle = 0;
+    const t = new TiltSteering(tiltFull);
+    let raf = 0, last = 0, settle = 0, wrote = 0, heard = motion.heard;
     const turned = () => {
       // The screen turned over: what was straight no longer is.
       t.forget();
       settle = performance.now() + 350;
     };
+    const center = () => t.center();
     screen.orientation?.addEventListener?.("change", turned);
     window.addEventListener("orientationchange", turned);
-    const center = () => t.center();
     window.addEventListener("wildcard:center", center);
-    const stop = motion.use((lean, at) => {
-      const v = t.feed(lean, last ? (at - last) / 1000 : 0.016);
+    const stop = motion.use((lean) => t.hear(lean));
+    // The wheel moves with every picture. Readings come unevenly, and not at all while the phone is held still.
+    const tick = (at: number) => {
+      raf = requestAnimationFrame(tick);
+      const v = t.step(last ? (at - last) / 1000 : 0);
       last = at;
+      if (motion.state !== "on") return;
       // Until the lights go green, however you hold the phone is straight ahead.
-      if (now() < goAt || at < settle) t.center();
-      hands.current.steer = now() < goAt || at < settle ? 0 : v;
-    });
+      const early = now() < goAt || at < settle;
+      if (early) t.center();
+      hands.current.steer = early ? 0 : v;
+      if (at - wrote > 500) {
+        perf.tilt = `tilt ${t.tilt.toFixed(1)}° = ${Math.round(v * 100)}% · ${Math.round(((motion.heard - heard) * 1000) / (at - wrote))} readings/s`;
+        heard = motion.heard;
+        wrote = at;
+      }
+    };
+    raf = requestAnimationFrame(tick);
     return () => {
+      cancelAnimationFrame(raf);
       stop();
+      perf.tilt = "";
       hands.current.steer = 0;
       screen.orientation?.removeEventListener?.("change", turned);
       window.removeEventListener("orientationchange", turned);
       window.removeEventListener("wildcard:center", center);
     };
-  }, [steer, sense, goAt, now, hands]);
+  }, [steer, tiltFull, goAt, now, hands]);
   useEffect(() => {
     if (!tilting) hands.current.steer = 0; // the sensor went away: straight on until a thumb slides
   }, [tilting, hands]);
@@ -152,7 +168,10 @@ export function PhoneControls({ hands, steer, sense, autoGas, goAt, now, childre
     let raf = 0, driven = 0, last = performance.now();
     const tick = (t: number) => {
       raf = requestAnimationFrame(tick);
-      if (dot.current) dot.current.style.transform = `translateX(${(hands.current.steer * 44).toFixed(1)}px)`;
+      const v = hands.current.steer;
+      if (dot.current) dot.current.style.transform = `translateX(${(v * 52).toFixed(1)}px)`;
+      if (fill.current) fill.current.style.transform = `scaleX(${v.toFixed(3)})`;
+      if (now() >= goAt) setWaiting(false);
       if (now() > goAt && (hands.current.gas || autoGas)) driven += t - last;
       last = t;
       if (now() > goAt + 4000) setOffer(false); // by now it would only be in the way; the menu still has it
@@ -198,9 +217,14 @@ export function PhoneControls({ hands, steer, sense, autoGas, goAt, now, childre
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between px-4 pb-3 safe-bottom">
         <span className={word}>BRAKE</span>
         <div className="flex flex-col items-center gap-2">
-          <span className="relative h-1.5 w-24 rounded-full bg-white/25" aria-hidden>
-            <span ref={dot} className="absolute -top-1 left-1/2 -ml-[7px] h-3.5 w-3.5 rounded-full bg-white shadow-1 will-change-transform" />
-          </span>
+          {tilting && waiting && <span className="rounded-full bg-[#171a1f]/80 px-3 py-1 text-xs font-bold whitespace-nowrap text-[#f5f2e9]" data-testid="race-calibrate">Hold it comfortably. This is straight ahead</span>}
+          <button type="button" disabled={!tilting} onClick={() => window.dispatchEvent(new Event("wildcard:center"))} aria-label="Set this as straight ahead" className={cn("grid h-9 w-36 place-items-center rounded-full", tilting && "pointer-events-auto")} data-testid="race-wheel">
+            <span className="relative block h-1.5 w-[118px] rounded-full bg-black/35 ring-1 ring-white/30" aria-hidden>
+              <span ref={fill} className="absolute inset-y-0 left-1/2 w-[52px] origin-left rounded-full bg-marigold" style={{ transform: "scaleX(0)" }} />
+              <span className="absolute -top-1 left-1/2 -ml-px h-3.5 w-0.5 bg-white/60" />
+              <span ref={dot} className="absolute -top-1 left-1/2 -ml-[7px] h-3.5 w-3.5 rounded-full bg-white shadow-1 will-change-transform" />
+            </span>
+          </button>
           <div className="flex items-center gap-1.5">
             {children}
             {!full && document.fullscreenEnabled && (

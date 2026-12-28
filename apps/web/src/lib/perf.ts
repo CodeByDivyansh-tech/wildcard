@@ -9,6 +9,8 @@ export const perf = {
   work: 0,
   /** Quality and sharpness being drawn. */
   look: "",
+  /** What the tilt is and what it asks of the wheel. Empty when nobody steers by tilting. */
+  tilt: "",
   /** From touching a control to hearing the server used it, ms. 0 when nothing is sent. */
   network: 0,
   reset() {
@@ -16,5 +18,6 @@ export const perf = {
     this.work = 0;
     this.network = 0;
     this.look = "";
+    this.tilt = "";
   },
 };
