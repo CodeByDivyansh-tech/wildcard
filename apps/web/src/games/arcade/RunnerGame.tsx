@@ -39,7 +39,9 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
   const canvas = useRef<HTMLCanvasElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<RunnerWorld | null>(null);
-  const { lowData, graphics, runPads } = useSettings();
+  const { lowData, graphics, runPads, motionBlur } = useSettings();
+  const blurRef = useRef(motionBlur);
+  blurRef.current = motionBlur;
   const [failed3D, setFailed3D] = useState(false);
   const in3D = !lowData && !failed3D && hasWebGL();
   const [touch] = useState(isTouch);
@@ -158,7 +160,7 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
       .then(async ({ createRunnerWorld }) => {
         if (gone || !host.current) return;
         const software = drawsInSoftware();
-        made = createRunnerWorld({ host: host.current, level, software, calm: () => calmRef.current, onLost: () => setFailed3D(true) });
+        made = createRunnerWorld({ host: host.current, level, software, calm: () => calmRef.current, blur: () => blurRef.current, onLost: () => setFailed3D(true) });
         await made.prepare(sim.current);
         if (!gone && !software) await made.tune(touch ? 10.5 : 13);
         if (gone) return;

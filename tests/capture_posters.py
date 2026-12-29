@@ -142,7 +142,7 @@ with sync_playwright() as p:
             pg.context.close()
             pg = page(scale=1)  # at double size this machine draws the race too slowly to drive in it
             here = os.path.dirname(os.path.abspath(__file__))
-            track = subprocess.check_output(["npx", "tsx", "-e", "import {Race} from '@toli/shared'; console.log(JSON.stringify(Object.fromEntries(Race.TRACK_IDS.map(id=>[id,{pts:Race.TRACKS[id].pts,tan:Race.TRACKS[id].tan,maxSpeed:40}]))))"], cwd=os.path.join(here, "..", "apps", "server"), text=True)
+            track = subprocess.check_output(["npx", "tsx", "-e", "import {Race} from '@toli/shared'; console.log(JSON.stringify(Object.fromEntries(Race.TRACK_IDS.map(id=>[id,{pts:Race.TRACKS[id].pts,tan:Race.TRACKS[id].tan,hazards:Race.TRACKS[id].hazards,half:Race.TRACKS[id].half,maxSpeed:40}]))))"], cwd=os.path.join(here, "..", "apps", "server"), text=True)
             pg.add_init_script(f"localStorage.setItem('toli.graphics', 'high'); window.__track = {track}; " + open(os.path.join(here, "autodriver.js")).read())
         pg.goto(BASE + f"#/game/{gid}")
         pg.click("[data-testid=play-friends]")

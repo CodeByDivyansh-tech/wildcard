@@ -6,7 +6,7 @@ import { drawsInSoftware } from "../games/race/scene/quality";
 import { sky } from "../games/race/scene/surfaces";
 import { prefersReducedMotion } from "./support";
 
-/** The chosen car, exactly as it will look in the race, on a slowly turning stand. */
+/** The chosen car, exactly as it will look in the race, on a slowly turning stand. Drag it to look around it. */
 export default function CarPreview({ model, color }: { model: CarModel; color: number }) {
   const host = useRef<HTMLDivElement>(null);
   const pick = useRef<(model: CarModel, color: number) => void>(() => {});
@@ -82,12 +82,32 @@ export default function CarPreview({ model, color }: { model: CarModel; color: n
     const watch = new ResizeObserver(size);
     watch.observe(el);
     const calm = prefersReducedMotion();
-    let raf = 0, last = 0;
+    let raf = 0, last = 0, held: number | null = null, from = 0, letGo = -1e9;
+    const down = (e: PointerEvent) => {
+      held = e.pointerId;
+      from = e.clientX;
+      el.setPointerCapture(e.pointerId);
+    };
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== held) return;
+      turn.rotation.y += (e.clientX - from) * 0.012;
+      from = e.clientX;
+      dirty = true;
+    };
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== held) return;
+      held = null;
+      letGo = performance.now();
+    };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       if (now - last < 30) return; // half speed is plenty for a slow turn, and kinder to the battery
       if (document.visibilityState === "hidden" || (calm && !dirty)) return void (last = now);
-      if (!calm) turn.rotation.y += Math.min(0.05, (now - (last || now)) / 1000) * 0.5;
+      if (!calm && held === null && now - letGo > 1500) turn.rotation.y += Math.min(0.05, (now - (last || now)) / 1000) * 0.5;
       last = now;
       dirty = false;
       gl.render(scene, cam);
@@ -96,6 +116,10 @@ export default function CarPreview({ model, color }: { model: CarModel; color: n
     return () => {
       cancelAnimationFrame(raf);
       watch.disconnect();
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
       drop();
       day.dispose();
       env?.dispose();
@@ -107,5 +131,5 @@ export default function CarPreview({ model, color }: { model: CarModel; color: n
 
   useEffect(() => pick.current(model, color), [model, color]);
 
-  return <div ref={host} className="h-full w-full" role="img" aria-label={`Your car: ${model}`} data-testid="car-preview" />;
+  return <div ref={host} className="h-full w-full cursor-grab touch-pan-y active:cursor-grabbing" role="img" aria-label={`Your car: ${model}. Drag to turn it.`} data-testid="car-preview" />;
 }

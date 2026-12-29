@@ -2,20 +2,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CAR_MODELS, Race, type CarModel, type Player } from "@toli/shared";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
-import { Segmented } from "../../design/primitives";
 import { isTouch, TiltCheck } from "../../design/SteerSettings";
 import { cn } from "../../lib/cn";
 import { useSettings } from "../../lib/settings";
 import { sfx } from "../../lib/sound";
 import { loadProfile } from "../../room/RoomProvider";
-import { fillScreen } from "./PhoneControls";
+import { isPhone, TurnPhone, turnSideways, usePhoneUpright } from "./sideways";
 import { clock, RaceView } from "./RaceView";
-import { TrackShape } from "./TrackShape";
+import { CarChooser } from "./CarChooser";
+import { CAR_INFO, keepCar, lastCar } from "./garage";
+import { TrackPicker } from "./TrackPicker";
 import { GHOST, keepRun, loadRun, loadRuns, ME, MEDALS, medalFor, Referee, trialMatch, type Medal, type SavedRun } from "./trial";
 
 const MEDAL_HEX: Record<Medal, string> = { gold: "#e2b33c", silver: "#b9c0c7", bronze: "#c08552" };
 const MEDAL_ORDER: Medal[] = ["gold", "silver", "bronze"];
-const CAR_LABEL: Record<CarModel, string> = { sprinter: "Sprinter", buggy: "Buggy", rocket: "Rocket" };
 const precise = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, "0")}`;
 
 function MedalDot({ medal, size = 18 }: { medal: Medal; size?: number }) {
@@ -30,13 +30,13 @@ function MedalDot({ medal, size = 18 }: { medal: Medal; size?: number }) {
 function pick(): { track: Race.TrackId; model: CarModel } {
   try {
     const x = JSON.parse(localStorage.getItem("wildcard.trial.pick") || "{}");
-    return { track: Race.TRACK_IDS.includes(x.track) ? x.track : "meadow", model: CAR_MODELS.includes(x.model) ? x.model : "sprinter" };
+    return { track: Race.TRACK_IDS.includes(x.track) ? x.track : "meadow", model: lastCar() ?? (CAR_MODELS.includes(x.model) ? x.model : "sprinter") };
   } catch {
-    return { track: "meadow", model: "sprinter" };
+    return { track: "meadow", model: lastCar() ?? "sprinter" };
   }
 }
 
-/** Kerb Rush alone: choose a circuit, drive three laps, chase your own ghost. */
+/** Kerb Rush alone: choose a map and a car, drive, chase your own ghost. */
 export default function TimeTrial() {
   const [{ track, model }, choose] = useState(pick);
   const [run, setRun] = useState(0);
@@ -47,6 +47,18 @@ export default function TimeTrial() {
       /* not remembered, that's all */
     }
   }, [track, model]);
+  const upright = usePhoneUpright();
+  // A run opens only once the phone is sideways; turning it back later pauses the run.
+  const [begun, begin] = useState(0);
+  useEffect(() => {
+    if (run && !upright) begin(run);
+  }, [run, upright]);
+  if (run && begun !== run)
+    return (
+      <div className="relative min-h-0 flex-1">
+        <TurnPhone note="The clock starts when you do." />
+      </div>
+    );
   if (run) return <Run key={run} track={track} model={model} again={() => setRun((n) => n + 1)} leave={() => setRun(0)} />;
   return <Choose track={track} model={model} choose={(x) => choose((was) => ({ ...was, ...x }))} start={() => setRun(1)} />;
 }
@@ -56,51 +68,62 @@ function Choose({ track, model, choose, start }: { track: Race.TrackId; model: C
   const { steer } = useSettings();
   const [touch] = useState(isTouch);
   const best = useMemo(() => loadRun(track), [track]);
-  const place = Race.placeOf(track), back = Race.isReversed(track);
   const medal = best && medalFor(track, best.ms);
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 py-5" data-testid="trial-choose">
-      <p className="text-ink-2">Three laps, no traffic. Your best run comes back as a ghost to chase.</p>
-      <div className="flex flex-col gap-2">
-        <h2 className="font-bold">Circuit</h2>
-        <div role="radiogroup" aria-label="Circuit" className="flex flex-col gap-2">
-          {Race.PLACE_IDS.map((p) => {
-            const id: Race.TrackId = back ? `${p}-r` : p, on = p === place, run = saved[id], m = run && medalFor(id, run.ms);
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5" data-testid="trial-choose">
+      <p className="text-ink-2">{Race.isLong(track) ? "One long lap" : "Three laps"}, no traffic. Your best run comes back as a ghost to chase.</p>
+      <section aria-labelledby="trial-map" className="flex flex-col gap-2">
+        <h2 id="trial-map" className="font-bold">
+          Map
+        </h2>
+        <TrackPicker
+          value={track}
+          onChange={(v) => v !== "random" && choose({ track: v })}
+          extra={(id) => {
+            const run = saved[id], m = run && medalFor(id, run.ms);
             return (
-              <button key={p} role="radio" aria-checked={on} onClick={() => choose({ track: id })} className={cn("press flex min-h-14 items-center gap-3 rounded-control border-2 px-3 py-1.5 text-left font-semibold", on ? "border-ink bg-surface-2" : "border-line bg-surface")}>
-                <TrackShape id={id} />
-                <span className="min-w-0 flex-1">{Race.TRACK_NAMES[p]}</span>
-                {run && (
-                  <span className="tabular inline-flex items-center gap-1.5 text-sm text-ink-2">
-                    {m && <MedalDot medal={m} />}
-                    {precise(run.ms)}
-                  </span>
-                )}
-              </button>
+              run && (
+                <span className="tabular inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-ink-2">
+                  {m && <MedalDot medal={m} size={15} />}
+                  {precise(run.ms)}
+                </span>
+              )
             );
-          })}
-        </div>
-        <Segmented label="Direction" options={["normal", "reversed"] as const} value={back ? "reversed" : "normal"} onChange={(v) => choose({ track: v === "reversed" ? `${place}-r` : place })} format={(v) => (v === "normal" ? "Normal" : "Reversed")} />
-      </div>
-      <div className="flex flex-col gap-2">
-        <h2 className="font-bold">Car</h2>
-        <Segmented label="Car model" options={CAR_MODELS} value={model} onChange={(m) => choose({ model: m })} format={(m) => CAR_LABEL[m]} />
-        <p className="text-sm text-ink-3">All three drive the same.</p>
-      </div>
+          }}
+        />
+      </section>
+      <section aria-labelledby="trial-car" className="flex flex-col gap-2">
+        <h2 id="trial-car" className="font-bold">
+          Car
+        </h2>
+        <CarChooser
+          model={model}
+          color={1}
+          onChange={(m) => {
+            keepCar(m);
+            choose({ model: m });
+          }}
+        />
+      </section>
       <Targets track={track} medal={medal} />
       {touch && steer === "tilt" && <TiltCheck />}
+      <div className="sticky bottom-0 z-10 -mx-4 bg-bg px-4 py-3 safe-bottom">
+        <p className="mb-2 text-center text-sm font-semibold text-ink-2" data-testid="trial-pick">
+          {Race.TRACK_NAMES[track]}, {CAR_INFO[model].name}
+        </p>
       <Button
         variant="primary"
         size="lg"
         icon="play"
         full
         onClick={() => {
-          // From this tap a phone may fill the screen, which also stops it turning the picture over while you tilt.
-          if (touch && steer !== "buttons") void fillScreen();
+          // From this tap an Android phone can fill the screen and turn sideways by itself.
+          if (isPhone()) void turnSideways();
           start();
         }} data-testid="trial-start">
         {best ? `Beat ${precise(best.ms)}` : "Start"}
       </Button>
+      </div>
     </div>
   );
 }
@@ -123,7 +146,7 @@ function Targets({ track, medal }: { track: Race.TrackId; medal?: Medal | null }
 function Run({ track, model, again, leave }: { track: Race.TrackId; model: CarModel; again: () => void; leave: () => void }) {
   const color = 1;
   const [rival] = useState<SavedRun | null>(() => loadRun(track));
-  const [referee] = useState(() => new Referee(Race.TRACKS[track], rival));
+  const [referee] = useState(() => new Referee(Race.TRACKS[track], rival, model));
   const [goAt] = useState(() => Date.now() + 3800);
   const [, refresh] = useState(0);
   const racing = useRef(false);
@@ -175,7 +198,7 @@ function Finish({ referee, rival, track, again, leave }: { referee: Referee; riv
           </div>
         </div>
         <p className="tabular mt-2 text-sm text-[#cdc9bf]">
-          Laps {laps.map((l) => clock(l)).join(" · ")}
+          {laps.length > 1 && <>Laps {laps.map((l) => clock(l)).join(" · ")}</>}
           {next && <span className="block">{next[0].toUpperCase() + next.slice(1)} is {precise(MEDALS[Race.placeOf(track)][next])}</span>}
         </p>
         <div className="mt-3 flex gap-2">
@@ -183,7 +206,7 @@ function Finish({ referee, rival, track, again, leave }: { referee: Referee; riv
             Race again
           </Button>
           <button type="button" onClick={leave} className="press h-12 shrink-0 rounded-control border-2 border-white/20 px-4 font-bold" data-testid="trial-change">
-            Change circuit
+            Change map or car
           </button>
         </div>
       </div>

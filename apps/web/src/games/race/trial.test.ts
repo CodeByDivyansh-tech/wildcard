@@ -1,7 +1,7 @@
 import { Race } from "@toli/shared";
 import { describe, expect, it } from "vitest";
 import { RaceStore } from "./raceStore";
-import { GHOST, ME, MEDALS, Referee, medalFor, replay, spread, squeeze, trialMatch, type SavedRun } from "./trial";
+import { GHOST, ME, MEDALS, Referee, medalFor, replay, spread, squeeze, trialLaps, trialMatch, type SavedRun } from "./trial";
 
 const drive = (id: Race.TrackId, level: "easy" | "medium" | "hard", rival: SavedRun | null = null, wobble = 0, reset = true) => {
   const track = Race.TRACKS[id], ref = new Referee(track, rival);
@@ -41,7 +41,7 @@ describe("Kerb Rush time trial", () => {
   });
 
   it("knows how far ahead or behind your best run you are", () => {
-    const best = drive("harbour", "medium").ref.saved("rocket", 1);
+    const best = drive("harbour", "medium").ref.saved("sprinter", 1);
     const slower = drive("harbour", "easy", best).ref, quicker = drive("harbour", "hard", best).ref;
     expect(slower.gap()!).toBeCloseTo((slower.me.ms - best.ms) / 1000, 5);
     expect(slower.gap()!).toBeGreaterThan(3);
@@ -61,13 +61,19 @@ describe("Kerb Rush time trial", () => {
     const run = (id: Race.TrackId, level: "easy" | "medium" | "hard") => {
       const track = Race.TRACKS[id], c = Race.gridSlot(0, track);
       let n = 0;
-      for (; c.lap < 3; n++) Race.stepCar(c, Race.botInput(c, level, track), Race.DT, track, Race.PHYS.maxSpeed * Race.BOT_PACE[level]);
+      for (; c.lap < trialLaps(track); n++) Race.stepCar(c, Race.botInput(c, level, track), Race.DT, track, Race.PHYS.maxSpeed * Race.BOT_PACE[level]);
       return n * Race.DT * 1000;
     };
     for (const id of Race.TRACK_IDS) {
       expect([medalFor(id, run(id, "easy")), medalFor(id, run(id, "medium")), medalFor(id, run(id, "hard"))], id).toEqual(["bronze", "silver", "gold"]);
       expect(medalFor(id, MEDALS[Race.placeOf(id)].bronze + 1)).toBeNull();
     }
+  });
+
+  it("the ghost is the car that set the time: the same controls in another car are another run", () => {
+    const saved = drive("meadow", "medium").ref.saved("sprinter", 1);
+    expect(replay(saved, Race.TRACKS.meadow)).not.toBeNull();
+    expect(replay({ ...saved, model: "hammer" }, Race.TRACKS.meadow)).toBeNull();
   });
 
   it("squeezes and spreads controls without loss", () => {

@@ -4,6 +4,7 @@ import { useMotionState } from "../../design/SteerSettings";
 import { cn } from "../../lib/cn";
 import { perf } from "../../lib/perf";
 import type { Sense, Steer } from "../../lib/settings";
+import { turnSideways } from "./sideways";
 import { motion, TiltSteering } from "./tilt";
 
 /** What the player's thumbs and hands are asking for right now. */
@@ -26,16 +27,6 @@ const taught = () => {
     return false;
   }
 };
-
-/** Fill the screen and stop the picture from turning over while you tilt. Phones that can't simply carry on. */
-export async function fillScreen() {
-  try {
-    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
-    await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.(screen.orientation.type);
-  } catch {
-    /* not on this phone */
-  }
-}
 
 /**
  * Kerb Rush on a phone, without buttons over the road: hold the right side to
@@ -228,7 +219,7 @@ export function PhoneControls({ hands, steer, sense, tiltFull, autoGas, goAt, no
           <div className="flex items-center gap-1.5">
             {children}
             {!full && document.fullscreenEnabled && (
-              <button type="button" onClick={() => void fillScreen()} aria-label="Full screen" className="pointer-events-auto grid h-8 w-8 place-items-center rounded-full bg-[#171a1f]/80 text-[#f5f2e9]" data-testid="race-full">
+              <button type="button" onClick={() => void turnSideways()} aria-label="Full screen" className="pointer-events-auto grid h-8 w-8 place-items-center rounded-full bg-[#171a1f]/80 text-[#f5f2e9]" data-testid="race-full">
                 <Icon name="expand" size={16} />
               </button>
             )}

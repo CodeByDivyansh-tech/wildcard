@@ -166,7 +166,7 @@ describe("a lap by tilting", () => {
     const track = Race.TRACKS[id], car = Race.gridSlot(0, track), N = track.pts.length, p = new Phone(back, 0.25).ready();
     const late: number[] = [];
     let hand = 0, off = 0, turned = 0, s = 0, i = 0;
-    for (; i < 60 * 60 && car.lap < 1; i++) {
+    for (; i < 60 * (track.long ? 150 : 60) && car.lap < 1; i++) {
       const ahead = track.pts[(car.idx + Math.round((Math.max(8, car.v) * 0.55 + 5) / 2.2)) % N];
       const e = car.h - Math.atan2(ahead.x - car.x, ahead.z - car.z), err = Math.atan2(Math.sin(e), Math.cos(e));
       late.push(err);

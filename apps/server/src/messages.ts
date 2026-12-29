@@ -60,6 +60,7 @@ export const clientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ludo.roll"), turnNo }),
   z.object({ type: z.literal("ludo.move"), token: z.number().int().min(0).max(3), turnNo }),
   z.object({ type: z.literal("race.reset") }),
+  z.object({ type: z.literal("race.ready") }),
   z.object({ type: z.literal("snakes.roll"), turnNo }),
   z.object({ type: z.literal("snakes.choose"), which: z.union([z.literal(0), z.literal(1)]), turnNo }),
   z.object({

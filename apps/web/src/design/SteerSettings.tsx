@@ -15,9 +15,9 @@ export function SteerSettings() {
   return (
     <div className="flex flex-col gap-2" data-testid="steer-settings">
       <div className="font-semibold">Kerb Rush steering</div>
-      <Segmented label="Steering" options={["tilt", "drag", "buttons"] as const} value={steer} onChange={setSteer} format={(v) => ({ tilt: "Tilt", drag: "Drag", buttons: "Buttons" })[v]} />
+      <Segmented label="Steering" options={["buttons", "tilt", "drag"] as const} value={steer} onChange={setSteer} format={(v) => ({ tilt: "Tilt", drag: "Drag", buttons: "Buttons" })[v]} />
       <p className="text-sm text-ink-3">
-        {steer === "buttons" ? "Arrows and pedals on the screen." : `${steer === "tilt" ? "Tilt the phone to steer." : "Slide your thumb left and right to steer."} Hold the right side to go, the left side to brake, both to drift.`}
+        {steer === "buttons" ? "Four buttons on the screen: left, right, gas and brake. Gas and brake together drift." : `${steer === "tilt" ? "Tilt the phone to steer." : "Slide your thumb left and right to steer."} Hold the right side to go, the left side to brake, both to drift.`}
       </p>
       {steer === "tilt" && (
         <label className="flex flex-col gap-1">

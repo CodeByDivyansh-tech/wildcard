@@ -23,7 +23,7 @@ ARGS = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-u
 IGNORED = ("favicon", "net::ERR_TUNNEL_CONNECTION_FAILED", "ERR_INTERNET_DISCONNECTED", "ERR_NAME_NOT_RESOLVED")
 results, errors = [], []
 TRACK = subprocess.check_output(
-    ["npx", "tsx", "-e", "import {Race} from '@toli/shared'; console.log(JSON.stringify(Object.fromEntries(Race.TRACK_IDS.map(id=>[id,{pts:Race.TRACKS[id].pts,tan:Race.TRACKS[id].tan,maxSpeed:Race.PHYS.maxSpeed}]))))"],
+    ["npx", "tsx", "-e", "import {Race} from '@toli/shared'; console.log(JSON.stringify(Object.fromEntries(Race.TRACK_IDS.map(id=>[id,{pts:Race.TRACKS[id].pts,tan:Race.TRACKS[id].tan,hazards:Race.TRACKS[id].hazards,half:Race.TRACKS[id].half,maxSpeed:Race.PHYS.maxSpeed}]))))"],
     cwd=os.path.join(HERE, "..", "apps", "server"), text=True).strip()
 DRIVER = open(os.path.join(HERE, "autodriver.js")).read()
 POINTS = {4: [10, 7, 5, 2], 5: [10, 7, 5, 3, 1]}
@@ -50,8 +50,8 @@ with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=args.chrome, args=ARGS)
 
     def person(label, w=390, h=844, low=False, driver=False, dark=False):
-        c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=w < 700, has_touch=w < 700, accept_downloads=True)
-        c.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
+        c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=w < 700 or h < 500, has_touch=w < 700 or h < 500, accept_downloads=True)
+        c.add_init_script("try{localStorage.setItem('toli.steerBy','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
         c.grant_permissions(["clipboard-read", "clipboard-write"])
         c.add_init_script(f"try{{if({json.dumps(low)})localStorage.setItem('toli.lowData','1');if({json.dumps(dark)})localStorage.setItem('toli.theme','dark')}}catch(e){{}}")
         if driver:
@@ -301,17 +301,17 @@ with sync_playwright() as p:
         pg.context.close()
         return best["golf:2"]["label"]
 
-    @check("G7. Phones from 320 px: drift controls, dice choices and every Quick Clash screen fit")
+    @check("G7. Phones from 320 px: race buttons, dice choices and every Quick Clash screen fit")
     def g7():
         h, code = host_room("Asha", "race", w=1280, h=800, low=True)
         g = join(code, "Bilal", w=320, h=568, low=True)
         vis(g, "[data-testid=ready]").click()
         start(h)
-        g.wait_for_selector("[data-control=drift]", timeout=20000)
-        for w, hh in ((320, 568), (390, 844), (568, 320), (844, 390)):
+        g.wait_for_selector("[data-testid=turn-phone]", timeout=20000)  # upright: asked to turn
+        for w, hh in ((568, 320), (667, 375), (844, 390), (932, 430)):
             g.set_viewport_size({"width": w, "height": hh}); g.wait_for_timeout(250)
             no_overflow(g, f"race {w}")
-            boxes = {k: g.locator(f"[data-control={k}]").bounding_box() for k in ("left", "right", "gas", "brake", "drift")}
+            boxes = {k: g.locator(f"[data-control={k}]").bounding_box() for k in ("left", "right", "gas", "brake")}
             for k, b in boxes.items():
                 assert b["x"] >= 0 and b["x"] + b["width"] <= w and b["y"] >= 0 and b["y"] + b["height"] <= hh + 1, (w, hh, k, b)
                 assert min(b["width"], b["height"]) >= 44, (k, b)
@@ -330,7 +330,7 @@ with sync_playwright() as p:
         out = []
         for low in (False, True):
             for way, sign in (("right", 1), ("left", -1)):
-                h, code = host_room("Asha", "race", w=390, h=780, low=low, driver=True)
+                h, code = host_room("Asha", "race", w=780, h=390, low=low, driver=True)
                 h.evaluate("window.__track = null")  # nobody presses the keys: only the buttons below
                 h.click("[data-testid=open-options]"); h.get_by_role("radio", name="Meadow Loop").click(); h.click("[data-testid=options-done]")
                 h.click("[data-testid=add-bot]"); start(h)

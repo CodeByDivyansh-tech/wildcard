@@ -56,17 +56,19 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
   race: {
     tagline: "Arcade kart racing",
-    blurb: "Up to 8 cars on three circuits, each in both directions. Drift through the corners, pull out of a slipstream to pass, and chase your own ghost in the time trial.",
+    blurb: "Up to 8 cars on six long routes and three short circuits: a coast road, a mountain pass, a canyon, a city at night, a forest and an ironworks. Eight cars that each drive their own way, and a ghost of your best run to chase.",
     howTo: [
       "Wait for the lights: 3, 2, 1, GO.",
       "Hold Drift through a corner to turn tighter. When the sparks turn gold, let go for a boost. Gold arrows on the road boost you too.",
       "Follow close behind a car for a second and its slipstream pulls you along. Then steer out and pass.",
       "Drive through every checkpoint in order. Cutting across the grass is slow and skipped checkpoints don't count.",
+      "Watch for striped boards: something stands on the road ahead, and the arrows show the free side. Dirt, sand and wet road hold less than dry.",
       "Finish the laps first to win. Once the first car finishes, everyone else has a short time to cross the line.",
       "Stuck or facing the wrong way? Press Reset to go back on the road.",
-      "Time trial: three laps alone. Your best run comes back as a ghost to beat.",
+      "Every car is as quick as the next over a whole race, but good at different things. Pick one to suit the map.",
+      "Time trial: alone against the clock. Your best run comes back as a ghost to beat.",
     ],
-    controls: ["Phone: tilt to steer. Hold the right side to go, the left side to brake, both to drift", "No tilt sensor, or you prefer it: slide a thumb left and right to steer. Buttons are in the settings too", "Automatic gas: turn it on in the game menu and you only steer, drift and brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
+    controls: ["Phone: turn it sideways. Left and right are under your left thumb, brake and gas under your right. Hold both pedals to drift", "Prefer to tilt the phone or slide a thumb? Change it in the game menu", "Automatic gas: turn it on in the game menu and you only steer, drift and brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
   },
   pool: {
     tagline: "Break, run the table, sink the 8",

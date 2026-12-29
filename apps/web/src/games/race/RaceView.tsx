@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Race } from "@toli/shared";
 import { buzz } from "../../lib/motion";
 import { Avatar } from "../../design/Avatar";
@@ -10,6 +10,8 @@ import { useSettings } from "../../lib/settings";
 import { isTouch } from "../../design/SteerSettings";
 import { SpeedMeter } from "../../design/SpeedMeter";
 import { NO_HANDS, PhoneControls, type Hands } from "./PhoneControls";
+import { NO_KEYS, RaceButtons, type Keys } from "./RaceButtons";
+import { letGo, TurnPhone, usePhoneSideways, usePhoneUpright } from "./sideways";
 import { meadowRestarted, saveBest, useArcade } from "../../lib/arcadeStore";
 import { engine, sfx, useMuted } from "../../lib/sound";
 import { useRoomClient, useServerNow } from "../../room/RoomProvider";
@@ -24,7 +26,9 @@ const RaceCanvas3D = lazy(() => import("./RaceCanvas3D"));
 const RaceCanvas2D = lazy(() => import("./RaceCanvas2D"));
 
 const ORD = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
-const NO_KEYS: Keys = { left: false, right: false, gas: false, brake: false, drift: false };
+/** Turning back in a time trial: this long to get your thumbs in place, ms. */
+const RESUME_MS = 2600;
+let mounted = 0;
 export const clock = (ms: number) => {
   const m = Math.floor(Math.max(0, ms) / 60000);
   const s = (Math.max(0, ms) % 60000) / 1000;
@@ -43,9 +47,19 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
   const byHand = touch && steerBy !== "buttons";
   const hands = useRef<Hands>({ ...NO_HANDS });
   const [muted] = useMuted();
+  const upright = usePhoneUpright(), sideways = usePhoneSideways();
+  const [bars, setBars] = useState(false);
+  // The next race may open at once, and then the screen should stay as it is.
+  useEffect(() => {
+    mounted += 1;
+    return () => {
+      mounted -= 1;
+      window.setTimeout(() => !mounted && letGo(), 500);
+    };
+  }, []);
   const me = room.players.find((p) => p.isYou)!;
   const racing = match.grid.includes(me.id);
-  const store = useMemo(() => new RaceStore(racing ? me.id : null, Race.TRACKS[match.track]), [racing, me.id, match.track]);
+  const store = useMemo(() => new RaceStore(racing ? me.id : null, Race.TRACKS[match.track], Race.SPECS[me.car.model]), [racing, me.id, match.track, me.car.model]);
   store.local = !!trial;
   store.onIdle = () => client.idle?.();
   const follow = racing ? me.id : null;
@@ -80,8 +94,21 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
     window.dispatchEvent(new Event("wildcard:center"));
   }, [racing, store]);
 
-  // Controls: keyboard + touch write into one ref.
+  // Keyboard, buttons, and tilt or drag each write their own; every step reads them together.
   const keys = useRef<Keys>({ ...NO_KEYS });
+  const pads = useRef<Keys>({ ...NO_KEYS });
+  const blocked = racing && upright;
+  const [resumeAt, setResumeAt] = useState(0);
+  const wasBlocked = useRef(blocked);
+  useEffect(() => {
+    // Only a time trial can wait. It starts again with a short count.
+    if (wasBlocked.current && !blocked && trial && Date.now() > match.goAt - RESUME_MS) setResumeAt(Date.now() + RESUME_MS);
+    wasBlocked.current = blocked;
+  }, [blocked, trial, match.goAt]);
+  // The server holds the lights until everyone's phone is the right way round (or ten seconds have passed).
+  useEffect(() => {
+    if (racing && !trial && !blocked && match.stage === "countdown") client.send("race.ready");
+  }, [racing, trial, blocked, match.stage, client]);
   const steer = useRef(0);
   useEffect(() => {
     const map: Record<string, keyof typeof keys.current> = {
@@ -120,13 +147,13 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
   }, [reset]);
 
   // Read the controls, drive our car and send each step to the server.
-  const live = useRef({ stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: false, muted, autoGas });
+  const live = useRef({ stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: false, muted, autoGas, blocked, resumeAt });
   const over = useCallback(() => live.current.finished, []);
-  live.current = { stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: match.finishers.some((f) => f.id === me.id), muted, autoGas };
+  live.current = { stage: match.stage, goAt: match.goAt, offset: room.clockOffset, finished: match.finishers.some((f) => f.id === me.id), muted, autoGas, blocked, resumeAt };
   useEffect(() => {
     const driving = () => {
       const l = live.current;
-      return racing && l.stage === "racing" && Date.now() + l.offset >= l.goAt && !l.finished;
+      return racing && l.stage === "racing" && Date.now() + l.offset >= l.goAt && !l.finished && !l.blocked && Date.now() >= l.resumeAt;
     };
     let input: Race.CarInput = Race.NO_INPUT;
     store.controls = () => (driving() ? input : null);
@@ -137,7 +164,7 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
     };
     // The wheel turns quickly but not instantly, so a tap is a small correction.
     const readKeys = () => {
-      const k = keys.current;
+      const a = keys.current, p = pads.current, k = { left: a.left || p.left, right: a.right || p.right, gas: a.gas || p.gas, brake: a.brake || p.brake, drift: a.drift || p.drift };
       const want = (k.right ? 1 : 0) - (k.left ? 1 : 0), h = hands.current;
       // Tilting and sliding are already smooth; keys are eased.
       if (!want && (h.steer || h.gas || h.brake)) steer.current = h.steer;
@@ -247,9 +274,25 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
 
   const myFinish = match.finishers.find((f) => f.id === me.id);
   const myPos = hud.order.indexOf(me.id) + 1;
+  /** Speed, with the drift charge filling up behind it, and the small buttons. */
+  const gauges = (
+    <>
+      <span className={cn("relative min-w-[86px] overflow-hidden rounded-full px-2.5 py-1 text-center font-display text-base font-extrabold whitespace-nowrap tabular", hud.boost ? "bg-marigold text-marigold-ink" : "bg-[#171a1f]/80 text-[#f5f2e9]")}>
+        <span ref={chargeEl} className={cn("absolute inset-0 origin-left", hud.ready ? "bg-marigold/60" : "bg-white/25")} style={{ transform: "scaleX(0)" }} aria-hidden />
+        <span ref={speedEl} className="relative">0 km/h</span>
+      </span>
+      <Pill onClick={reset}>Reset</Pill>
+      {trial && (
+        <Pill onClick={trial.onRestart} testId="trial-restart">
+          Restart
+        </Pill>
+      )}
+    </>
+  );
 
   return (
-    <div className="relative h-[calc(100dvh-64px)] w-full overflow-hidden no-callout" style={{ background: LOOKS[Race.placeOf(match.track)].sky }} data-testid="race-view" data-track={match.track}>
+    <div className={cn("race-view no-callout overflow-hidden", sideways && !bars ? "fixed inset-0 z-[31]" : "relative h-[calc(100dvh-64px)] w-full")} style={{ background: LOOKS[Race.placeOf(match.track)].sky }} data-testid="race-view" data-track={match.track} data-full={sideways && !bars ? "" : undefined}>
+      {blocked && !match.finishers.some((f) => f.id === me.id) && <TurnPhone note={trial ? (match.stage === "racing" ? "Your time is stopped until you turn back." : "The clock starts when you do.") : match.stage === "racing" ? "The race is running. Your car waits for you." : "Everyone starts together when you are ready."} />}
       <Suspense fallback={<div className="grid h-full place-items-center"><Spinner size={36} /></div>}>
         {use3D ? <RaceCanvas3D store={store} racers={racers} follow={follow} nextCheckpoint={nextCheckpoint} trackId={match.track} graphics={graphics} toGo={toGo} over={over} onFail={fail3D} /> : <RaceCanvas2D store={store} racers={racers} follow={follow} trackId={match.track} />}
       </Suspense>
@@ -278,6 +321,11 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
             </HudBox>
           )}
         </div>
+        {sideways && (
+          <button type="button" onClick={() => setBars((v) => !v)} aria-expanded={bars} aria-label={bars ? "Hide the menu bar" : "Show the menu bar"} className="pointer-events-auto absolute top-2 left-1/2 z-10 grid h-9 w-14 -translate-x-1/2 place-items-center rounded-full bg-[#171a1f]/70 text-[#f5f2e9]" data-testid="race-bars">
+            <Icon name="chevronDown" size={20} className={cn(bars && "rotate-180")} />
+          </button>
+        )}
         <MiniMap store={store} racers={racers} me={me.id} />
       </div>
 
@@ -298,7 +346,9 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
       </ol>
 
       {/* Countdown */}
-      {(match.stage === "countdown" || Date.now() + room.clockOffset - match.goAt < 3000) && <Countdown goAt={match.goAt} offset={room.clockOffset} name={Race.TRACK_NAMES[match.track]} best={racing ? best?.label : undefined} note={racing && !best && match.track === "meadow" && meadowRestarted() ? "New S-bend, so best laps start again here" : undefined} />}
+      {(match.stage === "countdown" || Date.now() + room.clockOffset - match.goAt < 3000) && <Countdown goAt={match.goAt} offset={room.clockOffset} name={Race.TRACK_NAMES[match.track]} waiting={(match.waitingFor ?? []).filter((id) => id !== me.id).map((id) => room.players.find((p) => p.id === id)?.name ?? "").filter(Boolean)} best={racing ? best?.label : undefined} note={racing && !best && match.track === "meadow" && meadowRestarted() ? "New S-bend, so best laps start again here" : undefined} />}
+
+      {trial && resumeAt > 0 && !blocked && <Resume until={resumeAt} />}
 
       {/* Warnings */}
       {racing && !myFinish && match.stage === "racing" && (hud.wrongWay || hud.off) && (
@@ -339,27 +389,34 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
       {/* Controls */}
       {racing && !myFinish && byHand && (
         <PhoneControls hands={hands} steer={steerBy} sense={steerSense} tiltFull={tiltFull} autoGas={autoGas} goAt={match.goAt} now={serverNow}>
-          <span className={cn("relative min-w-[78px] overflow-hidden rounded-full px-2.5 py-1 text-center font-display text-sm font-bold whitespace-nowrap tabular", hud.boost ? "bg-marigold text-marigold-ink" : "bg-[#171a1f]/80 text-[#f5f2e9]")}>
-            <span ref={chargeEl} className={cn("absolute inset-0 origin-left", hud.ready ? "bg-marigold/60" : "bg-white/25")} style={{ transform: "scaleX(0)" }} aria-hidden />
-            <span ref={speedEl} className="relative">0 km/h</span>
-          </span>
-          <Pill onClick={reset}>Reset</Pill>
-          {trial && (
-            <Pill onClick={trial.onRestart} testId="trial-restart">
-              Restart
-            </Pill>
-          )}
+          {gauges}
         </PhoneControls>
       )}
       <SpeedMeter />
-      {racing && !myFinish && !byHand && <TouchControls keys={keys} onReset={reset} speedEl={speedEl} chargeEl={chargeEl} ready={hud.ready} boost={hud.boost} autoGas={autoGas} onRestart={trial?.onRestart} />}
+      {racing && !myFinish && !byHand && touch && (
+        <RaceButtons keys={pads} autoGas={autoGas} ready={hud.ready} blocked={blocked}>
+          <div className="flex items-center gap-1.5 max-[420px]:absolute max-[420px]:bottom-full max-[420px]:left-1/2 max-[420px]:-translate-x-1/2 max-[420px]:pb-2">{gauges}</div>
+        </RaceButtons>
+      )}
+      {racing && !myFinish && !touch && <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 p-5">{gauges}</div>}
+    </div>
+  );
+}
+
+/** Three, two, one after turning the phone back. */
+function Resume({ until }: { until: number }) {
+  const left = until - useServerNow(0, 60);
+  if (left <= 0) return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 grid place-items-center" data-testid="race-resume">
+      <span className="font-display text-[110px] font-extrabold text-[#f5f2e9] drop-shadow-[0_6px_0_rgba(0,0,0,0.35)]">{Math.ceil(left / 900)}</span>
     </div>
   );
 }
 
 function Pill({ onClick, testId, children }: { onClick: () => void; testId?: string; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="pointer-events-auto h-8 rounded-full bg-[#171a1f]/80 px-3 text-xs font-bold whitespace-nowrap text-[#f5f2e9]" data-testid={testId}>
+    <button type="button" data-plain="" onClick={onClick} className="pointer-events-auto h-9 rounded-full bg-[#171a1f]/80 px-3 text-xs font-bold whitespace-nowrap text-[#f5f2e9]" data-testid={testId}>
       {children}
     </button>
   );
@@ -412,7 +469,7 @@ function SecondsLeft({ until, offset }: { until: number; offset: number }) {
   return <>{Math.max(0, Math.ceil((until - useServerNow(offset, 200)) / 1000))}</>;
 }
 
-function Countdown({ goAt, offset, name, best, note }: { goAt: number; offset: number; name: string; best?: string; note?: string }) {
+function Countdown({ goAt, offset, name, best, note, waiting = [] }: { goAt: number; offset: number; name: string; best?: string; note?: string; /** Friends whose phones are not ready yet. */ waiting?: string[] }) {
   const toGo = goAt - useServerNow(offset, 50);
   const n = toGo > 0 ? Math.ceil(toGo / 1000) : 0;
   const last = useRef<number | null>(null);
@@ -423,16 +480,17 @@ function Countdown({ goAt, offset, name, best, note }: { goAt: number; offset: n
     if (n === 0) sfx.go();
   }, [n]);
   if (toGo < -700) return null;
-  const label = n > 3 ? "Get ready" : n > 0 ? String(n) : "GO!";
+  const label = n > 3 || waiting.length ? "Get ready" : n > 0 ? String(n) : "GO!";
   return (
     <div className="pointer-events-none absolute inset-0 grid place-items-center" aria-live="assertive">
-      <span key={label} className={cn("anim-count font-display font-extrabold drop-shadow-[0_6px_0_rgba(0,0,0,0.35)]", n > 3 ? "text-5xl text-[#f5f2e9]" : n > 0 ? "text-[120px] text-[#f5f2e9]" : "text-[120px] text-accent")}>
+      <span key={label} className={cn("anim-count font-display font-extrabold drop-shadow-[0_6px_0_rgba(0,0,0,0.35)]", n > 3 || waiting.length ? "text-5xl text-[#f5f2e9]" : n > 0 ? "text-[120px] text-[#f5f2e9]" : "text-[120px] text-accent")}>
         {label}
       </span>
       {n > 0 && (
         <p className="absolute top-[24%] rounded-control bg-[#171a1f]/88 px-4 py-2 text-center font-display text-xl font-extrabold text-[#f5f2e9]" data-testid="race-track">
           {name}
           {best && <span className="block font-sans text-sm font-semibold text-[#cdc9bf]">Your best lap: {best}</span>}
+          {waiting.length > 0 && <span className="block font-sans text-sm font-semibold text-[#ffd978]" data-testid="race-waiting">Waiting for {waiting.join(", ")}</span>}
           {note && <span className="block font-sans text-sm font-semibold text-[#cdc9bf]">{note}</span>}
         </p>
       )}
@@ -444,7 +502,8 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
   const { pts } = store.track;
   const box = useMemo(() => {
     const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
-    return { minX: Math.min(...xs) - 10, maxX: Math.max(...xs) + 10, minZ: Math.min(...zs) - 10, maxZ: Math.max(...zs) + 10 };
+    const k = Math.max(1, (Math.max(...xs) - Math.min(...xs)) / 290, (Math.max(...zs) - Math.min(...zs)) / 215), pad = 10 * k;
+    return { k, minX: Math.min(...xs) - pad, maxX: Math.max(...xs) + pad, minZ: Math.min(...zs) - pad, maxZ: Math.max(...zs) + pad };
   }, [pts]);
   const d = useMemo(() => pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join("") + "Z", [pts]);
   const dots = useRef<Record<string, SVGCircleElement | null>>({});
@@ -468,85 +527,22 @@ function MiniMap({ store, racers, me }: { store: RaceStore; racers: RacerLook[];
   }, [store, racers]);
   return (
     <svg viewBox={`${box.minX} ${box.minZ} ${box.maxX - box.minX} ${box.maxZ - box.minZ}`} className="h-[84px] w-[110px] rounded-[14px] bg-[#171a1f]/88 p-1.5 sm:h-[110px] sm:w-[144px]" data-testid="mini-map" aria-hidden>
-      <path d={d} fill="none" stroke="#464e5b" strokeWidth={14} strokeLinejoin="round" />
-      <path d={d} fill="none" stroke="#cdc9bf" strokeWidth={2} strokeLinejoin="round" />
+      <path d={d} fill="none" stroke="#464e5b" strokeWidth={14 * box.k} strokeLinejoin="round" />
+      <path d={d} fill="none" stroke="#cdc9bf" strokeWidth={2 * box.k} strokeLinejoin="round" />
       {racers.map((r) => (
         <circle
           key={r.id}
           ref={(el) => {
             dots.current[r.id] = el;
           }}
-          r={r.id === me ? 7 : 5}
+          data-me={r.id === me ? "" : undefined}
+          r={(r.id === me ? 7 : 5) * box.k}
           fill={r.ghost ? "#dfeaf5" : `var(--p${r.color})`}
           opacity={r.ghost ? 0.7 : 1}
           stroke={r.id === me ? "#d5fa57" : "#171a1f"}
-          strokeWidth={r.id === me ? 3 : 2}
+          strokeWidth={(r.id === me ? 3 : 2) * box.k}
         />
       ))}
     </svg>
-  );
-}
-
-type Keys = { left: boolean; right: boolean; gas: boolean; brake: boolean; drift: boolean };
-
-/** Big thumb controls. Each button tracks its own finger, so steering and gas work together. */
-function TouchControls({ keys, onReset, speedEl, chargeEl, ready, boost, autoGas, onRestart }: { keys: React.MutableRefObject<Keys>; onReset: () => void; speedEl: RefObject<HTMLSpanElement | null>; chargeEl: RefObject<HTMLSpanElement | null>; ready: boolean; boost: boolean; autoGas: boolean; onRestart?: () => void }) {
-  const hold = (k: keyof Keys, label: string, icon: React.ReactNode, cls: string) => (
-    <button
-      type="button"
-      aria-label={label}
-      data-control={k}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        keys.current[k] = true;
-        e.currentTarget.dataset.on = "1";
-      }}
-      onPointerUp={(e) => {
-        keys.current[k] = false;
-        delete e.currentTarget.dataset.on;
-      }}
-      onPointerCancel={(e) => {
-        keys.current[k] = false;
-        delete e.currentTarget.dataset.on;
-      }}
-      onLostPointerCapture={(e) => {
-        keys.current[k] = false;
-        delete e.currentTarget.dataset.on;
-      }}
-      onContextMenu={(e) => e.preventDefault()}
-      className={cn("pointer-events-auto grid touch-none place-items-center rounded-[22px] border-2 border-white/15 bg-[#171a1f]/80 text-[#f5f2e9] select-none data-[on]:scale-95 data-[on]:bg-[#171a1f]", cls)}
-    >
-      {icon}
-    </button>
-  );
-  return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1.5 p-2.5 safe-bottom min-[420px]:gap-3 sm:p-5">
-      {/* On phones (under 640 px) the speed and Reset sit above the pedals, so the pedals always fit whatever the speed reads. */}
-      <div className="flex gap-1.5 min-[420px]:gap-2.5">
-        {hold("left", "Steer left", <Icon name="chevronLeft" size={34} />, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[78px] min-[420px]:w-[78px] sm:h-20 sm:w-20")}
-        {hold("right", "Steer right", <Icon name="chevronRight" size={34} />, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[78px] min-[420px]:w-[78px] sm:h-20 sm:w-20")}
-      </div>
-      <div className="flex flex-col items-center gap-2 max-[639px]:absolute max-[639px]:bottom-full max-[639px]:left-1/2 max-[639px]:-translate-x-1/2 max-[639px]:flex-row [@media(max-height:480px)]:flex-row">
-        <span className={cn("relative min-w-[78px] overflow-hidden rounded-full px-2.5 py-1 text-center font-display text-sm font-bold whitespace-nowrap tabular", boost ? "bg-marigold text-marigold-ink" : "bg-[#171a1f]/80 text-[#f5f2e9]")}>
-          <span ref={chargeEl} className={cn("absolute inset-0 origin-left", ready ? "bg-marigold/60" : "bg-white/25")} style={{ transform: "scaleX(0)" }} aria-hidden />
-          <span ref={speedEl} className="relative">0 km/h</span>
-        </span>
-        <button type="button" onClick={onReset} className="pointer-events-auto rounded-full bg-[#171a1f]/80 px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#f5f2e9]">
-          Reset
-        </button>
-        {onRestart && (
-          <button type="button" onClick={onRestart} className="pointer-events-auto rounded-full bg-[#171a1f]/80 px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#f5f2e9]" data-testid="trial-restart">
-            Restart
-          </button>
-        )}
-      </div>
-      <div className="flex items-end gap-1.5 min-[420px]:gap-2.5">
-        <div className="flex flex-col gap-1.5 min-[420px]:gap-2.5 [@media(max-height:480px)]:flex-row">
-        {hold("drift", "Drift", <span className="font-display text-sm font-extrabold">DRIFT</span>, cn("h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]", ready && "!bg-marigold !text-marigold-ink"))}
-        {hold("brake", "Brake", <span className="font-display text-sm font-extrabold">BRAKE</span>, "h-14 w-14 min-[360px]:h-16 min-[360px]:w-16 min-[420px]:h-[70px] min-[420px]:w-[70px] sm:h-[76px] sm:w-[76px]")}
-        </div>
-        {!autoGas && hold("gas", "Accelerate", <span className="font-display text-sm font-extrabold">GAS</span>, "h-[72px] w-[60px] min-[360px]:h-[84px] min-[360px]:w-[70px] !bg-accent !text-accent-ink data-[on]:!bg-accent min-[420px]:h-[96px] min-[420px]:w-[84px] sm:h-24 sm:w-24")}
-      </div>
-    </div>
   );
 }

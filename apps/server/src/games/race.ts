@@ -12,6 +12,10 @@ const STEP_MS = 1000 / Race.TICK_HZ;
 const QUIET_STEPS = 15;
 /** A phone can be at most this many steps behind; older controls are dropped. */
 const MAX_QUEUE = 30;
+/** The lights wait at most this long for phones that are still loading or held upright, ms. */
+const MAX_WAIT = 10_000;
+/** Once the last one is ready there is still this much of the countdown left, ms. */
+const READY_LEFT = 3200;
 
 interface Driver {
   /** Numbered controls waiting for their step. Each one moves the car exactly once, as it did on the phone. */
@@ -40,6 +44,8 @@ export class RaceGame implements GameController {
   private bestLap = new Map<string, number>();
   private wobble = new Map<string, number>();
   private track!: Race.Track;
+  /** What each car can do. Fixed when the race starts. */
+  private specs = new Map<string, Race.CarSpec>();
   private stopTick: (() => void) | null = null;
   private tickNo = 0;
   private bumps: Array<[string, string, number]> = [];
@@ -77,6 +83,7 @@ export class RaceGame implements GameController {
     this.track = Race.TRACKS[track];
     racers.forEach((id, i) => {
       this.cars.set(id, Race.gridSlot(i, this.track));
+      this.specs.set(id, Race.SPECS[this.ctx.data.players.find((p) => p.id === id)?.car?.model ?? "sprinter"] ?? Race.STOCK);
       this.drivers.set(id, { queue: [], held: Race.NO_INPUT, numbered: false, lastQ: -1, budget: 0, quiet: 0, reset: false });
     });
     const now = this.ctx.now();
@@ -84,7 +91,7 @@ export class RaceGame implements GameController {
     this.m = {
       kind: "race",
       track,
-      laps: this.ctx.data.settings.raceLaps,
+      laps: Race.lapsOn(track, this.ctx.data.settings.raceLaps),
       stage: "countdown",
       goAt: now + countdown,
       grid: racers,
@@ -95,11 +102,10 @@ export class RaceGame implements GameController {
     };
     this.ctx.data.match = this.m;
     this.ctx.dirty();
-    this.ctx.later(countdown, () => {
-      this.m.stage = "racing";
-      for (const id of racers) this.lapStart.set(id, this.ctx.now());
-      this.ctx.dirty();
-    });
+    if (!this.ctx.fast) {
+      const people = racers.filter((id) => !this.isAuto(id));
+      if (people.length) this.m.waitingFor = people;
+    }
     this.t0 = now;
     this.stopTick = this.ctx.every(STEP_MS / 2, () => this.catchUp());
   }
@@ -122,6 +128,10 @@ export class RaceGame implements GameController {
   }
 
   action(playerId: string, msg: { type: string }) {
+    if (msg.type === "race.ready") {
+      if (this.m.waitingFor?.includes(playerId)) this.m.waitingFor = this.m.waitingFor.filter((id) => id !== playerId);
+      return;
+    }
     if (msg.type !== "race.reset") return;
     const car = this.cars.get(playerId), d = this.drivers.get(playerId);
     if (!car || !d || this.m.stage !== "racing" || this.finished(playerId)) return;
@@ -156,15 +166,40 @@ export class RaceGame implements GameController {
     for (let n = Math.min(Race.TICK_HZ, due - this.tickNo); n > 0 && this.stopTick; n--) this.tick();
   }
 
+  /** Hold the lights for phones that aren't ready, then let them go green. */
+  private countdown(now: number) {
+    const w = this.m.waitingFor;
+    if (w) {
+      const left = w.filter((id) => this.ctx.data.players.some((p) => p.id === id && p.connection === "online" && !p.left));
+      if (!left.length || now - this.m.startedAt > MAX_WAIT) {
+        delete this.m.waitingFor;
+        this.m.goAt = Math.max(this.m.goAt, now + (this.m.goAt - now > READY_LEFT ? 0 : READY_LEFT));
+        this.ctx.dirty();
+      } else {
+        const fewer = left.length < w.length;
+        this.m.waitingFor = left;
+        // Moved on in whole seconds, so waiting costs a message a second and not thirty.
+        const late = this.m.goAt - now < READY_LEFT;
+        if (late) this.m.goAt = now + READY_LEFT + 1000;
+        if (late || fewer) this.ctx.dirty();
+      }
+    }
+    if (now < this.m.goAt) return;
+    this.m.stage = "racing";
+    for (const id of this.cars.keys()) this.lapStart.set(id, now);
+    this.ctx.dirty();
+  }
+
   private tick() {
     this.tickNo += 1;
     const now = this.ctx.now();
+    if (this.m.stage === "countdown") this.countdown(now);
     if (this.m.stage === "racing") {
       Race.updateTows(this.cars.values(), Race.DT);
       for (const [id, car] of this.cars) this.drive(id, car, now);
       this.collide(now);
       if (this.m.endsAt && now >= this.m.endsAt) return this.end();
-      if (now - this.m.goAt > this.m.laps * 150_000) return this.end(); // safety cap
+      if (now - this.m.goAt > this.m.laps * Math.max(150_000, (this.track.length / 11) * 1000)) return this.end(); // safety cap
     }
     if (this.tickNo % SNAP_EVERY === 0) {
       const cars: Record<string, Race.CarSnap> = {};
@@ -177,15 +212,16 @@ export class RaceGame implements GameController {
 
   /** One server step for one car. */
   private drive(id: string, car: Race.Car, now: number) {
+    const spec = this.specs.get(id) ?? Race.STOCK;
     const step = (input: Race.CarInput, maxSpeed?: number) => {
-      if (Race.stepCar(car, input, Race.DT, this.track, maxSpeed) && !this.finished(id)) this.lap(id, car, now);
+      if (Race.stepCar(car, input, Race.DT, this.track, maxSpeed, spec) && !this.finished(id)) this.lap(id, car, now);
     };
     const d = this.drivers.get(id)!;
     if (this.finished(id)) return step({ t: 0, b: car.v > 0.5 ? 1 : 0, s: 0 });
     if (this.isAuto(id)) {
       const level = this.ctx.data.players.find((p) => p.id === id)?.botLevel ?? "medium";
       if (this.tickNo % 45 === 0) this.wobble.set(id, (Math.random() - 0.5) * (level === "easy" ? 0.5 : level === "medium" ? 0.25 : 0.08));
-      const input = Race.botInput(car, level, this.track, this.wobble.get(id) ?? 0, Race.passingLine(car, this.cars.values(), this.track));
+      const input = Race.botInput(car, level, this.track, this.wobble.get(id) ?? 0, Race.passingLine(car, this.cars.values(), this.track), spec);
       step(input, Race.PHYS.maxSpeed * Race.BOT_PACE[level]);
       if (car.offFor > 2.5) Race.respawn(car, this.track);
       return;
@@ -227,7 +263,9 @@ export class RaceGame implements GameController {
         const dx = b.x - a.x, dz = b.z - a.z;
         const d = Math.hypot(dx, dz);
         if (d === 0 || d >= CAR_RADIUS * 2) continue;
-        const push = (CAR_RADIUS * 2 - d) / 2;
+        const push = CAR_RADIUS * 2 - d;
+        // A steadier car gives way less.
+        const ha = this.specs.get(ids[i])?.hold ?? 1, hb = this.specs.get(ids[j])?.hold ?? 1, wa = hb / (ha + hb), wb = ha / (ha + hb);
         const nx = dx / d, nz = dz / d;
         // How fast they were closing, before they are pushed apart.
         const hit = (Math.sin(a.h) * a.v - Math.sin(b.h) * b.v) * nx + (Math.cos(a.h) * a.v - Math.cos(b.h) * b.v) * nz;
@@ -236,13 +274,13 @@ export class RaceGame implements GameController {
           this.lastBump.set(pair, now);
           this.bumps.push([ids[i], ids[j], Math.round(hit * 10) / 10]);
         }
-        a.x -= nx * push;
-        a.z -= nz * push;
-        b.x += nx * push;
-        b.z += nz * push;
+        a.x -= nx * push * wa;
+        a.z -= nz * push * wa;
+        b.x += nx * push * wb;
+        b.z += nz * push * wb;
         const avg = (a.v + b.v) / 2;
-        a.v = a.v * 0.85 + avg * 0.15;
-        b.v = b.v * 0.85 + avg * 0.15;
+        a.v += (avg - a.v) * 0.3 * wa;
+        b.v += (avg - b.v) * 0.3 * wb;
       }
   }
 

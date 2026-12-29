@@ -1,20 +1,27 @@
 import { Race, type CarModel, type RaceMatch } from "@toli/shared";
 
 /**
- * Kerb Rush time trial: three laps alone against the clock and your own best
+ * Kerb Rush time trial: a run alone against the clock and your own best
  * run. It all happens on this device: the same car and the same steps as an
  * online race, with a referee here instead of on the server.
  */
-export const TRIAL_LAPS = 3;
+/** Three laps of a short circuit, or one of a long route. */
+export const trialLaps = (track: Race.Track) => (track.long ? 1 : 3);
 export const ME = "you";
 export const GHOST = "ghost";
 
 export type Medal = "gold" | "silver" | "bronze";
-/** Times to beat for three laps, ms. Set from the computer drivers: bronze is a little slower than Easy, silver about Medium, gold just behind Hard. */
+/** Times to beat for the whole run, ms. Set from the computer drivers: bronze is a little slower than Easy, silver about Medium, gold just behind Hard. */
 export const MEDALS: Record<Race.PlaceId, Record<Medal, number>> = {
   meadow: { gold: 86_500, silver: 97_000, bronze: 108_000 },
   harbour: { gold: 107_000, silver: 118_000, bronze: 131_000 },
   dunes: { gold: 95_500, silver: 106_000, bronze: 118_000 },
+  coast: { gold: 86_000, silver: 94_500, bronze: 105_000 },
+  pass: { gold: 87_000, silver: 95_500, bronze: 106_000 },
+  canyon: { gold: 104_000, silver: 113_000, bronze: 125_500 },
+  city: { gold: 84_000, silver: 90_500, bronze: 100_000 },
+  forest: { gold: 85_500, silver: 93_500, bronze: 104_000 },
+  works: { gold: 101_500, silver: 110_000, bronze: 122_000 },
 };
 export function medalFor(track: Race.TrackId, ms: number): Medal | null {
   const m = MEDALS[Race.placeOf(track)];
@@ -57,19 +64,23 @@ class Drive {
   laps: number[] = [];
   /** The first step at which each sample was reached. */
   reached: number[] = [0];
-  constructor(readonly track: Race.Track) {
+  readonly goal: number;
+  private spec: Race.CarSpec;
+  constructor(readonly track: Race.Track, model: CarModel) {
     this.car = Race.gridSlot(0, track);
+    this.goal = trialLaps(track);
+    this.spec = Race.SPECS[model] ?? Race.STOCK;
   }
   get done() {
-    return this.laps.length >= TRIAL_LAPS;
+    return this.laps.length >= this.goal;
   }
   get ms() {
-    return Math.round((this.done ? this.laps[TRIAL_LAPS - 1] : this.steps) * STEP_MS);
+    return Math.round((this.done ? this.laps[this.goal - 1] : this.steps) * STEP_MS);
   }
   step(c: Control) {
     const N = this.track.pts.length, before = this.car.idx;
     if (c.reset) Race.respawn(this.car, this.track);
-    const lap = Race.stepCar(this.car, c.input, Race.DT, this.track);
+    const lap = Race.stepCar(this.car, c.input, Race.DT, this.track, undefined, this.spec);
     if (this.done) return;
     this.steps += 1;
     const moved = (this.car.idx - before + N) % N;
@@ -90,7 +101,7 @@ export interface SavedRun {
 
 /** Drive a saved run again. Null if it no longer gives the time it claims: the circuit or the cars have changed since. */
 export function replay(run: SavedRun, track: Race.Track): Drive | null {
-  const d = new Drive(track);
+  const d = new Drive(track, run.model);
   for (const c of spread(run.runs)) d.step(unpack(c));
   return d.done && d.ms === run.ms ? d : null;
 }
@@ -152,12 +163,13 @@ export class Referee implements RaceLink {
   constructor(
     readonly track: Race.Track,
     readonly rival: SavedRun | null,
+    model: CarModel = "sprinter",
   ) {
-    this.me = new Drive(track);
+    this.me = new Drive(track, model);
     if (!rival) return;
     this.shadow = replay(rival, track);
     if (!this.shadow) return;
-    this.ghost = new Drive(track);
+    this.ghost = new Drive(track, rival.model);
     this.ghostControls = spread(rival.runs);
   }
 
@@ -230,7 +242,7 @@ export function trialMatch(track: Race.TrackId, goAt: number, ref: Referee, raci
   return {
     kind: "race",
     track,
-    laps: TRIAL_LAPS,
+    laps: trialLaps(ref.track),
     stage: racing ? "racing" : "countdown",
     goAt,
     grid: ref.hasGhost ? [ME, GHOST] : [ME],

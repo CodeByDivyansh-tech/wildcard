@@ -4,7 +4,7 @@ import type { CarModel } from "@toli/shared";
 import { roundel } from "./surfaces";
 
 /**
- * The three race cars, built in code. A body is a smooth skin over rounded
+ * The race cars, built in code to our own designs. A body is a smooth skin over rounded
  * cross-sections, the way a real one is shaped. Everything that shares a
  * material is joined into one piece, so a car costs about eight draw calls.
  */
@@ -75,6 +75,8 @@ interface Shape {
   numbers: Array<[number, number, number, number | "up", number]>;
   /** x, z, size of each wheel; the first two steer. */
   wheels: Array<[number, number, number]>;
+  /** Bodies that reach over their wheels: cut the arches open below this height above the axle. */
+  arches?: number;
   /** How far the middle stripes reach, as a height above which they are painted. */
   stripeFrom: number;
   exhaust: Array<[number, number, number]>;
@@ -116,6 +118,7 @@ function sprinter(): Shape {
     numbers: [[0, 1.309, -0.45, "up", 0.62], [0.925, 0.53, 0, Math.PI / 2, 0.44], [-0.925, 0.53, 0, -Math.PI / 2, 0.44]],
     wheels: [[X + 0.035, F, 1], [-X - 0.035, F, 1], [X + 0.035, R, 1], [-X - 0.035, R, 1]],
     stripeFrom: 0.5,
+    arches: 0.42,
     exhaust: [[0.42, 0.27, -2.05], [-0.42, 0.27, -2.05]],
   };
 }
@@ -202,6 +205,217 @@ function rocket(): Shape {
   };
 }
 
+/** Flares over the wheels, the wells inside them, and the seams every closed body shares. */
+const flares = (F: number, R: number, x: number, size = 1, fat = 0.045) => [F, R].flatMap((z) => both((s) => put(new THREE.TorusGeometry(0.4 * size, fat, 6, 16, Math.PI), s * x, WHEEL_R * size, z, 0, Math.PI / 2)));
+const wells = (F: number, R: number, x: number, size = 1) => [F, R].flatMap((z) => both((s) => put(new THREE.CylinderGeometry(0.33 * size, 0.33 * size, 0.3, 16), s * x, WHEEL_R * size + 0.055, z, 0, 0, Math.PI / 2)));
+const mirrors = (x: number, y: number, z: number) => both((s) => put(skin([[-0.09, 0.09, -0.05, 0.05], [0, 0.11, -0.07, 0.07], [0.09, 0.06, -0.04, 0.04]], 3, 10, 2), s * x, y, z));
+/** Door lines and handles: thin dark strokes that give a flat side its size. */
+const doors = (x: number, y0: number, y1: number, front: number, back: number) => both((s) => join([put(box(0.012, y1 - y0, 0.02), s * x, (y0 + y1) / 2, front), put(box(0.012, y1 - y0, 0.02), s * x, (y0 + y1) / 2, back), put(box(0.03, 0.035, 0.16), s * x, y1 - 0.1, back + 0.2)]));
+
+/** Pepper: a short, tall hatchback with a wing over the back window. */
+function pepper(): Shape {
+  const F = 1.06, R = -1.02;
+  return {
+    paint: join([
+      put(skin([[-1.64, 0.76, 0.42, 0.86], [-1.5, 0.88, 0.3, 0.94], [-1.0, 0.92, 0.2, 0.95], [-0.2, 0.89, 0.18, 0.92], [0.5, 0.9, 0.18, 0.92], [1.05, 0.92, 0.2, 0.88], [1.45, 0.87, 0.22, 0.8], [1.66, 0.76, 0.26, 0.68], [1.74, 0.62, 0.3, 0.58]], 5.5)),
+      put(skin([[-1.4, 0.58, 1.38, 1.45], [-0.9, 0.65, 1.41, 1.51], [-0.2, 0.66, 1.41, 1.52], [0.18, 0.6, 1.36, 1.44]], 5, 18, 2)),
+      ...both((s) => bar([s * 0.68, 0.9, 0.72], [s * 0.6, 1.4, 0.2], 0.036)),
+      ...both((s) => put(box(0.05, 0.52, 0.13), s * 0.69, 1.15, -0.42)),
+      ...both((s) => put(box(0.1, 0.5, 0.26), s * 0.64, 1.16, -1.3, 0.16)),
+      put(box(1.3, 0.05, 0.34), 0, 1.5, -1.5, 0.1),
+      ...flares(F, R, 0.9),
+      ...mirrors(0.92, 0.99, 0.56),
+    ]),
+    glass: put(skin([[-1.52, 0.56, 0.9, 1.0], [-1.34, 0.61, 0.9, 1.34], [-0.7, 0.68, 0.88, 1.46], [0, 0.68, 0.88, 1.46], [0.26, 0.64, 0.88, 1.34], [0.8, 0.68, 0.84, 0.92]], 5, 20, 3)),
+    dark: join([
+      ...wells(F, R, 0.74),
+      put(skin([[0, 0.5, 0.26, 0.44], [0.1, 0.46, 0.28, 0.42]], 4, 16, 1), 0, 0, 1.68),
+      put(skin([[0, 0.34, 0.54, 0.62], [0.08, 0.32, 0.55, 0.61]], 5, 14, 1), 0, 0, 1.69),
+      put(box(1.42, 0.16, 0.2), 0, 0.28, -1.58),
+      ...both((s) => put(box(0.06, 0.1, 1.5), s * 0.88, 0.2, 0)),
+      ...doors(0.905, 0.3, 0.88, 0.62, -0.5),
+      ...both((s) => put(box(0.04, 0.1, 0.12), s * 0.45, 1.46, -1.42)),
+    ]),
+    metal: join([put(new THREE.CylinderGeometry(0.075, 0.075, 0.2, 12, 1, true), 0.4, 0.28, -1.68, Math.PI / 2), ...both((s) => put(new THREE.TorusGeometry(0.135, 0.018, 6, 18), s * 0.6, 0.68, 1.62, -0.2, s * 0.25))]),
+    lamps: join(both((s) => put(new THREE.CylinderGeometry(0.125, 0.11, 0.08, 18), s * 0.6, 0.68, 1.62, Math.PI / 2 - 0.2, 0, -s * 0.25))),
+    tail: join(both((s) => put(box(0.17, 0.32, 0.06), s * 0.68, 0.78, -1.6))),
+    numbers: [[0, 1.527, -0.5, "up", 0.6], [0.915, 0.58, 0.05, Math.PI / 2, 0.46], [-0.915, 0.58, 0.05, -Math.PI / 2, 0.46]],
+    wheels: [[0.85, F, 0.98], [-0.85, F, 0.98], [0.85, R, 0.98], [-0.85, R, 0.98]],
+    stripeFrom: 0.62,
+    arches: 0.42,
+    exhaust: [[0.4, 0.28, -1.78]],
+  };
+}
+
+/** Hammer: a long bonnet with a scoop, high shoulders and a roof that falls to the tail. */
+function hammer(): Shape {
+  const F = 1.32, R = -1.18;
+  return {
+    paint: join([
+      put(skin([[-2.02, 0.84, 0.42, 0.9], [-1.86, 0.94, 0.32, 0.98], [-1.3, 0.99, 0.22, 0.99], [-0.6, 0.94, 0.19, 0.93], [0.2, 0.92, 0.19, 0.9], [0.9, 0.94, 0.19, 0.9], [1.4, 0.97, 0.2, 0.87], [1.85, 0.93, 0.24, 0.82], [2.04, 0.86, 0.3, 0.76]], 6)),
+      put(skin([[-1.5, 0.52, 1.0, 1.08], [-1.0, 0.57, 1.16, 1.24], [-0.4, 0.59, 1.26, 1.36], [0.0, 0.54, 1.2, 1.3]], 4.5, 18, 2)),
+      ...both((s) => bar([s * 0.62, 0.88, 0.52], [s * 0.55, 1.25, 0.05], 0.036)),
+      ...both((s) => put(box(0.07, 0.36, 0.5), s * 0.6, 1.02, -0.92, -0.42)),
+      // The scoop on the bonnet and a lip on the tail.
+      put(skin([[0.5, 0.3, 0.84, 0.93], [0.8, 0.28, 0.84, 1.02], [1.22, 0.24, 0.84, 1.0], [1.3, 0.22, 0.86, 0.98]], 4, 14, 2)),
+      put(box(1.62, 0.09, 0.22), 0, 1.0, -1.9, -0.3),
+      ...flares(F, R, 0.965, 1.04, 0.05),
+      ...mirrors(0.98, 0.95, 0.32),
+    ]),
+    glass: put(skin([[-1.72, 0.48, 0.92, 0.98], [-1.2, 0.58, 0.9, 1.16], [-0.6, 0.63, 0.88, 1.3], [-0.15, 0.62, 0.86, 1.3], [0.1, 0.59, 0.86, 1.2], [0.62, 0.62, 0.82, 0.9]], 4.4, 20, 3)),
+    dark: join([
+      ...wells(F, R, 0.8, 1.04),
+      // A wide grille with the lamps inside it.
+      put(skin([[0, 0.8, 0.44, 0.7], [0.08, 0.76, 0.46, 0.68]], 7, 18, 1), 0, 0, 2.0),
+      put(box(1.5, 0.1, 0.2), 0, 0.26, 1.96),
+      put(box(0.4, 0.09, 0.03), 0, 0.94, 1.31),
+      put(box(1.66, 0.24, 0.06), 0, 0.74, -2.02),
+      put(box(1.5, 0.14, 0.24), 0, 0.3, -1.94),
+      ...both((s) => put(box(0.05, 0.09, 1.7), s * 0.92, 0.2, 0.05)),
+      ...doors(0.945, 0.3, 0.86, 0.5, -0.62),
+      ...both((s) => put(box(0.015, 0.16, 0.34), s * 0.985, 0.72, -1.04, 0.5)),
+    ]),
+    metal: join([...both((s) => put(new THREE.CylinderGeometry(0.075, 0.075, 0.22, 12, 1, true), s * 0.56, 0.26, -2.04, Math.PI / 2)), put(box(1.66, 0.05, 0.06), 0, 0.4, 2.06), put(box(1.64, 0.05, 0.05), 0, 0.52, -2.05)]),
+    lamps: join(both((s) => join([put(new THREE.CylinderGeometry(0.095, 0.09, 0.07, 16), s * 0.62, 0.57, 2.06, Math.PI / 2), put(new THREE.CylinderGeometry(0.075, 0.07, 0.07, 16), s * 0.4, 0.57, 2.06, Math.PI / 2)]))),
+    tail: join(both((s) => join([0.32, 0.52, 0.72].map((x) => put(box(0.14, 0.13, 0.05), s * x, 0.74, -2.05))))),
+    numbers: [[0, 1.367, -0.4, "up", 0.58], [0.95, 0.56, 0, Math.PI / 2, 0.46], [-0.95, 0.56, 0, -Math.PI / 2, 0.46]],
+    wheels: [[0.83, F, 1.04], [-0.83, F, 1.04], [0.85, R, 1.1], [-0.85, R, 1.1]],
+    stripeFrom: 0.8,
+    arches: 0.42,
+    exhaust: [[0.56, 0.26, -2.16], [-0.56, 0.26, -2.16]],
+  };
+}
+
+/** Gravel: a rally car. Higher off the ground, a row of lamps, a big wing, a scoop on the roof and flaps behind the wheels. */
+function gravel(): Shape {
+  const F = 1.18, R = -1.12, up = 0.1;
+  return {
+    paint: join([
+      put(skin([[-1.86, 0.78, 0.46, 0.88], [-1.74, 0.9, 0.36, 0.97], [-1.2, 0.95, 0.27, 0.98], [-0.4, 0.91, 0.26, 0.94], [0.4, 0.91, 0.26, 0.93], [1.1, 0.94, 0.27, 0.89], [1.55, 0.9, 0.3, 0.8], [1.82, 0.78, 0.33, 0.69], [1.9, 0.64, 0.36, 0.6]], 5.2)),
+      put(skin([[-1.12, 0.54, 1.28, 1.37], [-0.7, 0.61, 1.34, 1.45], [-0.15, 0.62, 1.35, 1.46], [0.2, 0.56, 1.29, 1.38]], 4.6, 18, 2)),
+      ...both((s) => bar([s * 0.63, 0.92, 0.72], [s * 0.56, 1.34, 0.2], 0.035)),
+      ...both((s) => put(box(0.06, 0.44, 0.1), s * 0.645, 1.14, -0.36)),
+      ...both((s) => put(box(0.07, 0.4, 0.36), s * 0.6, 1.12, -1.02, -0.3)),
+      put(skin([[-0.35, 0.15, 1.42, 1.5], [-0.05, 0.17, 1.42, 1.56], [0.06, 0.16, 1.43, 1.55]], 4, 12, 2)),
+      // The wing, on two tall plates.
+      put(box(1.66, 0.05, 0.4), 0, 1.44, -1.74, 0.14),
+      put(box(1.5, 0.04, 0.22), 0, 1.24, -1.72, 0.2),
+      ...both((s) => put(box(0.035, 0.56, 0.42), s * 0.82, 1.24, -1.72)),
+      ...flares(F, R, 0.93, 1.1, 0.05).map((g) => g.translate(0, up * 0.4, 0)),
+      ...mirrors(0.95, 1.0, 0.56),
+    ]),
+    glass: put(skin([[-1.36, 0.5, 0.94, 1.02], [-0.98, 0.6, 0.9, 1.3], [-0.6, 0.65, 0.9, 1.4], [-0.1, 0.65, 0.9, 1.41], [0.24, 0.61, 0.88, 1.29], [0.82, 0.64, 0.84, 0.92]], 4.6, 20, 3)),
+    dark: join([
+      ...wells(F, R, 0.78, 1.1),
+      put(skin([[0, 0.52, 0.36, 0.54], [0.1, 0.48, 0.38, 0.52]], 4, 16, 1), 0, 0, 1.84),
+      put(box(1.42, 0.17, 0.26), 0, 0.38, -1.76),
+      put(box(0.9, 0.03, 0.62), 0, 0.29, 1.52, 0.22),
+      // The pod the lamps sit on, and mud flaps.
+      put(box(1.02, 0.07, 0.12), 0, 0.72, 1.86),
+      ...[F, R].flatMap((z) => both((s) => put(box(0.3, 0.34, 0.025), s * 0.8, 0.28, z - 0.44))),
+      ...doors(0.918, 0.36, 0.9, 0.66, -0.42),
+      ...both((s) => put(box(0.06, 0.1, 1.5), s * 0.9, 0.28, 0.02)),
+      put(box(0.26, 0.09, 0.03), 0, 1.5, 0.07),
+      put(box(0.4, 0.03, 0.42), 0, 0.9, 1.0, 0.09),
+    ]),
+    metal: join([put(new THREE.CylinderGeometry(0.09, 0.09, 0.22, 12, 1, true), 0.44, 0.36, -1.9, Math.PI / 2), ...[-0.39, -0.13, 0.13, 0.39].map((x) => put(new THREE.TorusGeometry(0.115, 0.016, 4, 12), x, 0.83, 1.97))]),
+    lamps: join([...[-0.39, -0.13, 0.13, 0.39].map((x) => put(new THREE.CylinderGeometry(0.11, 0.09, 0.1, 10), x, 0.83, 1.93, Math.PI / 2)), ...both((s) => put(skin([[-0.06, 0.13, -0.05, 0.05], [0.04, 0.15, -0.055, 0.055], [0.08, 0.1, -0.03, 0.03]], 3, 12, 2), s * 0.67, 0.68, 1.72, -0.3, s * 0.45))]),
+    tail: join(both((s) => put(box(0.3, 0.13, 0.05), s * 0.6, 0.82, -1.84))),
+    numbers: [[0, 1.467, -0.55, "up", 0.56], [0.93, 0.62, 0.05, Math.PI / 2, 0.5], [-0.93, 0.62, 0.05, -Math.PI / 2, 0.5]],
+    wheels: [[0.82, F, 1.1], [-0.82, F, 1.1], [0.82, R, 1.1], [-0.82, R, 1.1]],
+    stripeFrom: 0.6,
+    arches: 0.42,
+    exhaust: [[0.44, 0.36, -2.02]],
+  };
+}
+
+/** Blade: a low wedge. The cabin sits far forward, with the engine under slats behind it. */
+function blade(): Shape {
+  const F = 1.24, R = -1.2;
+  return {
+    paint: join([
+      put(skin([[-1.98, 0.84, 0.44, 0.84], [-1.84, 0.96, 0.32, 0.9], [-1.3, 1.0, 0.2, 0.92], [-0.7, 0.95, 0.16, 0.86], [0.1, 0.89, 0.15, 0.74], [0.8, 0.93, 0.15, 0.7], [1.3, 0.94, 0.16, 0.6], [1.75, 0.86, 0.17, 0.46], [2.08, 0.66, 0.19, 0.33]], 5.4)),
+      put(skin([[-0.86, 0.46, 1.0, 1.06], [-0.5, 0.52, 1.03, 1.11], [0.0, 0.52, 1.03, 1.12], [0.22, 0.47, 0.99, 1.06]], 4.4, 18, 2)),
+      ...both((s) => bar([s * 0.63, 0.7, 1.0], [s * 0.48, 1.04, 0.22], 0.028)),
+      // Shoulders that run back from the doors, round the intakes.
+      ...both((s) => put(skin([[-1.5, 0.12, 0.82, 0.96], [-0.9, 0.12, 0.8, 1.02], [-0.45, 0.08, 0.78, 0.98], [-0.2, 0.03, 0.76, 0.86]], 3.6, 12, 2), s * 0.6)),
+      ...both((s) => put(box(0.1, 0.4, 0.5), s * 0.93, 0.52, -0.46, 0, s * 0.16)),
+      put(box(1.78, 0.04, 0.3), 0, 0.98, -1.86, 0.18),
+      ...flares(F, R, 0.955, 1.02, 0.04),
+      ...mirrors(0.98, 0.84, 0.72),
+    ]),
+    glass: put(skin([[-0.98, 0.42, 0.84, 0.96], [-0.6, 0.56, 0.78, 1.06], [-0.05, 0.58, 0.72, 1.08], [0.24, 0.55, 0.68, 1.0], [1.12, 0.62, 0.58, 0.66]], 4.2, 20, 3)),
+    dark: join([
+      ...wells(F, R, 0.81, 1.02),
+      // Slats over the engine.
+      ...[0, 1, 2, 3, 4].map((k) => put(box(0.86 - k * 0.03, 0.025, 0.13), 0, 0.985 - k * 0.028, -1.0 - k * 0.17, -0.3)),
+      ...both((s) => put(box(0.09, 0.34, 0.05), s * 0.965, 0.52, -0.2, 0, s * 0.3)),
+      ...both((s) => put(skin([[0, 0.24, 0.2, 0.33], [0.12, 0.2, 0.21, 0.31]], 4, 12, 1), s * 0.5, 0, 1.86, 0, s * 0.3)),
+      put(box(1.5, 0.04, 0.34), 0, 0.17, 1.92),
+      put(box(1.72, 0.2, 0.08), 0, 0.62, -1.96),
+      put(box(1.5, 0.2, 0.34), 0, 0.28, -1.86, 0.3),
+      ...[-0.5, -0.25, 0, 0.25, 0.5].map((x) => put(box(0.025, 0.24, 0.42), x, 0.26, -1.92)),
+      ...both((s) => put(box(0.05, 0.08, 1.7), s * 0.93, 0.15, 0.05)),
+      ...both((s) => put(box(0.04, 0.09, 0.14), s * 0.62, 0.95, -1.84)),
+      ...doors(0.915, 0.24, 0.72, 0.72, -0.24),
+    ]),
+    metal: join(both((s) => put(new THREE.CylinderGeometry(0.085, 0.085, 0.2, 6, 1, true), s * 0.14, 0.44, -2.0, Math.PI / 2))),
+    lamps: join(both((s) => put(skin([[-0.03, 0.22, -0.02, 0.02], [0.02, 0.26, -0.026, 0.026], [0.06, 0.2, -0.014, 0.014]], 5, 12, 2), s * 0.62, 0.515, 1.66, -0.5, s * 0.5))),
+    tail: join([put(box(1.62, 0.045, 0.05), 0, 0.71, -1.99), ...both((s) => put(box(0.05, 0.14, 0.05), s * 0.78, 0.65, -1.99))]),
+    numbers: [[0, 1.128, -0.24, "up", 0.5], [0.925, 0.46, 0.25, Math.PI / 2, 0.38], [-0.925, 0.46, 0.25, -Math.PI / 2, 0.38]],
+    wheels: [[0.85, F, 1.0], [-0.85, F, 1.0], [0.87, R, 1.08], [-0.87, R, 1.08]],
+    stripeFrom: 0.42,
+    arches: 0.42,
+    exhaust: [[0.14, 0.44, -2.12], [-0.14, 0.44, -2.12]],
+  };
+}
+
+/** Boulder: a pickup on big tyres, with a bar over the bed, a spare in it and lamps on the roof. */
+function boulder(): Shape {
+  const F = 1.22, R = -1.2, up = 0.24, big = 1.34;
+  const y = (g: THREE.BufferGeometry) => g.translate(0, up, 0);
+  return {
+    paint: join([
+      // Bonnet and cab in one, then the bed as three sides.
+      y(put(skin([[-0.5, 0.88, 0.32, 0.96], [0.2, 0.89, 0.3, 0.97], [0.8, 0.9, 0.32, 0.98], [1.4, 0.89, 0.34, 0.95], [1.78, 0.84, 0.38, 0.88], [1.88, 0.76, 0.42, 0.8]], 7))),
+      ...both((s) => y(put(box(0.09, 0.44, 1.5), s * 0.86, 0.74, -1.18))),
+      y(put(box(1.72, 0.44, 0.09), 0, 0.74, -1.92)),
+      y(put(box(1.74, 0.26, 1.5), 0, 0.42, -1.18)),
+      y(put(skin([[-0.56, 0.68, 1.42, 1.5], [-0.2, 0.7, 1.45, 1.55], [0.2, 0.68, 1.42, 1.5]], 6, 18, 2))),
+      ...both((s) => y(bar([s * 0.7, 0.95, 0.62], [s * 0.65, 1.45, 0.18], 0.045))),
+      ...both((s) => y(put(box(0.09, 0.54, 0.12), s * 0.69, 1.2, -0.5))),
+      ...flares(F, R, 0.95, big, 0.06),
+      ...mirrors(0.98, 1.3, 0.5),
+    ]),
+    glass: y(put(skin([[-0.54, 0.65, 0.92, 1.42], [-0.2, 0.71, 0.92, 1.49], [0.22, 0.7, 0.92, 1.42], [0.68, 0.72, 0.88, 0.97]], 6, 20, 2))),
+    dark: join([
+      ...wells(F, R, 0.8, big),
+      y(put(box(1.62, 0.03, 1.42), 0, 0.57, -1.18)),
+      // Bull bar, plate under the nose, steps and the bar over the bed.
+      ...[0.52, 0.86].map((h) => y(bar([-0.62, h, 2.0], [0.62, h, 2.0], 0.05))),
+      ...both((s) => y(bar([s * 0.45, 0.4, 1.96], [s * 0.45, 1.0, 1.9], 0.05))),
+      y(put(box(1.3, 0.05, 0.4), 0, 0.34, 1.8, 0.4)),
+      ...both((s) => y(bar([s * 0.98, 0.26, 0.62], [s * 0.98, 0.26, -0.5], 0.055))),
+      ...both((s) => y(bar([s * 0.74, 0.94, -0.66], [s * 0.66, 1.56, -0.74], 0.05))),
+      ...both((s) => y(bar([s * 0.66, 1.56, -0.74], [s * 0.76, 0.96, -1.62], 0.045))),
+      y(bar([-0.66, 1.56, -0.74], [0.66, 1.56, -0.74], 0.05)),
+      y(put(box(1.16, 0.1, 0.1), 0, 1.6, 0.12)),
+      y(put(new THREE.TorusGeometry(0.31, 0.13, 8, 18), 0, 0.72, -1.3, Math.PI / 2)),
+      y(put(box(1.2, 0.26, 0.05), 0, 0.68, 1.87)),
+      y(put(box(1.5, 0.12, 0.12), 0, 0.36, -1.98)),
+      ...doors(0.9, 0.44, 0.94, 0.62, -0.44).map(y),
+    ]),
+    metal: join([y(put(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 14), 0, 0.72, -1.3)), ...[-0.4, -0.2, 0, 0.2, 0.4].map((x) => y(put(box(0.05, 0.2, 0.03), x, 0.68, 1.9))), put(new THREE.CylinderGeometry(0.07, 0.07, 0.24, 10, 1, true), 0.62, 0.5, -1.98, Math.PI / 2)]),
+    lamps: join([...[-0.42, -0.14, 0.14, 0.42].map((x) => y(put(new THREE.CylinderGeometry(0.1, 0.08, 0.1, 14), x, 1.7, 0.16, Math.PI / 2))), ...both((s) => y(put(box(0.22, 0.2, 0.06), s * 0.7, 0.7, 1.84)))]),
+    tail: join(both((s) => y(put(box(0.12, 0.3, 0.05), s * 0.82, 0.76, -1.98)))),
+    numbers: [[0, 1.56 + up, -0.22, "up", 0.6], [0.905, 0.64 + up, 0.1, Math.PI / 2, 0.44], [-0.905, 0.64 + up, 0.1, -Math.PI / 2, 0.44]],
+    wheels: [[0.88, F, big], [-0.88, F, big], [0.88, R, big], [-0.88, R, big]],
+    stripeFrom: 0.98,
+    arches: 0.7,
+    exhaust: [[0.62, 0.5, -2.12]],
+  };
+}
+
 /**
  * One material. With `mirror` (a picture of the sky) it is a simple one that
  * reflects that picture directly: no soft reflections, but nothing to prepare,
@@ -214,7 +428,7 @@ function finish(p: THREE.MeshStandardMaterialParameters, mirror: THREE.Texture |
   return m as unknown as THREE.MeshStandardMaterial;
 }
 
-const makers: Record<CarModel, () => Shape> = { sprinter, buggy, rocket };
+const makers: Record<CarModel, () => Shape> = { sprinter, buggy, rocket, pepper, hammer, gravel, blade, boulder };
 const shapes = new Map<CarModel, Shape>();
 function shapeOf(model: CarModel) {
   let s = shapes.get(model);
@@ -292,8 +506,8 @@ export function makeCar(o: CarOptions) {
         float ax = abs(vL.x), w = fwidth(vL.x) + .002, fz = fwidth(vL.z) + .003;
         float stripe = (1. - smoothstep(.2 - w, .2 + w, ax)) + smoothstep(.25 - w, .25 + w, ax) * (1. - smoothstep(.29 - w, .29 + w, ax));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .85, .82), clamp(stripe, 0., 1.) * step(${s.stripeFrom.toFixed(2)}, vL.y));
-        ${o.model === "sprinter" ? `if (ax > .6 && vL.y < .8 && length(vec2(vL.y - .345, abs(vL.z) - 1.16)) < .385) discard;
-        float seam = ((1. - smoothstep(0., fz + .006, abs(vL.z - .55))) + (1. - smoothstep(0., fz + .006, abs(vL.z + .52)))) * step(.86, ax) * step(.25, vL.y) + (1. - smoothstep(0., fz + .006, abs(vL.z - .92))) * step(.6, vL.y) * step(ax, .7);
+${s.arches ? `if (ax > .6 && vL.y < ${(s.arches + 0.42).toFixed(2)}) for (int k = 0; k < 2; k++) { vec3 a = k == 0 ? ${[s.wheels[0], s.wheels[2]].map(([, z, r]) => `vec3(${(WHEEL_R * r).toFixed(3)}, ${z.toFixed(3)}, ${(0.385 * r).toFixed(3)})`).join(" : ")}; if (length(vec2(vL.y - a.x, vL.z - a.y)) < a.z) discard; }` : ""}
+        ${o.model === "sprinter" ? `float seam = ((1. - smoothstep(0., fz + .006, abs(vL.z - .55))) + (1. - smoothstep(0., fz + .006, abs(vL.z + .52)))) * step(.86, ax) * step(.25, vL.y) + (1. - smoothstep(0., fz + .006, abs(vL.z - .92))) * step(.6, vL.y) * step(ax, .7);
         diffuseColor.rgb *= 1. - .7 * clamp(seam, 0., 1.);` : ""}`,
       );
     };

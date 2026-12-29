@@ -2,17 +2,20 @@
 // dot on the little map, the way a person watches the road. No network and no
 // app code: it only looks at the page and presses keys.
 (() => {
-  const held = {};
+  const held = {}, said = {};
   const press = (code, on) => {
-    if (!!held[code] === on) return;
+    // A key that is held down repeats, as on a real keyboard.
+    const now = performance.now(), again = on && held[code] && now - (said[code] ?? 0) > 400;
+    if (!!held[code] === on && !again) return;
     held[code] = on;
+    said[code] = now;
     window.dispatchEvent(new KeyboardEvent(on ? "keydown" : "keyup", { code, bubbles: true }));
   };
   const seen = [];
   let idx = null, track = null;
   const look = () => {
     requestAnimationFrame(look);
-    const view = document.querySelector("[data-testid=race-view]"), dot = view?.querySelector("svg circle[r='7']");
+    const view = document.querySelector("[data-testid=race-view]"), dot = view?.querySelector("[data-testid=mini-map] circle[data-me]");
     const T = view && window.__track[view.dataset.track];
     if (!dot || !T || !dot.getAttribute("cx") || document.querySelector("[data-testid=trial-finish]")) {
       seen.length = 0;
@@ -32,7 +35,14 @@
     idx = near;
     const [t0, x0, z0] = seen[0], dt = (now - t0) / 1000, dx = x - x0, dz = z - z0, dist = Math.hypot(dx, dz), v = dt > 0.02 ? dist / dt : 0;
     const h = dist > 0.6 ? Math.atan2(dx, dz) : Math.atan2(T.tan[idx].x, T.tan[idx].z);
-    const to = T.pts[(idx + Math.round(6 + v * 0.26)) % N];
+    const at = (idx + Math.round(6 + v * 0.26)) % N, to = { ...T.pts[at] };
+    // Something stands on the road ahead: aim for the wider side of it.
+    const o = (T.hazards ?? []).find((q) => { const gap = (q.idx - idx + N) % N; return gap < 22 || gap > N - 3; });
+    if (o) {
+      const left = T.half[o.idx] + o.side - o.r, right = T.half[o.idx] - o.side - o.r, side = right > left ? o.side + o.r + right / 2 : o.side - o.r - left / 2;
+      to.x -= T.tan[at].z * side;
+      to.z += T.tan[at].x * side;
+    }
     let d = Math.atan2(to.x - x, to.z - z) - h;
     while (d > Math.PI) d -= 2 * Math.PI;
     while (d < -Math.PI) d += 2 * Math.PI;
@@ -43,6 +53,7 @@
     press("ArrowUp", !window.__noGas && !window.__brake && v < safe);
     press("ArrowDown", !!window.__brake || v > safe + 6);
     window.__v = v;
+    window.__top = Math.max(window.__top ?? 0, v);
   };
   requestAnimationFrame(look);
 })();

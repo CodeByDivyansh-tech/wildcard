@@ -8,6 +8,9 @@ import { LOOKS } from "./looks";
 import type { RacerLook } from "./RaceCanvas3D";
 import type { RaceStore } from "./raceStore";
 
+const SURFACE_HEX: Record<Race.Surface, string> = { tar: "#50535a", wet: "#46566b", dirt: "#8a6a48", sand: "#c9a06c", planks: "#8b6b47", stone: "#8d8a83" };
+const HAZARD_HEX: Partial<Record<Race.HazardKind, string>> = { rock: "#7d776e", log: "#6b4a2d", crate: "#a97a45", tyres: "#2b2f35", barrels: "#c8321f", roadworks: "#e2571e" };
+
 /**
  * The same race drawn top-down in 2D, for phones without WebGL and for
  * low-data mode. Same server, same physics, same controls; only the drawing
@@ -22,7 +25,7 @@ export default memo(function RaceCanvas2D({ store, racers, follow, trackId }: { 
     let raf = 0;
     const calm = prefersReducedMotion();
     const pacer = new Pacer(matchMedia("(pointer: coarse)").matches);
-    let last: number | null = null;
+    let last: number | null = null, here = store.track.start;
     perf.reset();
     perf.look = "simple view";
     const draw = (t: number) => {
@@ -50,34 +53,52 @@ export default memo(function RaceCanvas2D({ store, racers, follow, trackId }: { 
         g.rotate(me.h - Math.PI); // heading up the screen
         g.translate(-me.x, -me.z);
       }
-      const { pts, halfWidth } = store.track;
-      const path = () => {
+      const { pts, tan, half, surface, long, halfWidth, hazards, tunnels } = store.track, N = pts.length;
+      // A long route is drawn only near the car.
+      const near = me && long ? Race.nearestIndex(store.track, me.x, me.z, here, 40) : null, reach = near === null ? 0 : Math.ceil(110 / (store.track.length / N));
+      if (near !== null) here = near;
+      const list: number[] = [];
+      if (near === null) for (let i = 0; i <= N; i++) list.push(i % N);
+      else for (let i = -reach; i <= reach; i++) list.push((near + i + N) % N);
+      const band = (part: number[], more: number, fill: string) => {
         g.beginPath();
-        pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)));
+        for (const s of [1, -1]) for (const i of s > 0 ? part : [...part].reverse()) g.lineTo(pts[i].x - tan[i].z * s * (half[i] + more), pts[i].z + tan[i].x * s * (half[i] + more));
         g.closePath();
+        g.fillStyle = fill;
+        g.fill();
       };
-      g.lineJoin = "round";
-      path();
-      g.strokeStyle = "#f5f2e9";
-      g.lineWidth = halfWidth * 2 + 2.4;
-      g.stroke();
-      path();
-      g.strokeStyle = look.road;
-      g.lineWidth = halfWidth * 2;
-      g.stroke();
-      path();
+      band(list, 1.2, "#f5f2e9");
+      band(list, 0, look.road);
+      // Other surfaces, and the inside of tunnels, a shade of their own.
+      for (let a = 0; a < list.length - 1; a++) {
+        const kind = surface[list[a]], inside = tunnels.some((t) => t.kind !== "arch" && list[a] >= t.from && list[a] < t.to);
+        if (kind === "tar" && !inside) continue;
+        band([list[a], list[a + 1]], 0, inside ? "#33363b" : SURFACE_HEX[kind]);
+      }
       g.setLineDash([2, 2]);
       g.strokeStyle = "rgba(245,242,233,0.5)";
       g.lineWidth = 0.3;
+      g.beginPath();
+      list.forEach((i, k) => (k ? g.lineTo(pts[i].x, pts[i].z) : g.moveTo(pts[i].x, pts[i].z)));
       g.stroke();
       g.setLineDash([]);
+      for (const o of hazards) {
+        if (me && Math.hypot(o.x - me.x, o.z - me.z) > 120) continue;
+        g.beginPath();
+        g.arc(o.x, o.z, o.r, 0, 7);
+        g.fillStyle = o.kind === "island" ? "#d9d4c8" : HAZARD_HEX[o.kind] ?? "#c8321f";
+        g.fill();
+        g.strokeStyle = "#171a1f";
+        g.lineWidth = 0.25;
+        g.stroke();
+      }
       // Start line
       const s = pts[store.track.start], st = store.track.tan[store.track.start];
       g.save();
       g.translate(s.x, s.z);
       g.rotate(Math.atan2(st.z, st.x) + Math.PI / 2);
       g.fillStyle = "#f5f2e9";
-      g.fillRect(-halfWidth, -0.8, halfWidth * 2, 1.6);
+      g.fillRect(-(half[store.track.start] || halfWidth), -0.8, (half[store.track.start] || halfWidth) * 2, 1.6);
       g.restore();
       // Boost pads
       for (const pad of store.track.pads) {

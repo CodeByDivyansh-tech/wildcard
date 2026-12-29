@@ -13,6 +13,7 @@ import type { Player, RoomState } from "../room/types";
 import { GameGrid } from "./GameLibrary";
 import { ActionBar, ConnectionBanner, RoomHeader } from "./layout";
 import { CarPicker } from "./lobby/CarPicker";
+import { RaceMap } from "./lobby/RaceMap";
 import { Invite } from "./lobby/Invite";
 import { RoomOptions, VotePanel, tonight } from "./lobby/Options";
 import { Playlist, TableCentre } from "./lobby/Plan";
@@ -83,6 +84,7 @@ export function Lobby({ room }: { room: RoomState }) {
         </aside>
 
         <div className="flex min-w-0 flex-col gap-4">
+          {hasRace && <RaceMap room={room} isHost={isHost} />}
           {hasRace && <CarPicker me={me} />}
           <WarmUp />
           <Tonight room={room} />

@@ -13,7 +13,7 @@ ap.add_argument("--chrome", default=os.environ.get("CHROME", "/usr/bin/google-ch
 ap.add_argument("--out", required=True)
 args = ap.parse_args()
 os.makedirs(args.out, exist_ok=True)
-SIZES = [(320, 568), (360, 740), (375, 667), (390, 844), (414, 896), (420, 900), (430, 932), (440, 900), (457, 800), (844, 390)]
+SIZES = [(568, 320), (640, 360), (667, 375), (740, 360), (844, 390), (896, 414), (932, 430)]
 OFF = """() => { const vw = innerWidth, vh = innerHeight;
   const speed = [...document.querySelectorAll('span')].map(e => e.innerText).find(t => / km\\/h$/.test(t));
   const off = [...document.querySelectorAll('[aria-label="Accelerate"],[aria-label="Brake"],[aria-label="Steer left"],[aria-label="Steer right"]')]
@@ -23,8 +23,8 @@ OFF = """() => { const vw = innerWidth, vh = innerHeight;
 out = {}
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=args.chrome, args=["--no-sandbox"])
-    c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-    c.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
+    c = b.new_context(viewport={"width": 844, "height": 390}, is_mobile=True, has_touch=True)
+    c.add_init_script("try{localStorage.setItem('toli.steerBy','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
     pg = c.new_page()
     pg.goto(args.normal.rstrip("/") + "/#/quick/race?level=medium")
     try:
@@ -50,7 +50,7 @@ with sync_playwright() as p:
         pg.keyboard.up("ArrowUp")
         out[f"{w}x{h}"] = worst
         print(f"{w}x{h}: speed {worst['speed']}; off screen: {worst['off'] or 'none'}", flush=True)
-    pg.set_viewport_size({"width": 430, "height": 932})
-    pg.screenshot(path=f"{args.out}/race-430x932-driving.png")
+    pg.set_viewport_size({"width": 932, "height": 430})
+    pg.screenshot(path=f"{args.out}/race-932x430-driving.png")
 json.dump(out, open(f"{args.out}/race.json", "w"), indent=1)
 print("cut off at", [k for k, v in out.items() if v["off"]])

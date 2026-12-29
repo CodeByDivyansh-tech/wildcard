@@ -23,7 +23,7 @@ ARGS = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-u
 IGNORED = ("favicon", "net::ERR_TUNNEL_CONNECTION_FAILED", "ERR_INTERNET_DISCONNECTED", "ERR_NAME_NOT_RESOLVED")
 results, errors = [], []
 TRACK = subprocess.check_output(
-    ["npx", "tsx", "-e", "import {Race} from '@toli/shared'; console.log(JSON.stringify(Object.fromEntries(Race.TRACK_IDS.map(id=>[id,{pts:Race.TRACKS[id].pts,tan:Race.TRACKS[id].tan,maxSpeed:Race.PHYS.maxSpeed}]))))"],
+    ["npx", "tsx", "-e", "import {Race} from '@toli/shared'; console.log(JSON.stringify(Object.fromEntries(Race.TRACK_IDS.map(id=>[id,{pts:Race.TRACKS[id].pts,tan:Race.TRACKS[id].tan,hazards:Race.TRACKS[id].hazards,half:Race.TRACKS[id].half,maxSpeed:Race.PHYS.maxSpeed}]))))"],
     cwd=os.path.join(HERE, "..", "apps", "server"), text=True).strip()
 DRIVER = open(os.path.join(HERE, "autodriver.js")).read()
 MAP_DRIVER = open(os.path.join(HERE, "minimap_driver.js")).read()
@@ -49,9 +49,9 @@ def check(name):
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=args.chrome, args=ARGS)
 
-    def person(label, w=390, h=844, low=False, driver="", graphics="low", storage=None):
-        c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=w < 700, has_touch=w < 700)
-        first = {"toli.graphics": graphics, "toli.steer": "buttons", **({"toli.lowData": "1"} if low else {}), **(storage or {})}
+    def person(label, w=844, h=390, low=False, driver="", graphics="low", storage=None):
+        c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=h < 500, has_touch=h < 500)
+        first = {"toli.graphics": graphics, **({"toli.lowData": "1"} if low else {}), **(storage or {})}
         c.add_init_script(f"try{{if(!sessionStorage.t){{sessionStorage.t=1;for(const [k,v] of Object.entries({json.dumps(first)}))localStorage.setItem(k,v)}}}}catch(e){{}}")
         if driver:
             c.add_init_script(f"window.__track={TRACK};" + driver)
@@ -77,7 +77,7 @@ with sync_playwright() as p:
         m, s = re.search(r"(\d+):([\d.]+)", text).groups()
         return int(m) * 60 + float(s)
 
-    @check("K1. Time trial alone on a phone: three laps, a time, a medal, and the run stays after a reload")
+    @check("K1. Time trial alone on a phone held sideways: three laps, a time, a medal, and the run stays after a reload")
     def k1():
         pg = person("Solo", driver=MAP_DRIVER)
         sent = []
@@ -192,7 +192,7 @@ with sync_playwright() as p:
         h.context.close(); f.context.close()
         return f"bumps felt so far: {got}"
 
-    @check("K5. Automatic gas: no GAS button, the car keeps going, and Brake still stops it")
+    @check("K5. Automatic gas: the GAS button becomes DRIFT, the car keeps going, and Brake still stops it")
     def k5():
         pg = person("Auto", driver="window.__noGas=1;" + MAP_DRIVER)
         pg.goto(NORMAL + "#/arcade/race")
@@ -203,10 +203,10 @@ with sync_playwright() as p:
         pg.keyboard.press("Escape")
         pg.click("[data-testid=trial-start]")
         pg.wait_for_selector("[data-control=brake]", timeout=20000)
-        assert pg.locator("[data-control=gas]").count() == 0
+        assert pg.inner_text("[data-control=gas]").strip() == "DRIFT"
         pg.wait_for_timeout(8000)
-        v = pg.evaluate("window.__v")
-        assert v > 15, f"speed {v}"
+        v, now = pg.evaluate("[window.__top, window.__v]")  # it slows for the bends by itself
+        assert v > 15 and now > 6, f"top speed {v}, now {now}"
         pg.screenshot(path=f"{args.shots}/k5-auto.png")
         pg.evaluate("window.__brake=1")
         pg.wait_for_function("+document.querySelector('[data-testid=race-view]').innerText.match(/(\\d+) km/)[1] <= 12", timeout=2500)
@@ -224,9 +224,9 @@ with sync_playwright() as p:
         assert "race:meadow" not in best and best["race:dunes"]["value"] == 31000, best
         pg.context.close()
 
-    @check("K7. The trial's screens fit small phones, big phones, sideways and a laptop")
+    @check("K7. The trial's screens fit small phones, big phones and a laptop")
     def k7():
-        for w, h in ((320, 568), (390, 844), (844, 390), (1280, 760)):
+        for w, h in ((568, 320), (667, 375), (844, 390), (932, 430), (1280, 760)):
             pg = person(f"{w}", w=w, h=h)
             pg.goto(NORMAL + "#/arcade/race")
             pg.wait_for_selector("[data-testid=trial-start]")
@@ -236,10 +236,95 @@ with sync_playwright() as p:
             pg.wait_for_selector("[data-testid=trial-restart]", timeout=20000)
             pg.wait_for_timeout(5200)
             pg.screenshot(path=f"{args.shots}/k7-{w}.png")
-            for s in ("[data-control=left]", "[data-control=right]", "[data-control=gas]", "[data-control=drift]", "[data-control=brake]", "[data-testid=trial-restart]"):
+            for s in ([f"[data-control={k}]" for k in ("left", "right", "gas", "brake")] if h < 500 else []) + ["[data-testid=trial-restart]"]:
                 b = pg.locator(s).bounding_box()
                 assert b["x"] >= 0 and b["x"] + b["width"] <= w + 0.5 and b["y"] >= 0 and b["y"] + b["height"] <= h + 0.5, f"{w}x{h} {s} {b}"
             pg.context.close()
+
+    @check("K8. Every long route opens, is as long as the menu says, and drives")
+    def k8():
+        out = []
+        for place in ("coast", "pass", "canyon", "city", "forest", "works"):
+            pg = person(place, low=True, driver=MAP_DRIVER)
+            pg.goto(NORMAL + "#/arcade/race")
+            card = pg.locator(f"[data-place={place}]")
+            card.click()
+            img = card.locator("img")
+            img.scroll_into_view_if_needed()
+            pg.wait_for_function("e=>e.complete&&e.naturalWidth>200", arg=img.element_handle(), timeout=8000)
+            says = float(re.search(r"([\d.]+) km", card.inner_text()).group(1))
+            pg.click("[data-testid=trial-start]")
+            v = pg.wait_for_selector("[data-testid=race-view]", timeout=20000)
+            assert v.get_attribute("data-track") == place
+            assert says >= 2, says
+            pg.wait_for_timeout(16000)
+            now = pg.evaluate("window.__v")
+            assert now > 12, (place, now)
+            pg.screenshot(path=f"{args.shots}/k8-{place}.png")
+            out.append(f"{place} {says} km, {now * 3.6:.0f} km/h")
+            pg.context.close()
+        return "; ".join(out)
+
+    @check("K9. A long route driven to the flag: one lap, a time, a medal and a ghost")
+    def k9():
+        pg = person("Long", low=True, driver="window.__pace=0.8;" + MAP_DRIVER)
+        pg.goto(NORMAL + "#/arcade/race")
+        pg.click("[data-place=canyon]")
+        pg.click("[data-testid=trial-start]")
+        pg.wait_for_selector("[data-testid=race-view]", timeout=20000)
+        pg.wait_for_selector("[data-testid=trial-finish]", timeout=300000)
+        t = secs(pg.inner_text("[data-testid=trial-time]"))
+        assert 85 < t < 200, t
+        pg.click("[data-testid=trial-again]")
+        pg.wait_for_timeout(1500)
+        assert pg.locator("[data-testid=mini-map] circle").count() == 2, "no ghost"
+        pg.context.close()
+        return f"{t:.2f} s"
+
+    @check("K10. Cars: remembered from one visit to the next, seen by everyone, really driven, fixed once the race is on")
+    def k10():
+        pg = person("Rider", w=1280, h=800, driver=DRIVER)
+        pg.goto(NORMAL + "#/arcade/race")
+        bars = set()
+        for car in ("sprinter", "pepper", "hammer", "gravel", "blade", "rocket", "buggy", "boulder"):
+            pg.click(f"[data-car={car}]")
+            assert pg.get_attribute(f"[data-car={car}]", "aria-checked") == "true"
+            bars.add(pg.inner_text("[data-testid=car-traits]"))
+        assert len(bars) == 8, "two cars say the same about themselves"
+        pg.click("[data-car=hammer]")
+        pg.reload()
+        assert pg.get_attribute("[data-car=hammer]", "aria-checked") == "true"
+        # The same car comes along into a room.
+        pg.goto(NORMAL + "#/create?game=race")
+        guest(pg, "Asha")
+        pg.wait_for_url("**/create**")
+        pg.click("button[type=submit]")
+        code = pg.wait_for_selector("[data-testid=room-code]", timeout=15000).inner_text().strip()
+        expect(pg.locator("[data-car=hammer]")).to_have_attribute("aria-checked", "true")
+        f = person("Ravi", driver=DRIVER)
+        f.goto(NORMAL + f"#/join/{code}")
+        f.locator("input").last.fill("Ravi")
+        f.locator("button[type=submit]").last.click()
+        f.wait_for_selector("[data-car=boulder]", timeout=20000)
+        f.click("[data-car=boulder]")
+        pg.click("[data-testid=change-map]")
+        pg.click("[data-testid=track-picker] [data-place=forest]")
+        pg.screenshot(path=f"{args.shots}/k10-map.png")
+        pg.click("[data-testid=map-done]")
+        expect(f.locator("[data-testid=race-map]")).to_contain_text("Fern Valley")
+        ready = f.locator("[data-testid=ready]")
+        if ready.count():
+            ready.first.click()
+        pg.click("[data-testid=start]")
+        seen = []
+        for q in (pg, f):
+            q.wait_for_function("() => window.__room?.match?.stage === 'racing'", timeout=30000)
+            assert q.locator("[data-car]").count() == 0, "cars can be changed in the race"
+            seen.append(q.evaluate("window.__room.players.map(p=>p.name+' '+p.car.model).sort().join()"))
+        assert seen[0] == seen[1] == "Asha hammer,Ravi boulder", seen
+        assert pg.get_attribute("[data-testid=race-view]", "data-track") == "forest"
+        pg.context.close(); f.context.close()
+        return seen[0]
 
     browser.close()
 

@@ -179,7 +179,7 @@ export function RoomCodeTiles({ code, size = "md" }: { code: string; size?: "sm"
 
 /* ---------- Modal: bottom sheet on phones, dialog on larger screens ---------- */
 
-export function Modal({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode }) {
+export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; /** For pictures side by side. */ wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // A dialog always wears the chosen theme, even when it opens from the homepage's dark header.
@@ -218,7 +218,7 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative max-h-[88dvh] w-full overflow-auto rounded-t-sheet border border-line bg-surface p-5 shadow-3 safe-bottom sm:max-w-md sm:rounded-sheet"
+        className={cn("relative max-h-[88dvh] w-full overflow-auto rounded-t-sheet border border-line bg-surface p-5 shadow-3 safe-bottom sm:rounded-sheet", wide ? "sm:max-w-3xl" : "sm:max-w-md")}
       >
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-surface-3 sm:hidden" aria-hidden />
         <div className="mb-3 flex items-start justify-between gap-3">

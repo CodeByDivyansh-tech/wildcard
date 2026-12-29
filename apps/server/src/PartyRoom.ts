@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Room, type Client } from "@colyseus/core";
 import {
+  CAR_MODELS,
   GAME_INFO,
   awards as partyAwards,
   partyFit,
@@ -302,7 +303,7 @@ export class PartyRoom extends Room {
           connection: "online",
           isBot: true,
           botLevel: this.data.settings.botLevel,
-          car: { model: (["sprinter", "buggy", "rocket"] as const)[this.data.players.length % 3], color },
+          car: { model: CAR_MODELS[(this.data.players.length * 3) % CAR_MODELS.length], color },
           guestId: null,
           sessionId: null,
           joinedAt: Date.now(),

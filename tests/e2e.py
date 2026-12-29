@@ -51,7 +51,7 @@ def main():
 
         def ctx(w=1280, h=820, mobile=False, label=""):
             c = browser.new_context(viewport={"width": w, "height": h}, is_mobile=mobile, has_touch=mobile, device_scale_factor=2 if mobile else 1)
-            c.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
+            c.add_init_script("try{localStorage.setItem('toli.steerBy','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
             pg = c.new_page()
             pg.on("console", lambda m: m.type == "error" and not any(x in m.text for x in IGNORED) and console_errors.append(f"[{label}] {m.text}"))
             pg.on("pageerror", lambda e: console_errors.append(f"[{label}] uncaught: {e}"))
@@ -186,7 +186,7 @@ def main():
             a, code = host_room(FAST, "Asha", "ludo")
             a.click("[data-testid=open-options]")
             a.locator("[role=radio]", has_text="2 · Quick").click()
-            a.locator("[role=radio]", has_text="Hard").click()
+            a.get_by_role("radiogroup", name="Computer difficulty").locator("[role=radio]", has_text="Hard").click()
             a.click("[data-testid=options-done]")
             a.click("[data-testid=add-bot]")
             a.wait_for_selector("[data-bot='1']")
@@ -224,6 +224,7 @@ def main():
             a.wait_for_function("() => !document.querySelector('[data-testid=start]:not([disabled])') === false", timeout=10000)
             # Bilal's car choice reached the host (the server keeps it).
             a.wait_for_timeout(400)
+            b.set_viewport_size({"width": 844, "height": 390})  # Kerb Rush is played sideways on a phone
             visible(a, "[data-testid=start]").click()
             for pg in (a, b, c):
                 pg.wait_for_selector("[data-testid=race-view]", timeout=15000)
@@ -264,7 +265,7 @@ def main():
             a, code = host_room(FAST, "Asha", "race")
             a.click("[data-testid=open-options]")
             a.locator("[role=radio]", has_text="1 lap").click()
-            a.locator("[role=radio]", has_text="Hard").click()
+            a.get_by_role("radiogroup", name="Computer difficulty").locator("[role=radio]", has_text="Hard").click()
             a.click("[data-testid=options-done]")
             a.click("[data-testid=add-bot]")
             a.wait_for_selector("[data-bot='1']")

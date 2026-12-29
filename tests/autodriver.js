@@ -56,7 +56,14 @@
     if (!T) return;
     const N = T.pts.length;
     const [x, z, h, v, , , idx] = car;
-    const tgt = T.pts[(idx + Math.round(5 + Math.max(0, v) * 0.22)) % N];
+    const at = (idx + Math.round(5 + Math.max(0, v) * 0.22)) % N, tgt = { ...T.pts[at] };
+    // Something stands on the road ahead: aim for the wider side of it.
+    const o = (T.hazards ?? []).find((q) => { const gap = (q.idx - idx + N) % N; return gap < 22 || gap > N - 3; });
+    if (o) {
+      const left = T.half[o.idx] + o.side - o.r, right = T.half[o.idx] - o.side - o.r, side = right > left ? o.side + o.r + right / 2 : o.side - o.r - left / 2;
+      tgt.x -= T.tan[at].z * side;
+      tgt.z += T.tan[at].x * side;
+    }
     let d = Math.atan2(tgt.x - x, tgt.z - z) - h;
     while (d > Math.PI) d -= 2 * Math.PI;
     while (d < -Math.PI) d += 2 * Math.PI;

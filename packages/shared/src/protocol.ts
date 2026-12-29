@@ -26,8 +26,8 @@ export const PLAYABLE: GameId[] = LIVE_GAME_IDS;
 
 export type Phase = "WAITING" | "READY" | "STARTED" | "PLAYING" | "FINISHED";
 
-export type CarModel = "sprinter" | "buggy" | "rocket";
-export const CAR_MODELS: CarModel[] = ["sprinter", "buggy", "rocket"];
+export type CarModel = "sprinter" | "buggy" | "rocket" | "hammer" | "pepper" | "gravel" | "blade" | "boulder";
+export const CAR_MODELS: CarModel[] = ["sprinter", "pepper", "hammer", "gravel", "blade", "rocket", "buggy", "boulder"];
 
 export interface Player {
   id: string;
@@ -109,6 +109,8 @@ export interface RaceMatch {
   finishers: Array<{ id: string; ms: number }>;
   /** Each racer's last and best lap in this race, in ms. */
   lapTimes: Record<string, { last: number; best: number }>;
+  /** Players whose phones are not ready yet; the lights wait for them a little. */
+  waitingFor?: string[];
   /** When the race ends for everyone (set once the first racer finishes). */
   endsAt: number | null;
   startedAt: number;
@@ -367,6 +369,8 @@ export type ClientMessage =
   | { type: "ludo.roll"; turnNo: number }
   | { type: "ludo.move"; token: number; turnNo: number }
   | { type: "race.reset" }
+  /** This phone shows the race, the right way round. */
+  | { type: "race.ready" }
   | { type: "snakes.roll"; turnNo: number }
   | { type: "snakes.choose"; which: 0 | 1; turnNo: number }
   | { type: "carrom.shot"; shot: Shot; turnNo: number }

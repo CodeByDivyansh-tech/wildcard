@@ -93,6 +93,8 @@ export class RaceStore {
   constructor(
     readonly me: string | null,
     readonly track: Race.Track = Race.TRACK,
+    /** What our own car can do: the same numbers the server uses for it. */
+    readonly spec: Race.CarSpec = Race.STOCK,
   ) {}
 
   latest(): RaceSnapshot | null {
@@ -139,7 +141,7 @@ export class RaceStore {
     for (const h of this.history) {
       prev = { ...car };
       if (h.reset) Race.respawn(car, this.track);
-      Race.stepCar(car, h.input, DT, this.track);
+      Race.stepCar(car, h.input, DT, this.track, undefined, this.spec);
       h.after = { ...car };
     }
     this.pred = car;
@@ -189,7 +191,7 @@ export class RaceStore {
       Race.respawn(this.pred, this.track);
       this.prev = { ...this.pred };
     }
-    Race.stepCar(this.pred, input, DT, this.track);
+    Race.stepCar(this.pred, input, DT, this.track, undefined, this.spec);
     this.history.push({ q: this.q, input, reset, after: { ...this.pred }, at: performance.now() });
     if (this.history.length > 90) this.history.shift();
     this.onStep(input, this.q, reset);

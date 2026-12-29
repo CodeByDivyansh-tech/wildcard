@@ -549,17 +549,17 @@ with sync_playwright() as p:
         assert not bot_note
         return "no notice for computer players in Quick Start or the lobby; 'Isha joined' shown for a person"
 
-    @check("F11. Kerb Rush: with Gas held, all four pedals stay on screen at every phone width (the speed readout never pushes them off)")
+    @check("F11. Kerb Rush: with Gas held, all four buttons stay on screen on every phone held sideways (the speed readout never pushes them off)")
     def f11():
-        sizes = [(320, 568), (360, 740), (375, 667), (390, 844), (414, 896), (420, 900), (430, 932), (440, 900), (457, 800), (844, 390)]
+        sizes = [(568, 320), (640, 360), (667, 375), (740, 360), (844, 390), (896, 414), (932, 430)]  # upright, a phone is asked to turn: e2e_phone_controls.py
         off_js = """() => { const vw = innerWidth, vh = innerHeight;
           const speed = [...document.querySelectorAll('span')].map(e => e.innerText).find(t => / km\\/h$/.test(t));
           const off = [...document.querySelectorAll('[aria-label="Accelerate"],[aria-label="Brake"],[aria-label="Steer left"],[aria-label="Steer right"]')]
             .map(e => [e.getAttribute('aria-label'), e.getBoundingClientRect()]).filter(([, r]) => r.right > vw + 0.5 || r.left < -0.5 || r.bottom > vh + 0.5)
             .map(([n, r]) => n + ' ' + r.right.toFixed(1));
-          return { speed, off }; }"""
-        pg = person("race-speed", 390, 844, True)
-        pg.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
+          return { speed, off, buttons: document.querySelectorAll('[data-control]').length }; }"""
+        pg = person("race-speed", 844, 390, True)
+        pg.add_init_script("try{localStorage.setItem('toli.steerBy','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
         pg.goto(NORMAL + "#/quick/race?level=medium")
         guest(pg, "Asha")
         pg.wait_for_url("**/play", timeout=25000)
@@ -574,7 +574,7 @@ with sync_playwright() as p:
                 pg.wait_for_timeout(250)
                 m = pg.evaluate(off_js)
                 top = max(top, int((m["speed"] or "0 ").split()[0]))
-                if m["off"]:
+                if m["off"] or m["buttons"] != 4:
                     bad.append((f"{w}x{h}", m))
             pg.keyboard.up("ArrowUp")
         close(pg)

@@ -59,6 +59,7 @@ function race(net: Net, opts: { fps?: number; seconds?: number; serverPause?: nu
     finish: () => {},
   } as unknown as GameContext);
   game.start();
+  up(() => game.action("me", { type: "race.ready" }));
   let input: Race.CarInput = Race.NO_INPUT;
   store.controls = () => (live ? input : null);
   store.onStep = (used, q) => {
@@ -179,6 +180,7 @@ describe("a race feels smooth", () => {
     const later: Array<{ t: number; fn: () => void }> = [];
     const game = new RaceGame({ data, fast: false, now: () => now, later: (ms: number, fn: () => void) => (later.push({ t: now + ms, fn }), () => {}), every: (_: number, fn: () => void) => (timers.push(fn), () => {}), dirty() {}, event() {}, broadcast() {}, finish() {} } as unknown as GameContext);
     game.start();
+    game.action("me", { type: "race.ready" }); // as a phone does once it shows the race
     const steps = () => (game as unknown as { acks: Map<string, number> }).acks.get("me") ?? 0;
     let q = 0;
     for (; now < 13800; now += 1000 / 60) {

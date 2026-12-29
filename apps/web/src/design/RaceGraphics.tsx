@@ -46,6 +46,13 @@ function RunPads() {
   return <Toggle checked={runPads} onChange={setRunPads} label="Terrace Dash: buttons" help="Four buttons under the picture, as well as swipes." />;
 }
 
+function MotionBlur() {
+  const { graphics, motionBlur, setMotionBlur } = useSettings();
+  // Only High draws it, and Automatic may pick High.
+  if (graphics === "low" || graphics === "medium") return null;
+  return <Toggle checked={motionBlur} onChange={setMotionBlur} label="Terrace Dash: motion blur" help="The edges of the picture blur a little when you run fast. Drawn on High graphics only." />;
+}
+
 /** What a player can change about one of the moving games, or about both, wherever settings are shown. */
 export function PlaySettings({ game }: { game?: "race" | "runner" }) {
   const { lowData } = useSettings();
@@ -59,6 +66,7 @@ export function PlaySettings({ game }: { game?: "race" | "runner" }) {
       )}
       {game !== "race" && <RunPads />}
       {!lowData && <RaceGraphics />}
+      {!lowData && game !== "race" && <MotionBlur />}
       <ShowSpeed />
     </>
   );

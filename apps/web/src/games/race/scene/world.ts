@@ -7,6 +7,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { Race, type CarModel } from "@toli/shared";
 import { angleDiff, type RaceStore } from "../raceStore";
 import { haunt, makeCar, Wheels, type Car } from "./cars";
+import { dress, landscape, type Kit, type Land } from "./long";
 import { PLACES } from "./places";
 import type { Level } from "./quality";
 import { blades, glow, leaves, puff, ribbedSteel, ripples, seeded, setSharpness, sign, sky, speckle, surface } from "./surfaces";
@@ -34,7 +35,7 @@ export interface WorldOptions {
 }
 
 /** One of many copies. */
-interface Item {
+export interface Item {
   x: number;
   y?: number;
   z: number;
@@ -66,6 +67,8 @@ export function createWorld(o: WorldOptions) {
   const { store, level } = o;
   const place = Race.placeOf(o.trackId);
   const P = PLACES[place], track = store.track, { pts, tan } = track, N = pts.length, hw = track.halfWidth;
+  /** A long route has hills, and a road that changes width. On a short circuit all of these are the same everywhere. */
+  const { long, y: Y, half: H } = track, wallAt = (i: number) => track.wall[((i % N) + N) % N] + 1.2;
   const high = level === "high", low = level === "low";
   const rnd = seeded(7 + N);
   const every: Array<(time: number, dt: number) => void> = [];
@@ -120,7 +123,7 @@ export function createWorld(o: WorldOptions) {
     return new THREE.MeshLambertMaterial(rest) as unknown as THREE.MeshStandardMaterial;
   }
 
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, 0.3, 1400);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, 0.3, long ? 2600 : 1400);
   const el = THREE.MathUtils.degToRad(P.sun[0]), az = THREE.MathUtils.degToRad(P.sun[1]);
   const sunDir = new V3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
   const skyMap = sky(P.sky, sunDir, low ? 512 : 1024);
@@ -170,29 +173,54 @@ export function createWorld(o: WorldOptions) {
   /** A spot beside sample i, `side` metres to the driver's right. */
   const beside = (i: number, side: number) => {
     const k = ((i % N) + N) % N, p = pts[k], t = tan[k];
-    return { x: p.x - t.z * side, z: p.z + t.x * side, h: Math.atan2(t.x, t.z) };
+    return { x: p.x - t.z * side, y: Y[k], z: p.z + t.x * side, h: Math.atan2(t.x, t.z), pitch: -Math.atan(track.climb[k]) };
+  };
+  // The road's points sorted into squares, so asking what is near doesn't look at all of them.
+  const CELL = 40, cellOf = new Map<number, number[]>(), cellKey = (a: number, b: number) => (a + 500) * 1000 + b + 500;
+  pts.forEach((p, i) => {
+    const k = cellKey(floor(p.x / CELL), floor(p.z / CELL)), list = cellOf.get(k);
+    if (list) list.push(i);
+    else cellOf.set(k, [i]);
+  });
+  /** The nearest sample and how far it is, metres. Looks no further than `reach`. */
+  const nearest = (x: number, z: number, reach = 1e9): [number, number] => {
+    const cx = floor(x / CELL), cz = floor(z / CELL);
+    let best = -1, m = reach === 1e9 ? 1e18 : reach * reach;
+    for (let ring = 0; ring < 60; ring++) {
+      if (ring > 1 && m <= ((ring - 1) * CELL) ** 2) break;
+      if ((ring - 1) * CELL > reach) break;
+      for (let a = -ring; a <= ring; a++) for (let b = -ring; b <= ring; b += abs(a) === ring ? 1 : max(1, ring * 2)) for (const i of cellOf.get(cellKey(cx + a, cz + b)) ?? []) {
+        const d = (pts[i].x - x) ** 2 + (pts[i].z - z) ** 2;
+        if (d < m) [m, best] = [d, i];
+      }
+    }
+    return [best, Math.sqrt(m)];
   };
   /** Distance to the middle of the nearest road. */
-  const clear = (x: number, z: number) => {
-    let m = 1e9;
-    for (const p of pts) m = min(m, (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z));
-    return Math.sqrt(m);
+  const clear = (x: number, z: number) => nearest(x, z)[1];
+  /** Height of the road under a car, and how it tips the car, near sample `i`. */
+  const under0 = { y: 0, pitch: 0 };
+  const roadUnder = (x: number, z: number, i: number) => {
+    if (!long) return under0;
+    const p = pts[i], t = tan[i], f = max(-1, min(1, ((x - p.x) * t.x + (z - p.z) * t.z) / 2.5)), j = (i + (f < 0 ? -1 : 1) + N) % N, k = abs(f);
+    return { y: Y[i] + (Y[j] - Y[i]) * k, pitch: track.climb[i] + (track.climb[j] - track.climb[i]) * k };
   };
   const corner = smooth(bend.map((c) => (abs(c) > 0.016 ? 1 : 0)), 5).map((v) => v > 0.12);
 
   /** A strip that follows the road. Each point also knows its side, its distance along the lap and the racing line. */
-  function strip(sides: number[], heights: number[], on: (i: number) => boolean = () => true) {
+  function strip(sides: Array<number | ((i: number) => number)>, heights: Array<number | ((i: number) => number)>, on: (i: number) => boolean = () => true) {
+    const at = (v: number | ((i: number) => number), i: number) => (typeof v === "number" ? v : v(i));
     const pos: number[] = [], road: number[] = [], uv: number[] = [], idx: number[] = [], W = sides.length;
     for (let j = 0; j <= N; j++) {
       const i = j % N, p = pts[i], t = tan[i];
-      sides.forEach((s, k) => {
-        const x = p.x - t.z * s, z = p.z + t.x * s;
-        pos.push(x, heights[k], z);
-        road.push(s, (j * track.length) / N, line[i]);
+      sides.forEach((w, k) => {
+        const s = at(w, i), x = p.x - t.z * s, z = p.z + t.x * s;
+        pos.push(x, Y[i] + at(heights[k], i), z);
+        road.push(s, (j * track.length) / N, line[i], H[i]);
         uv.push(x / 2.6, z / 2.6);
       });
     }
-    const flip = sides[0] < sides[W - 1];
+    const flip = at(sides[0], 0) < at(sides[W - 1], 0);
     for (let j = 0; j < N; j++) if (on(j)) for (let k = 0; k < W - 1; k++) {
       const a = j * W + k, q = [a, a + 1, a + W, a + 1, a + W + 1, a + W];
       if (!flip) for (let n = 0; n < 6; n += 3) [q[n], q[n + 1]] = [q[n + 1], q[n]];
@@ -200,7 +228,7 @@ export function createWorld(o: WorldOptions) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute("aR", new THREE.Float32BufferAttribute(road, 3));
+    g.setAttribute("aR", new THREE.Float32BufferAttribute(road, 4));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     g.computeVertexNormals();
@@ -222,12 +250,12 @@ export function createWorld(o: WorldOptions) {
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, shared);
       s.vertexShader = s.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec3 aR; varying vec3 vR; varying vec3 vW;")
+        .replace("#include <common>", "#include <common>\nattribute vec4 aR; varying vec4 vR; varying vec3 vW;")
         .replace("#include <begin_vertex>", "#include <begin_vertex>\nvR = aR; vW = (modelMatrix * vec4(position, 1.)).xyz;");
       s.fragmentShader = s.fragmentShader.replace(
         "#include <common>",
         `#include <common>
-        varying vec3 vR; varying vec3 vW; uniform sampler2D uMir; uniform mat4 uMirM; uniform float uMirOn; uniform sampler2D uNoise;
+        varying vec4 vR; varying vec3 vW; uniform sampler2D uMir; uniform mat4 uMirM; uniform float uMirOn; uniform sampler2D uNoise;
         float vn(vec2 p) { return texture2D(uNoise, p / 32.).r; }
         float vn0(vec2 p) { return textureLod(uNoise, p / 32., 0.).r; }`,
       );
@@ -240,6 +268,15 @@ export function createWorld(o: WorldOptions) {
   const texSize = high ? 512 : 256;
   const asphalt = surface("asphalt", P.road, texSize);
   const L = track.length.toFixed(2), startAt = ((track.start * track.length) / N).toFixed(2);
+  /** What the mirror shows in standing water (`wet`, 0 to 1), and faintly on the damp road round it. */
+  const reflect = mirror
+    ? `if (uMirOn > .5) {
+         vec4 mp = uMirM * vec4(vW, 1.);
+         vec2 mu = mp.xy / mp.w + (vec2(vn(vW.xz * 3.), vn(vW.zx * 3. + 9.)) - .5) * .012 * (6. - wet * 5.);
+         float f = pow(1. - max(0., dot(normalize(cameraPosition - vW), vec3(0, 1, 0))), 4.);
+         outgoingLight = outgoingLight * (1. - wet * .3) + min(texture2D(uMir, mu).rgb, vec3(4.)) * (wet * (.08 + .6 * f) + .10 * f);
+       }`
+    : "";
   const roadMat = painted("road", (P.wet ? std : matt)({ map: asphalt.map, normalMap: low ? null : asphalt.normalMap, roughness: 1, normalScale: new THREE.Vector2(0.34, 0.34), envMapIntensity: P.wet ? 1 : 0.8 }), {
     map_fragment: `
       vec3 spots = texture2D(uNoise, vW.xz * .0028).rgb;
@@ -255,8 +292,8 @@ export function createWorld(o: WorldOptions) {
       // White edge lines, start grid, finish line.
       float sd = mod(vR.y - ${startAt} + ${L} * 1.5, ${L}) - ${L} * .5, fs = fwidth(sd) + .01;
       // Only paint needs this: skip it everywhere else.
-      float worn = side > ${(hw - 1).toFixed(2)} || abs(sd) < 40. ? .72 + .28 * smoothstep(.25, .6, vn0(vW.xz * 2.3)) : 1.;
-      float white = smoothstep(${(hw - 0.85).toFixed(2)} - fw, ${(hw - 0.85).toFixed(2)} + fw, side) * (1. - smoothstep(${(hw - 0.55).toFixed(2)} - fw, ${(hw - 0.55).toFixed(2)} + fw, side)) * worn;
+      float worn = side > vR.w - 1. || abs(sd) < 40. ? .72 + .28 * smoothstep(.25, .6, vn0(vW.xz * 2.3)) : 1.;
+      float white = smoothstep(vR.w - .85 - fw, vR.w - .85 + fw, side) * (1. - smoothstep(vR.w - .55 - fw, vR.w - .55 + fw, side)) * worn;
       if (abs(sd) < 40.) {
         float box = 0.;
         for (int k = 0; k < 4; k++) {
@@ -268,8 +305,8 @@ export function createWorld(o: WorldOptions) {
       }
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .79, .75), white * .92);
       float inS = smoothstep(-1.5 - fs, -1.5 + fs, sd) * (1. - smoothstep(1.5 - fs, 1.5 + fs, sd));
-      float chk = mod(floor((vR.x + 9.) / .75) + floor((sd + 1.5) / .75), 2.);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.025), vec3(.82), chk), inS * step(side, ${(hw - 0.6).toFixed(2)}));
+      float chk = mod(floor((vR.x + vR.w) / .75) + floor((sd + 1.5) / .75), 2.);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.025), vec3(.82), chk), inS * step(side, vR.w - .6));
       ${low && P.wet ? `// Matt shading can't shine, so wet patches are painted with the colour of the sky.
       float pool = smoothstep(.56, .74, big * 1.02) * (1. - .75 * white);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .15, .21), pool * .75);` : ""}`,
@@ -279,16 +316,9 @@ export function createWorld(o: WorldOptions) {
       : `roughnessFactor = .93 - .22 * rub - .2 * white;`,
     normal_fragment_maps: P.wet && !low ? `normal = normalize(mix(normal, nonPerturbedNormal, wet * .96));` : "",
     ...(P.wet ? {} : { lights_fragment_begin: mattSky(0.8) }),
-    opaque_fragment: mirror
-      ? `if (uMirOn > .5) {
-           vec4 mp = uMirM * vec4(vW, 1.);
-           vec2 mu = mp.xy / mp.w + (vec2(vn(vW.xz * 3.), vn(vW.zx * 3. + 9.)) - .5) * .012 * (6. - wet * 5.);
-           float f = pow(1. - max(0., dot(normalize(cameraPosition - vW), vec3(0, 1, 0))), 4.);
-           outgoingLight = outgoingLight * (1. - wet * .3) + min(texture2D(uMir, mu).rgb, vec3(4.)) * (wet * (.08 + .6 * f) + .10 * f);
-         }`
-      : "",
+    opaque_fragment: reflect,
   });
-  const road = new THREE.Mesh(strip([-hw, -4.5, 0, 4.5, hw], [0.02, 0.02, 0.02, 0.02, 0.02]), roadMat);
+  const road = new THREE.Mesh(strip([(i) => -H[i], (i) => -H[i] / 2, 0, (i) => H[i] / 2, (i) => H[i]], [0.02, 0.02, 0.02, 0.02, 0.02], (i) => track.surface[i] === "tar" && !track.tunnels.some((t) => t.kind !== "arch" && i >= t.from && i < t.to)), roadMat);
   road.receiveShadow = true;
   // Drawn from the front backwards: cars and trees, then the road, then the land, then the hills. What is hidden is never painted.
   road.renderOrder = 1;
@@ -302,7 +332,7 @@ export function createWorld(o: WorldOptions) {
     ...(P.wet ? { roughnessmap_fragment: "roughnessFactor = .28;" } : {}),
   });
   for (const s of [1, -1]) {
-    const m = new THREE.Mesh(strip([s * (hw - 0.15), s * (hw + 0.35), s * (hw + 1.15), s * (hw + 1.3)], [0.025, 0.07, 0.14, 0], (i) => corner[i]), kerbMat);
+    const m = new THREE.Mesh(strip([-0.15, 0.35, 1.15, 1.3].map((d) => (i: number) => s * (H[i] + d)), [0.025, 0.07, 0.14, long ? -0.1 : 0], (i) => corner[i] && track.surface[i] === "tar" && track.wall[i] - H[i] > 1.7), kerbMat);
     m.receiveShadow = true;
     m.renderOrder = 1;
     scene.add(m);
@@ -310,11 +340,15 @@ export function createWorld(o: WorldOptions) {
 
   /* ---- ground: flat where cars can go, rolling beyond the barriers ---- */
   const hills = P.ground === "concrete" ? 0 : P.ground === "sand" ? 6 : 3.4;
+  const lay: Land | null = long ? landscape(place as Race.LongPlaceId, track, nearest) : null;
   const landY = (x: number, z: number, d = clear(x, z)) => {
+    if (lay) return lay.height(x, z);
     const k = min(1, max(0, d - 26) / 60);
     return hills ? max(0, (sin(x * 0.021 + 1) * cos(z * 0.026) + 1) * hills * k + k * k * sin(x * 0.06 + z * 0.04) * 1.1) - 0.04 : -0.04;
   };
+  let ground: THREE.Object3D | null = null;
   const soil = surface(P.ground, P.groundTones, texSize);
+  if (!lay) {
   const cells = high ? 130 : low ? 60 : 84, land = new THREE.PlaneGeometry(1500, 1500, cells, cells).rotateX(-PI / 2);
   {
     const p = land.attributes.position, uv = land.attributes.uv, aR = new Float32Array(p.count * 3);
@@ -345,15 +379,19 @@ export function createWorld(o: WorldOptions) {
     ...(P.wet ? {} : { lights_fragment_begin: mattSky(0.7) }),
     ...(P.wet ? { roughnessmap_fragment: "vec2 dampness = texture2D(uNoise, vW.xz * .0025).rg; float gw = smoothstep(.62, .8, dampness.r * .7 + dampness.g * .3); roughnessFactor = mix(.82, .34, gw); diffuseColor.rgb *= 1. - .3 * gw;" } : {}),
   });
-  const ground = new THREE.Mesh(land, landMat);
+  ground = new THREE.Mesh(land, landMat);
   ground.receiveShadow = true;
   ground.renderOrder = 2;
   scene.add(ground);
 
+  }
+
   /* ---- many copies of one thing, in groups by area so the unseen ones are skipped ---- */
   /** Groups with a simpler shape for when they are far away. */
-  const detail: Array<{ near: THREE.Object3D; far: THREE.Object3D; x: number; z: number; reach: number }> = [];
-  function copies(g: THREE.BufferGeometry, m: THREE.Material, items: Item[], opt: { cast?: boolean; receive?: boolean; area?: number; to?: THREE.Object3D; far?: THREE.BufferGeometry } = {}) {
+  const detail: Array<{ near: THREE.Object3D; far: THREE.Object3D | null; x: number; z: number; reach: number; gone: number }> = [];
+  /** On a long route, nothing further than this is drawn, metres: the haze has it. */
+  const VIEW = long ? (low ? 260 : high ? 520 : 320) : 1e9;
+  function copies(g: THREE.BufferGeometry, m: THREE.Material, items: Item[], opt: { cast?: boolean; receive?: boolean; area?: number; to?: THREE.Object3D; far?: THREE.BufferGeometry; /** Drawn this far away, metres. */ view?: number } = {}) {
     const groups = new Map<string, Item[]>();
     for (const t of items) {
       const k = opt.area ? `${floor(t.x / opt.area)},${floor(t.z / opt.area)}` : "";
@@ -376,6 +414,8 @@ export function createWorld(o: WorldOptions) {
       im.computeBoundingSphere();
       im.matrixAutoUpdate = false;
       (opt.to ?? scene).add(im);
+      const gone = (opt.view ?? VIEW) + im.boundingSphere!.radius;
+      if (long && !opt.far && !opt.to) detail.push({ near: im, far: null, x: im.boundingSphere!.center.x, z: im.boundingSphere!.center.z, reach: gone, gone });
       if (opt.far) {
         const far = new THREE.InstancedMesh(opt.far, m, list.length), ball = im.boundingSphere!;
         far.instanceMatrix = im.instanceMatrix;
@@ -385,7 +425,7 @@ export function createWorld(o: WorldOptions) {
         far.matrixAutoUpdate = false;
         far.visible = false;
         (opt.to ?? scene).add(far);
-        detail.push({ near: im, far, x: ball.center.x, z: ball.center.z, reach: ball.radius + (high ? 90 : 42) });
+        detail.push({ near: im, far, x: ball.center.x, z: ball.center.z, reach: ball.radius + (high ? 90 : 42), gone });
       }
     }
   }
@@ -395,18 +435,20 @@ export function createWorld(o: WorldOptions) {
   const WALL = hw + 11.2;
   {
     const rails: Item[] = [], tyres: Item[] = [];
+    const bare = lay?.bare ?? (() => false);
     for (const s of [1, -1]) for (let i = 0; i < N; i++) {
-      const a = beside(i, s * WALL);
+      if (bare(i, s)) continue;
+      const WALL = wallAt(i), a = beside(i, s * WALL);
       if (clear(a.x, a.z) < WALL - 0.6) continue; // another part of the road is too near
-      const b = beside(i + 1, s * WALL), sharp = bend[i] * -s > 0.03;
-      if (!sharp) rails.push({ x: a.x, z: a.z, turn: Math.atan2(b.x - a.x, b.z - a.z), size: [s, 1, hypot(b.x - a.x, b.z - a.z) / 2.5], color: i % 4 === 0 ? "#b23a2a" : i % 4 === 2 ? "#d8d4ca" : "#8f8d88" });
+      const b = beside(i + 1, s * wallAt(i + 1)), sharp = bend[i] * -s > 0.03;
+      if (!sharp) rails.push({ x: a.x, y: a.y, z: a.z, turn: Math.atan2(b.x - a.x, b.z - a.z), tilt: a.pitch, size: [s, 1, hypot(b.x - a.x, b.z - a.z) / 2.5], color: i % 4 === 0 ? "#b23a2a" : i % 4 === 2 ? "#d8d4ca" : "#8f8d88" });
       // Tyre stacks instead of the rail on the outside of sharp corners.
       else for (let k = 0; k < 3; k++) {
         const q = beside(i, s * (WALL + 0.22));
-        tyres.push({ x: q.x + sin(a.h) * (k - 1) * 0.82, z: q.z + cos(a.h) * (k - 1) * 0.82, turn: rnd() * 6, color: (i >> 1) % 4 === 0 ? "#c9c4b8" : "#1c1c1e" });
+        tyres.push({ y: q.y, x: q.x + sin(a.h) * (k - 1) * 0.82, z: q.z + cos(a.h) * (k - 1) * 0.82, turn: rnd() * 6, color: (i >> 1) % 4 === 0 ? "#c9c4b8" : "#1c1c1e" });
       }
     }
-    if (place === "harbour") {
+    if (place === "harbour" || place === "works" || place === "city") {
       const g = new THREE.ExtrudeGeometry(new THREE.Shape(outline([[-0.32, 0], [0.32, 0], [0.26, 0.2], [0.11, 0.42], [0.09, 0.95], [-0.09, 0.95], [-0.11, 0.42], [-0.26, 0.2]])), { depth: 2.42, bevelEnabled: false });
       const m = std({ roughness: 0.6 });
       m.side = THREE.DoubleSide;
@@ -426,8 +468,8 @@ export function createWorld(o: WorldOptions) {
   /* ---- start: a gantry whose lights count down, and a stand full of people ---- */
   const S0 = beside(track.start, 0);
   {
-    const gantry = new THREE.Group(), W = WALL + 0.9, parts: THREE.BufferGeometry[] = [];
-    gantry.position.set(S0.x, 0, S0.z);
+    const gantry = new THREE.Group(), W = wallAt(track.start) + 0.9, parts: THREE.BufferGeometry[] = [];
+    gantry.position.set(S0.x, S0.y, S0.z);
     gantry.rotation.y = S0.h;
     scene.add(gantry);
     for (const s of [1, -1]) {
@@ -466,10 +508,10 @@ export function createWorld(o: WorldOptions) {
     });
   }
   function stand(at: number, side: 1 | -1, wide: number) {
-    const c = beside(at, side * (WALL + 9));
+    const WALL = wallAt(at), c = beside(at, side * (WALL + 9));
     if (clear(c.x, c.z) < WALL + 7) return;
     const g = new THREE.Group(), seats: Item[] = [], people: Item[] = [], parts: THREE.BufferGeometry[] = [];
-    g.position.set(c.x, 0, c.z);
+    g.position.set(c.x, c.y, c.z);
     g.rotation.y = c.h + (side > 0 ? 0 : PI);
     // Turned so that the seats rise away from the road.
     const probe = new V3(1, 0, 0).applyEuler(g.rotation);
@@ -507,9 +549,9 @@ export function createWorld(o: WorldOptions) {
     const spots: Item[][] = [[], [], [], []];
     for (let i = 0, k = 0, last = -99; i < N; i++) {
       if (i - last < 5 || abs(bend[i]) < 0.02) continue;
-      const s = bend[i] > 0 ? -1 : 1, a = beside(i, s * (WALL + 1.4));
-      if (clear(a.x, a.z) < WALL + 0.6) continue;
-      spots[k++ % 4].push({ x: a.x, y: 0.95, z: a.z, turn: a.h + (s * PI) / 2 });
+      const s = bend[i] > 0 ? -1 : 1, WALL = wallAt(i), a = beside(i, s * (WALL + 1.4));
+      if (clear(a.x, a.z) < WALL + 0.6 || lay?.bare(i, s)) continue;
+      spots[k++ % 4].push({ x: a.x, y: a.y + 0.95, z: a.z, turn: a.h + (s * PI) / 2 });
       last = i;
     }
     words.forEach(([text, back, ink], j) => {
@@ -530,8 +572,8 @@ export function createWorld(o: WorldOptions) {
     const on = std({ color: "#12a89c", roughness: 0.7, side: THREE.DoubleSide, emissive: "#0c7d74", emissiveIntensity: P.night ? 0.9 : 0.45 }), off = std({ color: "#cfcabd", roughness: 0.8, side: THREE.DoubleSide });
     track.checkpoints.forEach((i, k) => {
       const flags = [1, -1].map((s) => {
-        const a = beside(i, s * (hw + 2.1)), g = new THREE.Group(), f = new THREE.Mesh(cloth, off), p = new THREE.Mesh(pole, steel);
-        g.position.set(a.x, 0, a.z);
+        const a = beside(i, s * min(H[i] + 2.1, track.wall[i] - 0.1)), g = new THREE.Group(), f = new THREE.Mesh(cloth, off), p = new THREE.Mesh(pole, steel);
+        g.position.set(a.x, a.y, a.z);
         g.rotation.y = a.h + (s > 0 ? PI : 0);
         f.castShadow = p.castShadow = !low;
         g.add(f, p);
@@ -553,8 +595,8 @@ export function createWorld(o: WorldOptions) {
     const arrow = new THREE.ShapeGeometry(new THREE.Shape(outline([[-2.4, -0.9], [0, 0.7], [2.4, -0.9], [2.4, 0.3], [0, 1.9], [-2.4, 0.3]]))).rotateX(PI / 2);
     for (const pad of track.pads) {
       const a = beside(pad.idx, pad.side), g = new THREE.Group();
-      g.position.set(a.x, 0.045, a.z);
-      g.rotation.y = a.h;
+      g.position.set(a.x, a.y + 0.045, a.z);
+      g.rotation.set(a.pitch, a.h, 0, "YXZ");
       scene.add(g);
       const mats = [-2.4, 0, 2.4].map((z) => {
         const m = std({ color: "#f2a413", roughness: 0.55, emissive: "#ff9a10", emissiveIntensity: 0.4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -831,16 +873,16 @@ export function createWorld(o: WorldOptions) {
   /* ---- grass close to the road, shrinking away with distance ---- */
   const tufts = new THREE.Group();
   scene.add(tufts);
-  if (!low && place !== "harbour") {
-    const items: Item[] = [], want = place === "dunes" ? (high ? 3000 : 1300) : high ? 15000 : 5000;
+  if (!low && (place === "meadow" || place === "dunes" || lay?.grass)) {
+    const items: Item[] = [], want = place === "dunes" ? (high ? 3000 : 1300) : (high ? 15000 : 5000) * (long ? 2 : 1);
     for (let k = 0; k < want; k++) {
-      const p = beside((rnd() * N) | 0, (rnd() < 0.5 ? 1 : -1) * (hw + 1.9 + rnd() ** 1.5 * 17)), x = p.x + (rnd() - 0.5) * 2.4, z = p.z + (rnd() - 0.5) * 2.4;
-      if (k % 4 === 0 && clear(x, z) < hw + 1.7) continue;
-      items.push({ x, y: -0.05, z, turn: rnd() * 6.28, size: [0.7 + rnd() * 0.6, 0.35 + rnd() * 0.7, 1], color: new THREE.Color().setHSL(0.2 + rnd() * 0.06, 0.25, 0.62 + rnd() * 0.36) });
+      const at = (rnd() * N) | 0, p = beside(at, (rnd() < 0.5 ? 1 : -1) * (H[at] + 1.9 + rnd() ** 1.5 * 17)), x = p.x + (rnd() - 0.5) * 2.4, z = p.z + (rnd() - 0.5) * 2.4;
+      if (long ? !lay!.grass!(x, z, at) : k % 4 === 0 && clear(x, z) < hw + 1.7) continue;
+      items.push({ x, y: long ? landY(x, z) - 0.05 : -0.05, z, turn: rnd() * 6.28, size: [0.7 + rnd() * 0.6, 0.35 + rnd() * 0.7, 1], color: new THREE.Color().setHSL(0.2 + rnd() * 0.06, 0.25, 0.62 + rnd() * 0.36) });
     }
     const one = new THREE.PlaneGeometry(0.95, 0.6).translate(0, 0.3, 0), g = join([one, one.clone().rotateY(1.05), one.clone().rotateY(2.1)]);
     g.attributes.normal.array.forEach((_, i, all) => ((all as Float32Array)[i] = i % 3 === 1 ? 1 : 0)); // lit like the ground it grows on
-    const m = matt({ map: blades(place === "meadow" ? ["#5b7a31", "#729142", "#89a650", "#9baa5b"] : ["#a89258", "#c0a868", "#93824e"]), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
+    const m = matt({ map: blades(place !== "dunes" ? ["#5b7a31", "#729142", "#89a650", "#9baa5b"] : ["#a89258", "#c0a868", "#93824e"]), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
     m.customProgramCacheKey = () => `tuft-${level}`;
     m.onBeforeCompile = (s) => {
       s.uniforms.uT = shared.uT;
@@ -852,10 +894,12 @@ export function createWorld(o: WorldOptions) {
       s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);").replace("#include <lights_fragment_begin>", `#include <lights_fragment_begin>\n${mattSky(1)}`);
     };
     copies(g, m, items, { area: 42, to: tufts });
+    // On a long route most of the grass is out of sight.
+    if (long) for (const x of tufts.children as THREE.InstancedMesh[]) detail.push({ near: x, far: null, x: x.boundingSphere!.center.x, z: x.boundingSphere!.center.z, reach: 130, gone: 130 });
   }
 
   /* ---- far hills, each row paler than the one before ---- */
-  if (place !== "harbour")
+  if (!long && place !== "harbour")
     [[330, 34], [480, 62], [680, 105]].forEach(([rad, h], j) => {
       const g = new THREE.CylinderGeometry(rad, rad * 0.86, 1, low ? 90 : 180, 5, true), p = g.attributes.position, ph = j * 7.1;
       for (let i = 0; i < p.count; i++) {
@@ -878,6 +922,13 @@ export function createWorld(o: WorldOptions) {
     });
     const flat = Math.atan2(sunDir.x, sunDir.z);
     copies(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), ray, spots(40, WALL + 3, 60, 9).map((t) => ({ x: t.x - sunDir.x * 7, y: t.y, z: t.z - sunDir.z * 7, turn: flat, tilt: PI / 2 - el, size: [0.8 + rnd() * 1.6, 13 + rnd() * 5, 1] })), { receive: false });
+  }
+
+  /** What the mirror leaves out: the ground itself. */
+  const flats: THREE.Object3D[] = ground ? [road, ground] : [road];
+  if (lay) {
+    const kit: Kit = { scene, place: place as Race.LongPlaceId, P, track, level, lay, rnd, every, copies, beside, clear, nearest, strip, wallAt, corner, bend, std, matt, painted, leafy, crown, steel, soil, spot, shared, sunDir, calm: o.calm, S0, road: asphalt, mattSky, VIEW, reflect };
+    flats.push(...dress(kit));
   }
 
   /* ---- cars ---- */
@@ -905,8 +956,9 @@ export function createWorld(o: WorldOptions) {
     braking: number;
     due: number;
     ghost: boolean;
-    /** The nearest track sample. */
+    /** The nearest track sample, and the height of the road there. */
     near: number;
+    y: number;
     wheelSet: Wheels;
     /** How hard the car was just knocked, and which way. It dies away quickly. */
     knock: number;
@@ -947,7 +999,7 @@ export function createWorld(o: WorldOptions) {
     c.body.add(flames, spark);
     c.group.visible = false;
     scene.add(c.group);
-    return { ...c, id: r.id, ghost: !!r.ghost, near: track.start, wheelSet: r.ghost ? ghostWheels! : wheels, knock: 0, first: r.ghost ? 0 : i * 4, flames, spark, roll: 0, steer: 0, slide: 0, lastH: NaN, lastV: 0, braking: 0, due: 0, mark: null };
+    return { ...c, id: r.id, ghost: !!r.ghost, near: track.start, y: 0, wheelSet: r.ghost ? ghostWheels! : wheels, knock: 0, first: r.ghost ? 0 : i * 4, flames, spark, roll: 0, steer: 0, slide: 0, lastH: NaN, lastV: 0, braking: 0, due: 0, mark: null };
   });
   // A wheel nobody uses (the ghost has its own) stays out of sight.
   for (let i = 0; i < cars.length * 4; i++) wheels.hide(i);
@@ -989,7 +1041,7 @@ export function createWorld(o: WorldOptions) {
 
   /* ---- sparks where metal meets metal: one draw call ---- */
   const BITS = low ? 40 : 90;
-  const bits = Array.from({ length: BITS }, () => ({ x: 0, y: -60, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1 }));
+  const bits = Array.from({ length: BITS }, () => ({ x: 0, y: -60, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1, floor: 0 }));
   let nextBit = 0;
   const bitGeo = new THREE.InstancedBufferGeometry();
   bitGeo.setAttribute("position", new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -1015,7 +1067,7 @@ export function createWorld(o: WorldOptions) {
   function strike(x: number, y: number, z: number, vx: number, vz: number, n: number, hard: number) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * PI * 2, s = (2 + Math.random() * 7) * (0.5 + hard);
-      Object.assign(bits[nextBit++ % BITS], { x, y, z, vx: vx * 0.8 + sin(a) * s, vy: 2 + Math.random() * 5 * (0.5 + hard), vz: vz * 0.8 + cos(a) * s, age: 0, life: 0.3 + Math.random() * 0.4 });
+      Object.assign(bits[nextBit++ % BITS], { x, y, z, floor: y - 0.6, vx: vx * 0.8 + sin(a) * s, vy: 2 + Math.random() * 5 * (0.5 + hard), vz: vz * 0.8 + cos(a) * s, age: 0, life: 0.3 + Math.random() * 0.4 });
     }
   }
   function moveBits(dt: number) {
@@ -1032,8 +1084,8 @@ export function createWorld(o: WorldOptions) {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.z += b.vz * dt;
-      if (b.y < 0.04) {
-        b.y = 0.04;
+      if (b.y < b.floor) {
+        b.y = b.floor;
         b.vy *= -0.4;
       }
       const tail = 0.04;
@@ -1111,8 +1163,9 @@ export function createWorld(o: WorldOptions) {
       const a = store.pose(h.a), b = store.pose(h.b);
       if (!a || !b) continue;
       const hard = min(1, h.v / 14), x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
-      strike(x, 0.7, z, (sin(a.h) * a.v + sin(b.h) * b.v) / 2, (cos(a.h) * a.v + cos(b.h) * b.v) / 2, Math.round((low ? 5 : 8) + hard * (low ? 9 : 20)), hard);
-      flash.position.set(x, 0.8, z);
+      const y = cars.find((k) => k.id === h.a)?.y ?? 0;
+      strike(x, y + 0.7, z, (sin(a.h) * a.v + sin(b.h) * b.v) / 2, (cos(a.h) * a.v + cos(b.h) * b.v) / 2, Math.round((low ? 5 : 8) + hard * (low ? 9 : 20)), hard);
+      flash.position.set(x, y + 0.8, z);
       flashAge = 0;
       flashBig = 1.1 + hard * 1.6;
       for (const [id, p, q] of [[h.a, a, b], [h.b, b, a]] as const) {
@@ -1134,8 +1187,12 @@ export function createWorld(o: WorldOptions) {
         continue;
       }
       const fast = min(1, abs(p.v) / 20);
-      c.group.position.set(p.x, 0, p.z);
-      c.group.rotation.y = p.h;
+      c.near = Race.nearestIndex(track, p.x, p.z, c.near, 20);
+      if (long && hypot(p.x - pts[c.near].x, p.z - pts[c.near].z) > 60) c.near = nearest(p.x, p.z)[0]; // put back somewhere else
+      const on = roadUnder(p.x, p.z, c.near), along = sin(p.h) * tan[c.near].x + cos(p.h) * tan[c.near].z, across = cos(p.h) * tan[c.near].x - sin(p.h) * tan[c.near].z;
+      c.y = on.y;
+      c.group.position.set(p.x, on.y, p.z);
+      c.group.rotation.set(-Math.atan(on.pitch * along), p.h, Math.atan(on.pitch * across), "YXZ");
       c.roll += (p.v / 0.345) * dt;
       // The front wheels follow the turn, and brake lights come on when the car slows down.
       if (dt > 0 && !Number.isNaN(c.lastH)) {
@@ -1164,9 +1221,8 @@ export function createWorld(o: WorldOptions) {
       }
       // Along the barrier: sparks from the side that touches.
       if (abs(p.v) > 5) {
-        const at = Race.nearestIndex(track, p.x, p.z, c.near, 20), t = tan[at], off = (p.x - pts[at].x) * -t.z + (p.z - pts[at].z) * t.x;
-        c.near = at;
-        if (abs(off) > hw + Race.VERGE - 0.3 && Math.random() < dt * 40) strike(p.x - t.z * Math.sign(off) * 0.9, 0.5, p.z + t.x * Math.sign(off) * 0.9, sin(p.h) * p.v, cos(p.h) * p.v, 2, 0.25);
+        const at = c.near, t = tan[at], off = (p.x - pts[at].x) * -t.z + (p.z - pts[at].z) * t.x;
+        if (abs(off) > track.wall[at] - 0.3 && Math.random() < dt * 40) strike(p.x - t.z * Math.sign(off) * 0.9, c.y + 0.5, p.z + t.x * Math.sign(off) * 0.9, sin(p.h) * p.v, cos(p.h) * p.v, 2, 0.25);
       }
       c.flames.visible = p.boost > 0;
       if (p.boost > 0) c.flames.scale.set(1, 1, 0.8 + Math.random() * 0.7);
@@ -1185,7 +1241,7 @@ export function createWorld(o: WorldOptions) {
           if (hypot(at[0][0] - c.mark[0][0], at[0][1] - c.mark[0][1]) > 0.6) {
             at.forEach(([x, z], i) => {
               const [a, b] = c.mark![i], d = hypot(x - a, z - b);
-              markM.compose(markAt.set((x + a) / 2, 0.03, (z + b) / 2), markQ.setFromAxisAngle(UP, Math.atan2(x - a, z - b)), markSize.set(1, 1, d + 0.04));
+              markM.compose(markAt.set((x + a) / 2, c.y + 0.03, (z + b) / 2), markQ.setFromAxisAngle(UP, Math.atan2(x - a, z - b)), markSize.set(1, 1, d + 0.04));
               marks.setMatrixAt(nextMark++ % MARKS, markM);
             });
             marks.instanceMatrix.needsUpdate = true;
@@ -1195,13 +1251,13 @@ export function createWorld(o: WorldOptions) {
       }
       // What the tyres throw up.
       c.due -= dt;
-      const drift = charge > 0.08, loose = p.v > 14 && (P.wet || place === "dunes");
+      const drift = charge > 0.08, loose = p.v > 14 && (P.wet || place === "dunes" || track.surface[c.near] === "dirt" || track.surface[c.near] === "sand");
       if ((drift || loose) && c.due <= 0) {
         c.due = drift ? 0.035 : 0.07;
         const s = sin(p.h), k = cos(p.h);
         for (const side of drift ? [0.8, -0.8] : [Math.random() < 0.5 ? 0.8 : -0.8]) {
           const q = smoke[nextPuff++ % PUFFS], back = 1.5 + Math.random() * 0.8, off = side + (Math.random() - 0.5) * 0.5;
-          Object.assign(q, { x: p.x + k * off - s * back, y: 0.2 + Math.random() * 0.2, z: p.z - s * off - k * back, vx: s * p.v * 0.2, vz: k * p.v * 0.2, age: 0, life: drift ? 0.9 : 0.6, big: drift ? 1 : 0.45, dark: drift ? 0.32 : 0.16, turn: Math.random() * 6 });
+          Object.assign(q, { x: p.x + k * off - s * back, y: c.y + 0.2 + Math.random() * 0.2, z: p.z - s * off - k * back, vx: s * p.v * 0.2, vz: k * p.v * 0.2, age: 0, life: drift ? 0.9 : 0.6, big: drift ? 1 : 0.45, dark: drift ? 0.32 : 0.16, turn: Math.random() * 6 });
         }
       }
     }
@@ -1259,20 +1315,22 @@ export function createWorld(o: WorldOptions) {
     const id = watched(), p = id ? store.pose(id) : null, car = cars.find((c) => c.id === id);
     if (p && car) {
       const fx = sin(p.h), fz = cos(p.h), fast = min(1, abs(p.v) / Race.PHYS.maxSpeed), back = 8.2 + fast * 1.8;
-      wantEye.set(p.x - fx * back, 3.3 + fast * 0.35, p.z - fz * back);
-      wantAim.set(p.x + fx * 6, 1.1, p.z + fz * 6);
+      // Behind on a hill means lower or higher: follow the road under the camera and under what it looks at.
+      const g = car.y, tip = long ? track.climb[car.near] * (fx * tan[car.near].x + fz * tan[car.near].z) : 0, gBack = g - tip * back * 0.75, gFore = long ? Y[(car.near + (fx * tan[car.near].x + fz * tan[car.near].z > 0 ? 3 : N - 3)) % N] : 0;
+      wantEye.set(p.x - fx * back, gBack + 3.3 + fast * 0.35, p.z - fz * back);
+      wantAim.set(p.x + fx * 6, gFore + 1.1, p.z + fz * 6);
       if (!o.calm) {
         // Look a little way into the next bend, dip when braking.
         spotAt = Race.nearestIndex(track, p.x, p.z, spotAt, 30);
         const ahead = tan[(spotAt + 11) % N], into = max(-0.7, min(0.7, angleDiff(Math.atan2(ahead.x, ahead.z), p.h))) * fast * 0.26;
-        wantAim.set(p.x + sin(p.h + into) * 6, 1.1 - car.braking * 0.28 * fast, p.z + cos(p.h + into) * 6);
+        wantAim.set(p.x + sin(p.h + into) * 6, gFore + 1.1 - car.braking * 0.28 * fast, p.z + cos(p.h + into) * 6);
         wantEye.y -= car.braking * 0.3 * fast;
         // Finished: go slowly round to the front of the car.
         if (o.over()) {
           round += dt;
           const e = min(1, round / 5), a = p.h + PI + e * e * (3 - 2 * e) * 2.5;
-          wantEye.set(p.x + sin(a) * 7, 2.1, p.z + cos(a) * 7);
-          wantAim.set(p.x, 0.7, p.z);
+          wantEye.set(p.x + sin(a) * 7, g + 2.1, p.z + cos(a) * 7);
+          wantAim.set(p.x, g + 0.7, p.z);
         }
       }
       eye.lerp(wantEye, started ? 1 - Math.exp(-dt * 6) : 1);
@@ -1293,8 +1351,8 @@ export function createWorld(o: WorldOptions) {
         wispMat.opacity += (tow * 0.5 - wispMat.opacity) * min(1, dt * 6);
         wisps.visible = wispMat.opacity > 0.01;
         if (wisps.visible) {
-          wisps.position.set(p.x, 0, p.z);
-          wisps.rotation.y = p.h;
+          wisps.position.copy(car.group.position);
+          wisps.rotation.copy(car.group.rotation);
           wisp.forEach((w, i) => {
             w.at = (w.at + dt * w.speed) % 1;
             wisps.setMatrixAt(i, markM.makeScale(1, 1, w.long).setPosition(w.x, w.y, 5.5 - w.at * 11));
@@ -1308,20 +1366,23 @@ export function createWorld(o: WorldOptions) {
         cam.fov += (fov - cam.fov) * min(1, dt * 5);
         cam.updateProjectionMatrix();
       }
-      sun.target.position.set(p.x + fx * 14, 0, p.z + fz * 14);
+      sun.target.position.set(p.x + fx * 14, g, p.z + fz * 14);
     } else if (!started) {
       // Nobody on the track yet: look at the start.
       const a = beside(track.start - 12, 0);
-      cam.position.set(a.x, 5, a.z);
-      cam.lookAt(S0.x, 2, S0.z);
-      sun.target.position.set(S0.x, 0, S0.z);
+      cam.position.set(a.x, a.y + 5, a.z);
+      cam.lookAt(S0.x, S0.y + 2, S0.z);
+      sun.target.position.set(S0.x, S0.y, S0.z);
     }
     sun.position.copy(sun.target.position).addScaledVector(sunDir, 120);
   }
 
   function draw() {
     gl.info.reset();
-    if (mirror?.on) {
+    // The mirror lies at street level, so it means nothing down in an underpass.
+    const level0 = !long || cam.position.y > 2.2;
+    if (mirror?.on) shared.uMirOn.value = level0 ? 1 : 0;
+    if (mirror?.on && level0) {
       const m = mirror.cam;
       m.copy(cam, false);
       m.position.set(cam.position.x, -cam.position.y, cam.position.z);
@@ -1330,14 +1391,14 @@ export function createWorld(o: WorldOptions) {
       m.updateMatrixWorld();
       m.projectionMatrix.copy(cam.projectionMatrix);
       mirror.at.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(m.projectionMatrix).multiply(m.matrixWorldInverse);
-      road.visible = ground.visible = false;
+      for (const g of flats) g.visible = false;
       gl.shadowMap.autoUpdate = false;
       gl.setRenderTarget(mirror.to);
       gl.clear();
       gl.render(scene, m);
       gl.setRenderTarget(null);
       gl.shadowMap.autoUpdate = true;
-      road.visible = ground.visible = true;
+      for (const g of flats) g.visible = true;
     }
     if (comp) comp.render();
     else gl.render(scene, cam);
@@ -1402,7 +1463,12 @@ export function createWorld(o: WorldOptions) {
     canvas,
     level,
     scene,
-    lighten,
+    /** A new size empties the canvas, so it is filled again at once: no blank picture in between. */
+    lighten() {
+      if (!lighten()) return false;
+      draw();
+      return true;
+    },
     tune,
     prepare,
     /** Draw one picture, `dt` seconds after the last. */
@@ -1410,9 +1476,9 @@ export function createWorld(o: WorldOptions) {
       time += dt;
       if (pictures++ % 12 === 0)
         for (const d of detail) {
-          const near = hypot(d.x - cam.position.x, d.z - cam.position.z) < d.reach;
-          d.near.visible = near;
-          d.far.visible = !near;
+          const away = hypot(d.x - cam.position.x, d.z - cam.position.z), near = away < d.reach;
+          d.near.visible = near && away < d.gone;
+          if (d.far) d.far.visible = !near && away < d.gone;
         }
       if (!o.calm) shared.uT.value = time;
       for (const f of every) f(time, dt);

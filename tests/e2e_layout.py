@@ -85,7 +85,7 @@ with sync_playwright() as p:
 
     def person(w=390, h=844, dark=False):
         c = b.new_context(viewport={"width": w, "height": h}, is_mobile=w < 700, has_touch=w < 700)
-        c.add_init_script("try{localStorage.setItem('toli.steer','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
+        c.add_init_script("try{localStorage.setItem('toli.steerBy','buttons')}catch(e){}")  # these checks press the on-screen buttons; tilting and sliding are in e2e_phone_controls.py
         if dark:  # the site is light unless dark was chosen in its settings
             c.add_init_script("try { localStorage.setItem('toli.theme', 'dark') } catch (e) {}")
         return c.new_page()
@@ -224,6 +224,7 @@ with sync_playwright() as p:
             pg.wait_for_selector("[data-testid=room-code]", timeout=15000)
             pg.locator("[data-testid=add-bot]").locator("visible=true").first.click(); pg.wait_for_timeout(400)
             pg.locator("[data-testid=start]").locator("visible=true").first.click()
+            pg.set_viewport_size({"width": 844, "height": 390})  # a phone races sideways
             pg.get_by_text("GAS", exact=True).wait_for(timeout=25000)
             gas = pg.evaluate(CONTRAST, "[aria-label=Accelerate] span"); assert gas, "GAS label not found"
             out.append(f"{mode} GAS {gas[0]['ratio']}"); low += [x for x in gas if x["ratio"] < 4.5]

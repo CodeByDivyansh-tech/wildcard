@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { BOT_PACE, PHYS, PLACE_IDS, TRACK, TRACKS, TRACK_IDS, botInput, gridSlot, isReversed, passingLine, placeOf, sanitizeInput, snap, standings, stepCar, unsnap, updateTows, type Car } from "./race";
+import { BOT_PACE, PHYS, PLACE_IDS, TRACK, TRACKS, TRACK_IDS, botInput, gridSlot, isLong, isReversed, passingLine, placeOf, sanitizeInput, snap, standings, stepCar, unsnap, updateTows, type Car } from "./race";
 
 const DT = 1 / 30;
+/** Open ground: a road this wide everywhere, metres each side. */
+const wide = (m: number) => ({ halfWidth: m, half: TRACK.half.map(() => m), wall: TRACK.wall.map(() => m + 11) });
 
 describe("Kerb Rush track and physics", () => {
   it("builds a closed track with evenly spaced samples and ordered checkpoints", () => {
@@ -14,10 +16,11 @@ describe("Kerb Rush track and physics", () => {
     expect(TRACK.checkpoints).toHaveLength(5);
   });
 
-  it("has three circuits, each in both directions, that never cross or touch themselves, each with three boost pads on the straights", () => {
-    expect(TRACK_IDS).toHaveLength(6);
-    expect(new Set(TRACK_IDS.map(placeOf)).size).toBe(3);
-    for (const id of TRACK_IDS) {
+  it("has three short circuits, each in both directions, that never cross or touch themselves, each with three boost pads on the straights", () => {
+    const short = TRACK_IDS.filter((id) => !isLong(id));
+    expect(short).toHaveLength(6);
+    expect(new Set(short.map(placeOf)).size).toBe(3);
+    for (const id of short) {
       const { pts, pads, checkpoints } = TRACKS[id];
       const N = pts.length;
       expect(checkpoints).toHaveLength(5);
@@ -29,7 +32,7 @@ describe("Kerb Rush track and physics", () => {
 
   it("a drift charges in a corner and pays out as a boost; a short one gives nothing", () => {
     const car = { ...gridSlot(0), v: 36 };
-    const flat = { ...TRACK, halfWidth: 900 }; // open ground, so only the drift matters
+    const flat = { ...TRACK, ...wide(900) }; // open ground, so only the drift matters
     for (let i = 0; i < 12; i++) stepCar(car, { t: 1, b: 0, s: 1, d: 1 }, DT, flat);
     expect(Math.abs(car.charge)).toBeGreaterThan(PHYS.chargeMin);
     stepCar(car, { t: 1, b: 0, s: 0, d: 0 }, DT, flat);
@@ -46,7 +49,7 @@ describe("Kerb Rush track and physics", () => {
   });
 
   it("steering right goes to the driver's right, and left to the left, at any heading", () => {
-    const flat = { ...TRACK, halfWidth: 9000, pads: [] };
+    const flat = { ...TRACK, ...wide(9000), pads: [] };
     for (const h of [0, 1, 2, 3, -1, -2])
       for (const [s, d] of [[1, 0], [-1, 0], [1, 1], [-1, 1]] as const) {
         const car = { ...gridSlot(0), h, v: 25 };
@@ -60,7 +63,7 @@ describe("Kerb Rush track and physics", () => {
   });
 
   it("weaving down a straight to farm boosts is no faster than just driving", () => {
-    const flat = { ...TRACK, halfWidth: 9000, pads: [] };
+    const flat = { ...TRACK, ...wide(9000), pads: [] };
     const run = (weave: boolean) => {
       const car = { ...gridSlot(0), v: 28 };
       const [x, z, h] = [car.x, car.z, car.h];
@@ -94,16 +97,16 @@ describe("Kerb Rush track and physics", () => {
       const track = TRACKS[id];
       const times: Record<string, number> = {};
       for (const level of ["easy", "medium", "hard"] as const) {
-        const car = gridSlot(0, track);
+        const car = gridSlot(0, track), laps = isLong(id) ? 1 : 2;
         let t = 0;
-        while (car.lap < 2 && t < 240) {
+        while (car.lap < laps && t < 240) {
           stepCar(car, botInput(car, level, track), DT, track, 40 * BOT_PACE[level]);
           t += DT;
         }
-        expect(car.lap).toBe(2);
+        expect(car.lap).toBe(laps);
         times[level] = t;
       }
-      console.log(id, "two-lap times (s):", Object.fromEntries(Object.entries(times).map(([k, v]) => [k, v.toFixed(1)])));
+      console.log(id, "times (s):", Object.fromEntries(Object.entries(times).map(([k, v]) => [k, v.toFixed(1)])));
       expect(times.hard).toBeLessThan(times.medium);
       expect(times.medium).toBeLessThan(times.easy);
     }
@@ -139,7 +142,7 @@ describe("Kerb Rush track and physics", () => {
   });
 
   it("a slipstream pulls after a second close behind, not from the side, and stops soon after", () => {
-    const flat = { ...TRACK, halfWidth: 9000, pads: [] };
+    const flat = { ...TRACK, ...wide(9000), pads: [] };
     const drive = (gap: number, side: number, seconds: number) => {
       const front: Car = { ...gridSlot(0), h: 0, x: 0, z: gap, v: 36 }, back: Car = { ...gridSlot(0), h: 0, x: side, z: 0, v: 36 };
       for (let i = 0; i < seconds * 30; i++) {
