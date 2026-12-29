@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as G from "@toli/shared/games/golf";
 import { Button } from "../../design/Button";
 import { saveBest, useArcade } from "../../lib/arcadeStore";
@@ -8,6 +8,10 @@ import { sfx } from "../../lib/sound";
 import type { ArcadeProps } from "./types";
 import { FitBox, StageButton, StageCard } from "../../design/GameShell";
 import { useMedia } from "../../lib/useMedia";
+import { useCalmMotion } from "../../lib/motion";
+import { hasWebGL } from "../../three/support";
+import { autoLevel, drawsInSoftware } from "../race/scene/quality";
+import type { GolfWorld } from "./golf/world";
 
 const M = 14; // canvas margin around the course
 
@@ -34,6 +38,8 @@ function keepCourse(n: number) {
   }
 }
 
+const spent = new WeakSet<HTMLCanvasElement>();
+
 /** The ball between two points of its path. */
 function along(path: Array<[number, number]>, i: number): [number, number] {
   const k = Math.min(Math.floor(i), path.length - 1);
@@ -42,12 +48,20 @@ function along(path: Array<[number, number]>, i: number): [number, number] {
 }
 
 /**
- * Mini Golf. Drag back from the ball like a slingshot and let go; or use the
+ * Mini Golf, in 3D where the device can (a flat drawing of the same course
+ * where it can't). Drag back from the ball like a slingshot and let go; or use the
  * sliders. Every shot is rolled by the shared physics, and a challenge sends
  * the list of shots for the server to roll again.
  */
 export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
-  const { lowData } = useSettings();
+  const { lowData, graphics } = useSettings();
+  const calm = useCalmMotion(), calmRef = useRef(calm);
+  calmRef.current = calm;
+  const [failed3D, setFailed3D] = useState(false);
+  const in3D = !lowData && !failed3D && hasWebGL();
+  const world = useRef<GolfWorld | null>(null);
+  const [turn, setTurn] = useState(0);
+  const [shown, setShown] = useState(-1); // which hole is standing in the 3D picture
   const [course, setCourse] = useState(() => (spec ? 0 : lastCourse()));
   const holes = spec?.holes ?? G.COURSES[course].holes;
   const bestKey = course === 0 ? "golf" : `golf:${course + 1}`; // the first course keeps the old records
@@ -64,10 +78,12 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
   const [fine, setFine] = useState(false);
   const wide = useMedia("(min-width: 768px)");
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [cv, setCv] = useState<HTMLCanvasElement | null>(null); // the picture appears once its box has been measured
   const anim = useRef<{ path: Array<[number, number]>; i: number } | null>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const hole = G.HOLES[holes[hi]];
   const strokes = shots[hi].length;
+  const waiting = in3D && shown !== holes[hi];
   const best = useArcade().best[bestKey];
   const scores = shots.map((s, i) => (i < hi || (i === hi && holeDone) ? (i === hi ? holeDone!.strokes : Math.min(G.MAX_STROKES, s.length)) : null));
   const total = (holeDone || finished ? scores : scores.slice(0, hi)).reduce<number>((a, b) => a + (b ?? 0), 0);
@@ -91,7 +107,7 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
   }, [now]);
 
   const shoot = () => {
-    if (rolling || holeDone || finished || sent) return;
+    if (rolling || holeDone || finished || sent || waiting) return;
     const shot = { dx: Math.round(aim.dx * 1e4) / 1e4, dy: Math.round(aim.dy * 1e4) / 1e4, power: Math.round(aim.power * 1e4) / 1e4 };
     const r = G.roll(hole, ball, shot, 2);
     const next = shots.map((s, i) => (i === hi ? [...s, shot] : s));
@@ -107,6 +123,7 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
         setHoleDone({ strokes: r.holed ? n : G.MAX_STROKES, holed: r.holed });
       }
     };
+    world.current?.strike();
     if (lowData) return end();
     setRolling(true);
     anim.current = { path: r.path, i: 0 };
@@ -150,8 +167,66 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
     setIsBest(false);
   };
 
-  /* ---------- drawing ---------- */
+  /* ---------- the 3D picture ---------- */
+  const live = useRef({ ball, aim, holeDone, finished, sent });
+  live.current = { ball, aim, holeDone, finished, sent };
+  const index = holes[hi], sign = String(hi + 1);
+  const want = useRef({ index, sign });
+  want.current = { index, sign };
   useEffect(() => {
+    // A canvas can hold one 3D picture in its life: after that a new one takes its place.
+    if (!in3D || !cv || spent.has(cv)) return;
+    spent.add(cv);
+    let raf = 0, off = false, made: GolfWorld | null = null;
+    const fail = () => { if (!off) setFailed3D(true); };
+    // On a poor connection the flat drawing is better than waiting, above all when the clock is running.
+    const late = setTimeout(() => { if (!world.current) fail(); }, mode === "challenge" ? 7000 : 20000);
+    const size = () => made?.resize(cv.clientWidth, cv.clientHeight);
+    const ro = new ResizeObserver(size);
+    ro.observe(cv);
+    import("./golf/world")
+      .then((m) => (off ? null : m.createGolfWorld(cv, { level: graphics === "auto" ? autoLevel() : graphics, calm: () => calmRef.current, software: drawsInSoftware(), onLost: fail })))
+      .then(async (w) => {
+        if (!w) return;
+        if (off) return w.dispose();
+        made = w;
+        size();
+        const first = want.current.index;
+        await w.setHole(first, want.current.sign);
+        if (off) return;
+        clearTimeout(late);
+        world.current = w;
+        setShown(first);
+        const loop = (t: number) => {
+          raf = requestAnimationFrame(loop);
+          const s = live.current, a = anim.current, over = !!s.holeDone || s.finished || s.sent;
+          w.frame({ ball: a ? along(a.path, a.i) : [s.ball.x, s.ball.y], rolling: !!a, holed: !a && !!s.holeDone?.holed, aim: a || over ? null : s.aim }, t);
+        };
+        raf = requestAnimationFrame(loop);
+      })
+      .catch(fail);
+    return () => {
+      off = true;
+      clearTimeout(late);
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      world.current = null;
+      made?.dispose();
+      setShown(-1);
+      setTurn((n) => n + 1);
+    };
+  }, [cv, in3D, graphics, mode]);
+  useEffect(() => {
+    const w = world.current;
+    if (!w || shown === index) return;
+    let off = false;
+    w.setHole(index, sign).then(() => !off && setShown(index)).catch(() => !off && setFailed3D(true));
+    return () => { off = true; };
+  }, [index, sign, shown]);
+
+  /* ---------- the flat drawing ---------- */
+  useEffect(() => {
+    if (in3D) return;
     let raf = 0;
     const draw = () => {
       const cv = canvas.current;
@@ -261,14 +336,19 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [hole, ball, aim, holeDone, finished]);
+  }, [in3D, hole, ball, aim, holeDone, finished]);
 
+  const take = useCallback((el: HTMLCanvasElement | null) => {
+    canvas.current = el;
+    setCv(el);
+  }, []);
   const toCourse = (e: React.PointerEvent) => {
     const r = canvas.current!.getBoundingClientRect();
+    if (world.current) return world.current.at((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
     return { x: ((e.clientX - r.left) / r.width) * (G.W + 2 * M) - M, y: ((e.clientY - r.top) / r.height) * (G.H + 2 * M) - M };
   };
   const onDown = (e: React.PointerEvent) => {
-    if (rolling || holeDone || finished) return;
+    if (rolling || holeDone || finished || waiting) return;
     drag.current = toCourse(e);
     (e.target as Element).setPointerCapture(e.pointerId);
   };
@@ -403,8 +483,9 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
       )}
       {!wide && chooser && <div className="shrink-0 px-3 pt-2">{chooser}</div>}
       <div className="relative flex min-h-0 flex-1 flex-col px-2 py-2 md:p-0">
-        <FitBox ratio={(G.W + 2 * M) / (G.H + 2 * M)} max={560} testId="golf-fit">
-          <canvas ref={canvas} className="block h-full w-full touch-none rounded-[18px] shadow-2" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => (drag.current = null)} role="img" aria-label={`Hole ${hi + 1}: ${hole.name}`} />
+        <FitBox ratio={in3D && wide ? 1.04 : (G.W + 2 * M) / (G.H + 2 * M)} max={in3D && wide ? 760 : 560} testId="golf-fit">
+          <canvas key={in3D ? `3d-${turn}` : "flat"} ref={take} data-view={in3D ? "3d" : "flat"} data-ready={!waiting} className="block h-full w-full touch-none rounded-[18px] bg-surface-2 shadow-2" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => (drag.current = null)} role="img" aria-label={`Hole ${hi + 1}: ${hole.name}`} />
+          {waiting && shown < 0 && <p className="pointer-events-none absolute inset-0 grid place-items-center text-sm font-semibold text-ink-2">Setting out the course…</p>}
         </FitBox>
         {holeCard}
         {finishedCard}
@@ -419,7 +500,7 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
             <span className="tabular w-14 shrink-0 text-center text-sm font-bold text-ink-2" aria-label="Power">
               {Math.round(aim.power * 100)}%
             </span>
-            <Button variant="primary" size="lg" full onClick={shoot} disabled={rolling || sent} data-testid="golf-putt">
+            <Button variant="primary" size="lg" full onClick={shoot} disabled={rolling || sent || waiting} data-testid="golf-putt">
               Putt
             </Button>
           </div>
@@ -441,7 +522,7 @@ export function GolfGame({ mode, spec, deadline, onDone }: ArcadeProps) {
           {!holeDone && !finished && (
             <div className="flex flex-col gap-2 rounded-[18px] border border-line bg-surface p-3 [@media(max-height:480px)]:gap-1 [@media(max-height:480px)]:p-2">
               {sliders}
-              <Button variant="primary" onClick={shoot} disabled={rolling || sent} data-testid="golf-putt">
+              <Button variant="primary" onClick={shoot} disabled={rolling || sent || waiting} data-testid="golf-putt">
                 Putt
               </Button>
               <p className="text-xs text-ink-3 [@media(max-height:480px)]:hidden">Or drag back from the ball and let go.</p>

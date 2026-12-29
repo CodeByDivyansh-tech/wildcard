@@ -4,11 +4,10 @@ import * as Pool from "@toli/shared/games/pool";
  * Pool table renderer (Canvas 2D). Physics never lives here: this only draws
  * positions the shared simulation produced.
  *
- * - The table (wood, cushions, cloth, pockets, diamonds) is drawn once per
- *   size into an offscreen canvas and blitted every frame.
- * - Balls are real spheres: each pixel of a small sprite is shaded from its
- *   surface normal (diffuse + specular from one overhead lamp) and coloured
- *   from the ball's own surface pattern, turned by an orientation matrix that
+ * - The table is a picture we modelled and lit beforehand from the same
+ *   measurements; it is fitted once per size and copied every frame.
+ * - Balls are real spheres: each pixel of a small sprite is lit by the three
+ *   lamps over the table, mirrors them (and the cloth), and is coloured from the ball's own surface pattern, turned by an orientation matrix that
  *   rolls with the ball. A sprite is only redrawn while its ball moves.
  * - Portrait screens get the table turned 90°, so it fills a phone.
  */
@@ -24,11 +23,48 @@ export const BALL_COLORS: Record<number, [number, number, number]> = {
   3: [204, 52, 46],
   4: [92, 52, 140],
   5: [232, 116, 34],
-  6: [30, 118, 72],
+  6: [10, 82, 50],
   7: [128, 36, 40],
   8: [26, 26, 28],
 };
-const colorOf = (id: number) => BALL_COLORS[id > 8 ? id - 8 : id];
+/** Light is added up on plain amounts and turned back for the screen at the end. */
+const PLAIN = Array.from({ length: 9 }, (_, i) => BALL_COLORS[i].map((c) => (c / 255) ** 2.2));
+const SCREEN = Uint8Array.from({ length: 1024 }, (_, i) => Math.round(255 * (i / 1023) ** (1 / 2.2)));
+const DOT = [0.55, 0.03, 0.025], WARM = [1.0, 0.95, 0.85], ROOM = [0.9, 0.95, 1.0], CLOTH = [0.02, 0.115, 0.055];
+/** Three lamps hang in a row over the table, this high above the cloth (mm). The table's picture was lit by the same three. */
+const LAMPS = [0.2, 0.5, 0.8].map((f) => Pool.L * f);
+const LAMP_Z = 760;
+/** 0 below the edge, 1 above it, softened over `h` on each side. */
+const step = (x: number, edge: number, h: number) => Math.min(1, Math.max(0, (x - edge) / (2 * h) + 0.5));
+function sample(d: Uint8ClampedArray, u: number, w: number) {
+  const x = Math.max(0, Math.min(46, Math.floor(u))), y = Math.max(0, Math.min(46, Math.floor(w))), a = Math.min(1, Math.max(0, u - x)), b = Math.min(1, Math.max(0, w - y)), o = y * 48 + x;
+  return ((d[o] * (1 - a) + d[o + 1] * a) * (1 - b) + (d[o + 48] * (1 - a) + d[o + 49] * a) * b) / 255;
+}
+
+let photo: HTMLImageElement | null = null;
+/** The picture of the empty table, once it is here. */
+function tablePicture() {
+  if (!photo) {
+    photo = new Image();
+    photo.decoding = "async";
+    photo.src = "/pool/table.webp";
+  }
+  return photo.complete && photo.naturalWidth ? photo : null;
+}
+let softly: HTMLCanvasElement | null = null;
+/** A round shadow with a soft edge. */
+function softSpot() {
+  if (softly) return softly;
+  const c = document.createElement("canvas"), g = c.getContext("2d")!, f = g.createRadialGradient(48, 48, 12, 48, 48, 48);
+  c.width = c.height = 96;
+  f.addColorStop(0, "rgba(3,14,8,1)");
+  f.addColorStop(0.45, "rgba(3,14,8,.72)");
+  f.addColorStop(0.75, "rgba(3,14,8,.24)");
+  f.addColorStop(1, "rgba(3,14,8,0)");
+  g.fillStyle = f;
+  g.fillRect(0, 0, 96, 96);
+  return (softly = c);
+}
 
 type Mat = number[]; // 3×3 row-major, body → world
 
@@ -121,19 +157,23 @@ export class PoolRenderer {
     ctx.drawImage(this.bg!, 0, 0, v.w, v.h);
     underlay?.(ctx, v);
     const r = Pool.R * v.scale;
-    // Shadows first, offset away from the lamp.
-    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    // Shadows first: one from each of the three lamps over the table, and a dark spot where the ball touches the cloth.
+    const soft = softSpot();
+    const spot = (x: number, y: number, size: number, a: number) => {
+      const [sx, sy] = toScreen(v, x, y), d = size * v.scale;
+      ctx.globalAlpha = a;
+      ctx.drawImage(soft, sx - d, sy - d, d * 2, d * 2);
+    };
     for (const b of balls) {
       if (!b.on) continue;
-      const [x, y] = toScreen(v, b.x, b.y);
-      ctx.beginPath();
-      ctx.ellipse(x + r * 0.22, y + r * 0.3, r * 1.02, r * 0.9, 0, 0, Math.PI * 2);
-      ctx.fill();
+      for (const lx of LAMPS) spot(b.x + ((b.x - lx) * Pool.R * 0.75) / LAMP_Z, b.y + ((b.y - Pool.W / 2) * Pool.R * 0.9) / LAMP_Z, Pool.R * 1.5, 0.34);
+      spot(b.x, b.y, Pool.R * 1.42, 0.75);
     }
+    ctx.globalAlpha = 1;
     for (const b of balls) {
       if (!b.on) continue;
       const [x, y] = toScreen(v, b.x, b.y);
-      const s = this.sprite(b.id, r);
+      const s = this.sprite(b.id, r, b.x, b.y);
       ctx.drawImage(s, x - s.width / v.dpr / 2, y - s.height / v.dpr / 2, s.width / v.dpr, s.height / v.dpr);
     }
     // Pocket drops.
@@ -143,7 +183,7 @@ export class PoolRenderer {
       const t = (now - d.t0) / 260;
       const x = d.x + (d.px - d.x) * t, y = d.y + (d.py - d.y) * t;
       const [sx, sy] = toScreen(v, x, y);
-      const s = this.sprite(d.id, r);
+      const s = this.sprite(d.id, r, d.x, d.y);
       const k = 1 - t * 0.45;
       ctx.globalAlpha = 1 - t * 0.7;
       ctx.drawImage(s, sx - (s.width / v.dpr / 2) * k, sy - (s.height / v.dpr / 2) * k, (s.width / v.dpr) * k, (s.height / v.dpr) * k);
@@ -156,7 +196,8 @@ export class PoolRenderer {
 
   private ensureTable() {
     const v = this.view;
-    const key = `${v.w}x${v.h}@${v.dpr}:${v.portrait}`;
+    const photo = tablePicture();
+    const key = `${v.w}x${v.h}@${v.dpr}:${v.portrait}:${!!photo}`;
     if (this.bgKey === key && this.bg) return;
     this.bgKey = key;
     const c = document.createElement("canvas");
@@ -170,7 +211,22 @@ export class PoolRenderer {
       return [Math.min(a, c2), Math.min(b, d), Math.abs(c2 - a), Math.abs(d - b)] as const;
     };
     const s = v.scale;
+    if (photo) {
+      // The finished table: modelled and lit by us beforehand, from this same set of measurements.
+      const tw = (Pool.L + 2 * FRAME) * s, th = (Pool.W + 2 * FRAME) * s;
+      g.imageSmoothingQuality = "high";
+      if (v.portrait) {
+        g.translate(v.ox, v.oy + tw);
+        g.rotate(-Math.PI / 2);
+      } else g.translate(v.ox, v.oy);
+      roundRect(g, 0.5, 0.5, tw - 1, th - 1, 53 * s);
+      g.clip();
+      g.drawImage(photo, 0, 0, tw, th);
+      this.bg = c;
+      return;
+    }
 
+    // Until it has arrived (or if it can't): a plain table drawn here.
     // Wood frame with a soft bevel and grain.
     const [fx, fy, fw, fh] = rect(-FRAME, -FRAME, Pool.L + FRAME, Pool.W + FRAME);
     g.fillStyle = "#5b3420";
@@ -325,71 +381,77 @@ export class PoolRenderer {
 
   /* -------------------------------------------------------- ball sprites */
 
-  private sprite(id: number, rCss: number): HTMLCanvasElement {
+  private sprite(id: number, rCss: number, atX: number, atY: number): HTMLCanvasElement {
     const v = this.view;
     const m = this.orient.get(id)!;
     const r = rCss * v.dpr;
-    const key = `${r.toFixed(2)}:${m.map((x) => x.toFixed(3)).join(",")}`;
+    // The lamps show in a different spot on the ball as it crosses the table.
+    const X = Math.round(atX / 45) * 45, Y = Math.round(atY / 45) * 45;
+    const key = `${r.toFixed(2)}:${X},${Y}:${m.map((x) => x.toFixed(3)).join(",")}`;
     const hit = this.sprites.get(id);
     if (hit && hit.key === key) return hit.c;
     const size = Math.ceil(r * 2) + 2;
     const c = hit?.c && hit.c.width === size ? hit.c : document.createElement("canvas");
-    c.width = c.height = size;
+    if (c.width !== size) c.width = c.height = size;
     const g = c.getContext("2d")!;
     const img = g.createImageData(size, size);
     const data = img.data;
-    const base = colorOf(id);
+    const base = PLAIN[id > 8 ? id - 8 : id], ivory = PLAIN[0];
     const stripe = id > 8;
     const digit = id === 0 ? null : this.digit(id);
-    const cx = size / 2, cy = size / 2;
-    // Lamp overhead, a little toward the viewer's top-left.
-    const Lx = -0.32, Ly = -0.42, Lz = 0.85;
+    const cx = size / 2, cy = size / 2, fine = 0.8 / r;
     for (let py = 0; py < size; py++) {
       for (let px = 0; px < size; px++) {
         const nx = (px + 0.5 - cx) / r, ny = (py + 0.5 - cy) / r;
         const rr = nx * nx + ny * ny;
-        if (rr > 1.04) continue;
-        const nz = Math.sqrt(Math.max(0, 1 - rr));
-        // Surface normal in world → body coordinates (transpose of body→world).
+        if (rr > 1.1) continue;
+        const nz = Math.sqrt(Math.max(0.0004, 1 - rr));
+        const half = fine / Math.max(0.22, nz); // towards the rim a pixel covers more of the ball
         // Portrait: screen x is table y, screen y is −table x.
-        const wx = this.view.portrait ? -ny : nx, wy = this.view.portrait ? nx : ny;
+        const wx = v.portrait ? -ny : nx, wy = v.portrait ? nx : ny;
+        // Surface normal in world → body coordinates (transpose of body→world).
         const bx = m[0] * wx + m[3] * wy + m[6] * nz;
         const by = m[1] * wx + m[4] * wy + m[7] * nz;
         const bz = m[2] * wx + m[5] * wy + m[8] * nz;
-        let col = base;
-        let ink = 0;
+        // The pattern, with edges softened over a pixel.
+        let white = 0, ink = 0, dot = 0;
         if (id === 0) {
           // A few small dots so you can see the cue ball's spin.
-          const dot = Math.max(Math.abs(bx), Math.abs(by), Math.abs(bz));
-          if (dot > 0.965) col = [196, 48, 44];
+          dot = step(Math.max(Math.abs(bx), Math.abs(by), Math.abs(bz)), 0.965, half * 0.5);
         } else {
-          if (stripe && Math.abs(bz) > 0.56) col = [246, 243, 234];
+          if (stripe) white = step(Math.abs(bz), 0.56, half);
           const ax = Math.abs(bx);
-          if (ax > 0.8) {
-            col = [246, 243, 234];
-            if (digit) {
-              const s = bx > 0 ? 1 : -1;
-              const u = (by * s) / 0.6, w2 = bz / 0.6;
-              const ix = Math.floor((u * 0.5 + 0.5) * 32), iy = Math.floor((-w2 * 0.5 + 0.5) * 32);
-              if (ix >= 0 && ix < 32 && iy >= 0 && iy < 32) ink = digit[iy * 32 + ix] / 255;
-            }
+          if (ax > 0.76) {
+            white = Math.max(white, step(ax, 0.8, half * 0.8));
+            const sg = bx > 0 ? -1 : 1, u = ((by * sg) / 0.6) * 0.5 + 0.5, w2 = (-bz / 0.6) * 0.5 + 0.5;
+            if (digit && u > 0.02 && u < 0.97 && w2 > 0.02 && w2 < 0.97) ink = sample(digit, u * 48 - 0.5, w2 * 48 - 0.5);
           }
         }
-        const diff = Math.max(0, nx * Lx + ny * Ly + nz * Lz);
-        // Blinn–Phong highlight.
-        const hx = Lx, hy = Ly, hz = Lz + 1;
-        const hl = Math.sqrt(hx * hx + hy * hy + hz * hz);
-        const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hl), 60) * 0.85;
-        const shade = 0.34 + 0.72 * diff;
-        const rim = 1 - Math.pow(1 - nz, 3) * 0.35;
-        const i = (py * size + px) * 4;
+        // Light from the three lamps, from the room above, and thrown back by the cloth below.
+        let lit = 0;
+        for (const lx of LAMPS) {
+          const dx = lx - X, dy = Pool.W / 2 - Y, d = Math.sqrt(dx * dx + dy * dy + LAMP_Z * LAMP_Z), q = (wx * dx + wy * dy + nz * LAMP_Z) / d;
+          if (q > 0) lit += (q * LAMP_Z * LAMP_Z * LAMP_Z) / (d * d * d);
+        }
+        const up = 0.5 + 0.5 * nz, edge1 = 1 - nz, e2 = edge1 * edge1;
+        // What the polish mirrors: a lamp, the dark room, or the cloth.
+        const rz = 2 * nz * nz - 1, mirror = 0.045 + 0.955 * e2 * e2 * edge1;
+        let glare = 0;
+        if (rz > 0.02) {
+          const kx = X + (2 * nz * wx * LAMP_Z) / rz, ky = Math.abs(Y + (2 * nz * wy * LAMP_Z) / rz - Pool.W / 2), blur = 60 + (half * 1900) / rz;
+          for (const lx of LAMPS) glare = Math.max(glare, Math.min(1, Math.max(0, (175 - Math.abs(kx - lx)) / blur + 0.5)) * Math.min(1, Math.max(0, (125 - ky) / blur + 0.5)));
+        }
+        const i = (py * size + px) * 4, ground = rz < 0 ? Math.min(1, -rz * 4) : 0;
         for (let k = 0; k < 3; k++) {
-          const cc = col[k] * (1 - ink) + 22 * ink;
-          data[i + k] = Math.min(255, cc * shade * rim + spec * 255);
+          let a = base[k] * (1 - white) + ivory[k] * white;
+          a = a * (1 - ink) + 0.012 * ink;
+          if (id === 0) a = a * (1 - dot) + DOT[k] * dot;
+          const light = lit * WARM[k] * 0.44 + 0.17 * up * ROOM[k] + (1 - up) * CLOTH[k] * 0.8;
+          const seen = a * light * (1 - mirror) + mirror * (CLOTH[k] * 0.3 * ground + 0.015) + glare * WARM[k] * 0.8;
+          data[i + k] = SCREEN[Math.min(1023, Math.max(0, (seen * 1023) | 0))];
         }
         // Anti-aliased edge.
-        const edge = (1 - Math.sqrt(rr)) * r;
-        data[i + 3] = edge >= 0.5 ? 255 : Math.max(0, Math.round((edge + 0.5) * 255));
+        data[i + 3] = Math.round(255 * Math.min(1, Math.max(0, (1 - Math.sqrt(rr)) * r + 0.5)));
       }
     }
     g.putImageData(img, 0, 0);
@@ -401,15 +463,15 @@ export class PoolRenderer {
     const hit = this.digits.get(n);
     if (hit) return hit;
     const c = document.createElement("canvas");
-    c.width = c.height = 32;
+    c.width = c.height = 48;
     const g = c.getContext("2d")!;
     g.fillStyle = "#000";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.font = `800 ${n > 9 ? 17 : 20}px Manrope Variable, system-ui, sans-serif`;
-    g.fillText(String(n), 16, 17);
-    const d = g.getImageData(0, 0, 32, 32).data;
-    const a = new Uint8ClampedArray(32 * 32);
+    g.font = `800 ${n > 9 ? 26 : 31}px Manrope Variable, system-ui, sans-serif`;
+    g.fillText(String(n), 24, 25.5);
+    const d = g.getImageData(0, 0, 48, 48).data;
+    const a = new Uint8ClampedArray(48 * 48);
     for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
     this.digits.set(n, a);
     return a;

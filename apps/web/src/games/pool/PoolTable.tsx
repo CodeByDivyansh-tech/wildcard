@@ -358,31 +358,59 @@ function drawAim(ctx: CanvasRenderingContext2D, v: View, balls: Ball[], st: { ai
   const pl = Math.sqrt(px * px + py * py) || 1;
   const nx = px / pl, ny = py / pl;
   const w0 = 6.5 * v.scale, w1 = 14 * v.scale;
-  const seg = (d0: number, d1: number, color: string) => {
+  /** One length of the cue: round, so darker towards both edges with a line of light along it. */
+  const seg = (d0: number, d1: number, color: string, shine = 0.35, grow = 0) => {
     const [ax0, ay0] = at(back + d0), [ax1, ay1] = at(back + d1);
-    const wa = w0 + (w1 - w0) * (d0 / len), wb = w0 + (w1 - w0) * (d1 / len);
+    const wa = w0 + (w1 - w0) * (d0 / len) + grow, wb = w0 + (w1 - w0) * (d1 / len) + grow;
+    const path = () => {
+      ctx.beginPath();
+      ctx.moveTo(ax0 + nx * wa, ay0 + ny * wa);
+      ctx.lineTo(ax1 + nx * wb, ay1 + ny * wb);
+      ctx.lineTo(ax1 - nx * wb, ay1 - ny * wb);
+      ctx.lineTo(ax0 - nx * wa, ay0 - ny * wa);
+      ctx.closePath();
+    };
+    path();
     ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(ax0 + nx * wa, ay0 + ny * wa);
-    ctx.lineTo(ax1 + nx * wb, ay1 + ny * wb);
-    ctx.lineTo(ax1 - nx * wb, ay1 - ny * wb);
-    ctx.lineTo(ax0 - nx * wa, ay0 - ny * wa);
-    ctx.closePath();
+    ctx.fill();
+    if (!shine) return;
+    const round = ctx.createLinearGradient(ax0 + nx * wb, ay0 + ny * wb, ax0 - nx * wb, ay0 - ny * wb);
+    round.addColorStop(0, "rgba(0,0,0,.55)");
+    round.addColorStop(0.28, "rgba(0,0,0,.06)");
+    round.addColorStop(0.42, `rgba(255,246,225,${shine})`);
+    round.addColorStop(0.58, "rgba(0,0,0,.04)");
+    round.addColorStop(1, "rgba(0,0,0,.6)");
+    ctx.fillStyle = round;
     ctx.fill();
   };
-  // Shadow
+  // Its shadow on the cloth, soft at the edges.
   ctx.save();
-  ctx.translate(5 * v.scale + 3, 7 * v.scale + 4);
-  ctx.globalAlpha = 0.25;
-  seg(0, len, "#000");
+  ctx.translate(6 * v.scale + 3, 9 * v.scale + 4);
+  ctx.globalAlpha = 0.1;
+  for (const w of [3.5, 1.5, 0]) seg(0, len, "#000", 0, w);
   ctx.restore();
-  seg(0, 9, "#3d6fa8"); // chalked tip
-  seg(9, 30, "#f1eee4"); // ferrule
-  seg(30, 900, "#e0c08a"); // maple shaft
-  seg(900, 930, "#1f1a14");
-  seg(930, 1100, "#6b2f1d"); // forearm inlay
-  seg(1100, 1120, "#e9dfc6");
-  seg(1120, len, "#2b211a"); // butt
+  seg(0, 9, "#3b6796", 0.15); // chalked tip
+  seg(9, 32, "#f3efe2"); // ferrule
+  seg(32, 880, "#dcb77c", 0.4); // maple shaft
+  seg(880, 892, "#c9a14a", 0.6); // brass joint
+  seg(892, 910, "#17120e");
+  seg(910, 1130, "#6f3a1d"); // forearm
+  // Four long points let into the forearm; two of them face you.
+  for (const side of [-0.45, 0.45]) {
+    const [bx, by] = at(back + 1130), [px1, py1] = at(back + 950), w = w0 + (w1 - w0) * 0.75;
+    ctx.fillStyle = "#e6cfa0";
+    ctx.beginPath();
+    ctx.moveTo(px1 + nx * w * side, py1 + ny * w * side);
+    ctx.lineTo(bx + nx * w * (side + 0.3), by + ny * w * (side + 0.3));
+    ctx.lineTo(bx + nx * w * (side - 0.3), by + ny * w * (side - 0.3));
+    ctx.closePath();
+    ctx.fill();
+  }
+  seg(1130, 1136, "#c9a14a", 0.6);
+  seg(1136, 1380, "#23211f", 0.14); // linen wrap
+  seg(1380, 1386, "#c9a14a", 0.6);
+  seg(1386, 1446, "#5b2d18");
+  seg(1446, len, "#121110", 0.2);
   ctx.restore();
 }
 

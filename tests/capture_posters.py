@@ -117,9 +117,12 @@ with sync_playwright() as p:
         pg.context.close()
     if want("golf"):
         pg = page()
+        pg.add_init_script("localStorage.setItem('toli.graphics','high')")
         pg.goto(BASE + "#/arcade/golf")
-        pg.wait_for_timeout(900)
-        save(pg.locator("[data-testid=golf-fit]").screenshot(), "golf", focus=(0.5, 0.5))
+        pg.wait_for_selector("[data-testid=golf-fit] canvas[data-ready=true]", timeout=60000)
+        pg.wait_for_timeout(5000)  # until the opening view has settled
+        pg.add_style_tag(content="[data-testid=golf-fit] canvas { border-radius: 0 !important; box-shadow: none !important; }")
+        save(pg.locator("[data-testid=golf-fit] canvas").screenshot(), "golf", focus=(0.5, 0.35))
         pg.context.close()
     if want("four"):
         pg = page()

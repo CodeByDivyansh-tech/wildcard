@@ -139,12 +139,9 @@ export function CarromView({ room, match }: { room: RoomState; match: CarromMatc
     ctx.rotate((-mySide * Math.PI) / 2);
     ctx.translate(-C, -C);
 
-    // Board (cached per size; it is symmetric, so the turn for your side doesn't change it)
+    // Board (cached per size; it looks the same from every side, and the lamp stays put)
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.translate((w * dpr) / 2, (w * dpr) / 2);
-    ctx.rotate((-mySide * Math.PI) / 2);
-    ctx.translate(-(w * dpr) / 2, -(w * dpr) / 2);
     ctx.drawImage(boardImage(k), 0, 0);
     ctx.restore();
 

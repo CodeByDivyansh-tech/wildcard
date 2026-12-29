@@ -15,7 +15,7 @@ Taken from the source and from pictures of the running site on 28 December 2026,
 
 | Game | Drawn with | Look today | Plays | Phone | Weakest points | What it should get |
 | --- | --- | --- | --- | --- | --- | --- |
-| Mini Golf | Canvas, 2D | **Weak** | Works. Solo and rooms, three courses | Light | A flat green rectangle. No ground, no borders, no height. Courses look alike | Real 3D greens: turf, wooden borders, bricks, sand, water, a windmill. The three courses as three places. The ball physics stays |
+| Mini Golf | **3D** (29 Dec), flat drawing as fallback | Good | Works. Solo and rooms, three courses | Medium | The windmill, trees and arcade machines are scenery: the ball meets only what the physics always had | Done in batch 1 |
 | Quick Clash | Page elements | **Weak** | Works | Light | A coloured block with a word in it. No scene | A stage for each mini game, stronger wind-up, hit and result moments. Stays 2D |
 | Four in a Row | Page elements | Plain | Works | Light | A dark box with flat dots | A real standing frame with depth, discs with a rim, a drop with weight and sound, a winning line that lights up. Stays 2D |
 | Memory Match | Page elements | Plain | Works | Light | Loud pink backs, system emoji that differ on every phone | One drawn card back, own pictures, a proper turn-over, a match moment. Stays 2D |
@@ -25,8 +25,8 @@ Taken from the source and from pictures of the running site on 28 December 2026,
 | FreeCell | Page elements | Fair | Works | Light | Three rows of buttons above the table. Plain court cards | Felt table, drawn court cards, controls in one line, a proper finish. Stays 2D |
 | Quiz Battle | Page elements | Fair | Works | Light | Looks like a form | A quiz stage: category colours, a lock-in moment, reveal, streaks. Stays 2D |
 | Imposter | Page elements | Fair | Works | Light | Large empty area. Little tension | A dark room with a lamp, seats round a table, clue cards, a vote and reveal scene. Stays 2D |
-| Carrom | Canvas, 2D | Good | Works | Light | Lines a little thin, frame plain, light from nowhere | Deeper wood and frame, powder, coins with lathe rings, one light direction, pocket nets. Stays 2D |
-| 8 Ball Pool | Canvas, 2D | Good | Works | Light | Cloth is even, pockets are flat black | Lamp light on the cloth, leather pockets, better ball shine, cue detail. Stays 2D |
+| Carrom | Canvas, 2D | Good | Works | Light | – | Done in batch 1 (29 Dec): hardwood frame, lacquered board, netted pockets, turned coins, one lamp. Still 2D |
+| 8 Ball Pool | Canvas, 2D | Good | Works | Light | – | Done in batch 1 (29 Dec): lit table picture, leather pockets, polished balls, new cue. Still 2D |
 
 ## Faults found while looking, fixed now
 
@@ -37,7 +37,7 @@ Taken from the source and from pictures of the running site on 28 December 2026,
 
 Weakest first, in batches that can each be tested and pushed alone.
 
-1. **Batch 1: Mini Golf, 8 Ball Pool, Carrom.** Tables and courses: materials, light and shadow matter most here, and Golf needs it most.
+1. **Batch 1: Mini Golf, 8 Ball Pool, Carrom.** Tables and courses: materials, light and shadow matter most here, and Golf needs it most. **Done, 29 December.**
 2. **Batch 2: Ludo, Snakes & Ladders, Four in a Row.** Boards and pieces.
 3. **Batch 3: Memory Match, Tile Trio, FreeCell.** Cards and tiles, with one set of own pictures in place of emoji.
 4. **Batch 4: Quiz Battle, Imposter, Quick Clash.** Stages, moments and results.
