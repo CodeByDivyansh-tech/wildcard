@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { CarModel } from "@toli/shared";
-import { makeCar, Wheels } from "../games/race/scene/cars";
+import { makeCar, sculpt, Wheels, type CarOptions } from "../games/race/scene/cars";
 import { drawsInSoftware } from "../games/race/scene/quality";
+import { loadKit } from "../games/race/scene/sculpted";
 import { sky } from "../games/race/scene/surfaces";
 import { prefersReducedMotion } from "./support";
 
@@ -49,23 +50,39 @@ export default function CarPreview({ model, color }: { model: CarModel; color: n
     const edge = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.025, 6, 64).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#12a89c", roughness: 0.4 }));
     turn.add(stand, edge);
     const wheels = new Wheels(turn, 4, false, simple), still = new THREE.Matrix4();
-    let car: ReturnType<typeof makeCar> | null = null, dirty = true;
+    let car: ReturnType<typeof makeCar> | null = null, dirty = true, gone = false;
     const drop = () => {
       if (!car) return;
       turn.remove(car.group);
       car.group.traverse((x) => {
         const m = (x as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        (x as THREE.Mesh).geometry?.dispose();
         m?.map?.dispose();
+        m?.normalMap?.dispose();
         m?.dispose();
       });
     };
     pick.current = (nextModel, nextColor) => {
       drop();
-      car = makeCar({ model: nextModel, color: nextColor, number: 7, night: false, lacquer: !simple, shadows: false, mirror: simple });
-      turn.add(car.group);
-      car.wheels.forEach((w, i) => wheels.set(i, still, w, i < 2 ? 0.25 : 0, 0.3));
-      wheels.done();
-      dirty = true;
+      const looks: CarOptions = { model: nextModel, color: nextColor, number: 7, night: false, lacquer: !simple, shadows: false, mirror: simple };
+      const mine = (car = makeCar(looks)), here = () => !gone && car === mine;
+      mine.group.visible = false;
+      turn.add(mine.group);
+      const show = () => {
+        if (!here()) return;
+        mine.group.visible = true;
+        mine.wheels.forEach((w, i) => wheels.set(i, still, w, i < 2 ? 0.25 : 0, 0.3));
+        wheels.done();
+        el.dataset.ready = nextModel;
+        dirty = true;
+      };
+      loadKit(!simple)
+        .then(async (kit) => {
+          await sculpt(mine, { ...looks, fine: !simple }, kit, here);
+          if (here()) wheels.fit(kit, [nextModel]);
+        })
+        .catch(() => {}) // the plain car will do
+        .then(show);
     };
     const size = () => {
       const w = el.clientWidth || 1, h = el.clientHeight || 1;
@@ -114,6 +131,7 @@ export default function CarPreview({ model, color }: { model: CarModel; color: n
     };
     raf = requestAnimationFrame(tick);
     return () => {
+      gone = true;
       cancelAnimationFrame(raf);
       watch.disconnect();
       el.removeEventListener("pointerdown", down);

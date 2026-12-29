@@ -6,7 +6,8 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Race, type CarModel } from "@toli/shared";
 import { angleDiff, type RaceStore } from "../raceStore";
-import { haunt, makeCar, Wheels, type Car } from "./cars";
+import { haunt, makeCar, sculpt, Wheels, type Car, type CarOptions } from "./cars";
+import { loadKit } from "./sculpted";
 import { dress, landscape, type Kit, type Land } from "./long";
 import { PLACES } from "./places";
 import type { Level } from "./quality";
@@ -968,8 +969,18 @@ export function createWorld(o: WorldOptions) {
   const ghostly = new THREE.MeshLambertMaterial({ color: "#e4edf6", emissive: "#8fa6bd", emissiveIntensity: P.night ? 0.55 : 0.2, transparent: true, opacity: 0.4 });
   const wheels = new Wheels(scene, o.racers.length * 4, !low, low ? skyMap : null);
   const ghostWheels = o.racers.some((r) => r.ghost) ? new Wheels(scene, 4, false, null, ghostly) : null;
+  /** A flame at the end of every pipe. */
+  function light(flames: THREE.Group, c: Car) {
+    flames.clear();
+    for (const [x, y, z] of c.exhaust) {
+      const f = new THREE.Mesh(flameGeo, flameMat);
+      f.position.set(x, y, z);
+      flames.add(f);
+    }
+  }
+  const looks = (r: (typeof o.racers)[number], i: number): CarOptions => ({ model: r.model, color: r.color, number: NUMBERS[i % 8], night: P.night, lacquer: high, shadows: !low, mirror: low ? skyMap : null });
   const cars: Driven[] = o.racers.map((r, i) => {
-    const c = makeCar({ model: r.model, color: r.color, number: NUMBERS[i % 8], night: P.night, lacquer: high, shadows: !low, mirror: low ? skyMap : null });
+    const c = makeCar(looks(r, i));
     if (r.ghost) haunt(c, ghostly);
     else {
       const shade = new THREE.Mesh(underGeo, under);
@@ -988,11 +999,7 @@ export function createWorld(o: WorldOptions) {
       }
     }
     const flames = new THREE.Group();
-    for (const [x, y, z] of c.exhaust) {
-      const f = new THREE.Mesh(flameGeo, flameMat);
-      f.position.set(x, y, z);
-      flames.add(f);
-    }
+    light(flames, c);
     flames.visible = false;
     const spark = new THREE.Sprite(sparkWhite);
     spark.visible = false;
@@ -1275,6 +1282,18 @@ export function createWorld(o: WorldOptions) {
     puffAt.needsUpdate = puffLook.needsUpdate = true;
   }
 
+  // The real cars come as files. The plain ones above stand in if they can't be fetched.
+  const garage = (async () => {
+    const kit = await loadKit(high), still = () => !over;
+    await Promise.all(o.racers.map((r, i) => sculpt(cars[i], { ...looks(r, i), fine: high || (!low && r.id === o.follow()), ghost: r.ghost ? ghostly : undefined }, kit, still)));
+    if (over) return;
+    wheels.fit(kit, o.racers.map((r) => r.model));
+    const g = o.racers.find((r) => r.ghost);
+    if (g) ghostWheels?.fit(kit, [g.model]);
+    for (const c of cars) light(c.flames, c);
+    canvas.dataset.cars = "sculpted";
+  })().catch(() => { canvas.dataset.cars = "plain"; });
+
   /**
    * The first time a thing is drawn, the browser has to prepare it, and doing
    * that for the whole scene at once freezes the page for a second or more.
@@ -1282,6 +1301,10 @@ export function createWorld(o: WorldOptions) {
    * countdown tick in between.
    */
   async function prepare() {
+    // The cars themselves, as long as there is time before the start.
+    canvas.style.visibility = "hidden";
+    await Promise.race([garage, new Promise<void>((done) => setTimeout(done, max(300, min(6000, o.toGo() - 1700))))]);
+    if (over) return;
     const breath = () => new Promise<void>((done) => setTimeout(done, 0)), until = performance.now() + max(300, min(1500, o.toGo() - 900)); // the view must be there well before GO
     canvas.style.visibility = "hidden";
     for (const c of cars) c.group.visible = true;
@@ -1314,10 +1337,10 @@ export function createWorld(o: WorldOptions) {
   function moveCamera(dt: number) {
     const id = watched(), p = id ? store.pose(id) : null, car = cars.find((c) => c.id === id);
     if (p && car) {
-      const fx = sin(p.h), fz = cos(p.h), fast = min(1, abs(p.v) / Race.PHYS.maxSpeed), back = 8.2 + fast * 1.8;
+      const fx = sin(p.h), fz = cos(p.h), fast = min(1, abs(p.v) / Race.PHYS.maxSpeed), back = 6.9 + fast * 1.7;
       // Behind on a hill means lower or higher: follow the road under the camera and under what it looks at.
       const g = car.y, tip = long ? track.climb[car.near] * (fx * tan[car.near].x + fz * tan[car.near].z) : 0, gBack = g - tip * back * 0.75, gFore = long ? Y[(car.near + (fx * tan[car.near].x + fz * tan[car.near].z > 0 ? 3 : N - 3)) % N] : 0;
-      wantEye.set(p.x - fx * back, gBack + 3.3 + fast * 0.35, p.z - fz * back);
+      wantEye.set(p.x - fx * back, gBack + 2.7 + fast * 0.35, p.z - fz * back);
       wantAim.set(p.x + fx * 6, gFore + 1.1, p.z + fz * 6);
       if (!o.calm) {
         // Look a little way into the next bend, dip when braking.

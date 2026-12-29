@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CarModel } from "@toli/shared";
 import { roundel } from "./surfaces";
+import { loadCar, type Kit } from "./sculpted";
 
 /**
  * The race cars, built in code to our own designs. A body is a smooth skin over rounded
@@ -445,33 +446,67 @@ const rimGeo = join([
   ...[0, 1, 2, 3, 4].flatMap((k) => both((s) => put(box(0.03, 0.22, 0.055), s * 0.095, Math.cos((k / 5) * Math.PI * 2) * 0.12, Math.sin((k / 5) * Math.PI * 2) * 0.12, (k / 5) * Math.PI * 2))),
   put(new THREE.CylinderGeometry(0.05, 0.05, 0.23, 6), 0, 0, 0, 0, 0, Math.PI / 2),
 ]);
+/** Which rim each car wears: slim pairs of spokes, ten blades, or stamped steel. */
+const RIM: Record<CarModel, number> = { sprinter: 0, pepper: 0, hammer: 0, gravel: 1, blade: 1, rocket: 1, buggy: 2, boulder: 2 };
 export class Wheels {
   private tyres: THREE.InstancedMesh;
-  private rims: THREE.InstancedMesh;
+  private rims: THREE.InstancedMesh[];
+  private style: number[] = [];
   private m = new THREE.Matrix4();
   private spinM = new THREE.Matrix4();
-  constructor(scene: THREE.Object3D, count: number, shadows: boolean, mirror: THREE.Texture | null = null, ghost?: THREE.Material) {
+  private size = new THREE.Vector3();
+  constructor(private scene: THREE.Object3D, private count: number, shadows: boolean, private mirror: THREE.Texture | null = null, private ghost?: THREE.Material) {
     this.tyres = new THREE.InstancedMesh(tyreGeo, ghost ?? finish({ color: "#17171a", roughness: 0.92 }, mirror), count);
-    this.rims = new THREE.InstancedMesh(rimGeo, ghost ?? finish({ color: mirror ? "#7f868d" : "#b9bec4", metalness: 1, roughness: 0.28, side: THREE.DoubleSide }, mirror), count);
+    this.rims = [new THREE.InstancedMesh(rimGeo, ghost ?? finish({ color: mirror ? "#7f868d" : "#b9bec4", metalness: 1, roughness: 0.28, side: THREE.DoubleSide }, mirror), count)];
     this.tyres.castShadow = shadows;
-    for (const x of [this.tyres, this.rims]) {
+    for (const x of [this.tyres, ...this.rims]) {
       x.frustumCulled = false;
       scene.add(x);
     }
   }
+  /** Change to the sculpted ones; `cars` says what is standing on them, four wheels each. */
+  fit(kit: Kit, cars: CarModel[]) {
+    this.tyres.geometry = kit.tyre;
+    const old = this.rims;
+    if (!this.ghost) {
+      (this.tyres.material as THREE.Material).dispose();
+      this.tyres.material = finish({ map: kit.tread, roughness: 0.94 }, this.mirror);
+    }
+    const metal = this.ghost ?? finish({ vertexColors: true, metalness: 0.85, roughness: 0.34, side: THREE.DoubleSide }, this.mirror), used = [...new Set(cars.map((c) => RIM[c]))];
+    this.rims = used.map((k) => {
+      const x = new THREE.InstancedMesh(kit.rims[k], metal, this.count);
+      x.frustumCulled = false;
+      this.scene.add(x);
+      return x;
+    });
+    this.style = cars.flatMap((c) => Array<number>(4).fill(used.indexOf(RIM[c])));
+    for (const x of old) {
+      if (!this.ghost) (x.material as THREE.Material).dispose();
+      this.scene.remove(x);
+      x.dispose();
+    }
+    for (let i = 0; i < this.count; i++) this.hide(i);
+    this.done();
+  }
   /** Wheel `i`: which car, where on it, turned and rolled how far. */
   set(i: number, car: THREE.Matrix4, [x, z, size]: [number, number, number], steer: number, roll: number) {
-    this.m.makeRotationY(steer).multiply(this.spinM.makeRotationX(roll));
-    this.m.scale(new THREE.Vector3(size, size, size)).setPosition(x, WHEEL_R * size + 0.008, z).premultiply(car);
+    // The good side of a rim looks outwards, so those on the right are turned round.
+    this.m.makeRotationY(steer + (x < 0 ? Math.PI : 0)).multiply(this.spinM.makeRotationX(x < 0 ? -roll : roll));
+    this.m.scale(this.size.set(size, size, size)).setPosition(x, WHEEL_R * size + 0.008, z).premultiply(car);
+    this.put(i);
+  }
+  private put(i: number) {
     this.tyres.setMatrixAt(i, this.m);
-    this.rims.setMatrixAt(i, this.m);
+    this.rims[this.style[i] ?? 0].setMatrixAt(i, this.m);
   }
   hide(i: number) {
-    this.tyres.setMatrixAt(i, this.m.makeScale(0, 0, 0));
-    this.rims.setMatrixAt(i, this.m);
+    this.m.makeScale(0, 0, 0);
+    this.tyres.setMatrixAt(i, this.m);
+    for (const r of this.rims) r.setMatrixAt(i, this.m);
   }
   done() {
-    this.tyres.instanceMatrix.needsUpdate = this.rims.instanceMatrix.needsUpdate = true;
+    this.tyres.instanceMatrix.needsUpdate = true;
+    for (const r of this.rims) r.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -488,6 +523,7 @@ export interface CarOptions {
   mirror?: THREE.Texture | null;
 }
 
+/** A plain car, there at once. `sculpt` turns it into the real one. */
 export function makeCar(o: CarOptions) {
   const s = shapeOf(o.model);
   const group = new THREE.Group(), body = new THREE.Group();
@@ -516,6 +552,7 @@ ${s.arches ? `if (ax > .6 && vL.y < ${(s.arches + 0.42).toFixed(2)}) for (int k 
     if (!g) return;
     const x = new THREE.Mesh(g, m);
     x.castShadow = cast && o.shadows;
+    x.userData.plain = true;
     body.add(x);
   };
   add(s.paint, paint, true);
@@ -535,6 +572,76 @@ ${s.arches ? `if (ax > .6 && vL.y < ${(s.arches + 0.42).toFixed(2)}) for (int k 
   return { group, body, tail, wheels: s.wheels, exhaust: s.exhaust };
 }
 export type Car = ReturnType<typeof makeCar>;
+
+/** Two of them wear stripes, above this height. */
+const STRIPES: Partial<Record<CarModel, number>> = { hammer: 0.6, pepper: 0.62 };
+
+/** Put the sculpted body, glass, lamps and driver on a car made by `makeCar`. `fine` for your own car and strong machines. */
+export async function sculpt(car: Car, o: CarOptions & { fine: boolean; ghost?: THREE.Material }, kit: Kit, still: () => boolean) {
+  const mirror = o.mirror ?? null, s = await loadCar(o.model, o.fine, o.fine && !mirror && !o.ghost);
+  if (!still()) return;
+  const color = PAINT[o.color] ?? PAINT[1], old = [...car.body.children].filter((x) => x.userData.plain) as THREE.Mesh[];
+  for (const x of old) {
+    car.body.remove(x);
+    const m = x.material as THREE.MeshStandardMaterial;
+    if (m !== car.tail && m !== o.ghost) {
+      m.map?.dispose();
+      m.dispose();
+    }
+  }
+  const add = (g: THREE.BufferGeometry | null, m: THREE.Material, cast = false) => {
+    if (!g) return null;
+    const x = new THREE.Mesh(g, m);
+    x.castShadow = cast && o.shadows;
+    car.body.add(x);
+    return x;
+  };
+  car.wheels.splice(0, 9, ...s.head.wheels.flatMap(([x, z, k]) => [[x, z, k], [-x, z, k]] as Array<[number, number, number]>));
+  car.exhaust.splice(0, 9, ...s.head.exhaust);
+  if (o.ghost) return void add(s.body, o.ghost);
+
+  const maps = { map: s.skin, ...(s.relief ? { normalMap: s.relief } : {}) };
+  const paint = o.lacquer
+    ? new THREE.MeshPhysicalMaterial({ ...maps, color, metalness: 0.42, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.045 })
+    : finish({ ...maps, color, metalness: 0.28, roughness: 0.24 }, mirror, 0.1);
+  const stripe = STRIPES[o.model];
+  paint.shadowSide = THREE.DoubleSide; // the floor pan is left out, so let the insides cast too
+  paint.onBeforeCompile = (sh) => {
+    if (stripe) sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vL;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvL = position;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", `#include <common>\n${stripe ? "varying vec3 vL;" : ""}\nvec3 part;`)
+      // Paint where there is paint, and plastic, carbon, cloth and shadow where there is none.
+      .replace("#include <map_fragment>", `part = texture2D(map, vMapUv).rgb;
+        vec3 coat = diffuseColor.rgb;
+        ${stripe ? `float ax = abs(vL.x), w = fwidth(vL.x) + .002;
+        float band = (1. - smoothstep(.17 - w, .17 + w, ax)) + smoothstep(.205 - w, .205 + w, ax) * (1. - smoothstep(.235 - w, .235 + w, ax));
+        coat = mix(coat, vec3(.80, .79, .76), clamp(band, 0., 1.) * step(${stripe.toFixed(2)}, vL.y));` : ""}
+        diffuseColor.rgb = coat * part.r + vec3(1., 1.01, 1.03) * part.g * part.g;`)
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(.66, roughnessFactor, part.b);")
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor *= part.b;")
+      .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
+        ${o.lacquer ? "material.clearcoat *= part.b * smoothstep(.1, .5, part.r);" : ""}`)
+      // Deep corners reflect nothing.
+      .replace("#include <aomap_fragment>", `#include <aomap_fragment>
+        ${mirror ? "" : "reflectedLight.indirectSpecular *= mix(smoothstep(.02, .22, part.g), smoothstep(.12, .7, part.r), part.b);"}`)
+      // The simple material mixes its reflection in here.
+      .replace("#include <envmap_fragment>", mirror ? "float shine = specularStrength; specularStrength *= part.b * part.r;\n#include <envmap_fragment>\nspecularStrength = shine;" : "#include <envmap_fragment>");
+  };
+  paint.customProgramCacheKey = () => `lacquer-${stripe ?? 0}-${o.lacquer}-${!!mirror}`;
+  add(s.body, paint, true);
+  const glass = finish({ vertexColors: true, transparent: true, roughness: 0.04, metalness: 0, envMapIntensity: 1.3, depthWrite: false, side: THREE.DoubleSide }, mirror, 0.18);
+  // Looked at from the side, glass is a mirror.
+  glass.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", "diffuseColor.a = mix(diffuseColor.a, .92, pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.));\n#include <opaque_fragment>"); };
+  glass.customProgramCacheKey = () => `pane-${!!mirror}`;
+  const pane = add(s.glass, glass);
+  if (pane) pane.renderOrder = 2;
+  add(s.lamps, finish({ color: "#e9eef0", roughness: 0.15, metalness: 0.3, emissive: "#fff3da", emissiveIntensity: o.night ? 6 : 0.45 }, mirror));
+  car.tail.color.set("#8a0f0b");
+  car.tail.roughness = 0.12;
+  add(s.tail, car.tail);
+  add(s.plates, finish({ map: roundel(o.number), transparent: true, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2 }, mirror));
+  if (s.head.driver) add(kit.driver, finish({ vertexColors: true, roughness: 0.62 }, mirror))!.position.set(...s.head.driver);
+}
 
 /** Turn a car into the ghost of one: a single pale, see-through material and no numbers or shadow. */
 export function haunt(car: Car, skin: THREE.Material) {

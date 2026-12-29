@@ -164,24 +164,24 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     return new THREE.MeshLambertMaterial(rest) as unknown as THREE.MeshStandardMaterial;
   }
   /** A material that knows where in the world it is, so big surfaces need no texture coordinates and never repeat in step. */
-  function placed(name: string, m: THREE.MeshStandardMaterial, code: { color?: string; light?: string; move?: string; bump?: THREE.Texture; bumpScale?: number; /** Has a picture of its own, laid on the usual way. */ keep?: boolean; /** How much of the street's haze lies here, 0 to 1. */ clear?: string }) {
+  function placed(name: string, m: THREE.MeshStandardMaterial, code: { color?: string; light?: string; move?: string; bump?: THREE.Texture; bumpScale?: number; /** Has a picture of its own, laid on the usual way. */ keep?: boolean; /** Bends with a skeleton. */ skin?: boolean; /** How much of the street's haze lies here, 0 to 1. */ clear?: string }) {
     m.customProgramCacheKey = () => `run-${name}-${level}`;
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, shared, { uBump: { value: code.bump ?? null } });
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW; varying vec3 vN; varying vec3 vO; flat varying float vOwn; flat varying float vTop; flat varying float vZone; flat varying vec3 vSize; uniform float uT;").replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
+        code.skin ? "#include <skinning_vertex>" : "#include <begin_vertex>",
+        `${code.skin ? "#include <skinning_vertex>" : "#include <begin_vertex>"}
         ${code.move ?? ""}
         { mat4 at = modelMatrix;
         #ifdef USE_INSTANCING
         at = at * instanceMatrix;
         #endif
-        vW = (at * vec4(transformed, 1.)).xyz; vTop = at[3].y; vZone = mod(floor(at[3].z / 500.), 4.); vSize = vec3(length(at[0].xyz), length(at[1].xyz), length(at[2].xyz)); vN = normalize(mat3(at) * normal); vO = position; vOwn = floor(at[3].x * 1.7 + at[3].z * 2.3) * .137 + 60.; }`,
+        vW = (at * vec4(transformed, 1.)).xyz; vTop = at[3].y; vZone = mod(floor(at[3].z / 500.), 4.); vSize = vec3(length(at[0].xyz), length(at[1].xyz), length(at[2].xyz)); vN = normalize(mat3(at) * ${code.skin ? "objectNormal" : "normal"}); vO = position; vOwn = floor(at[3].x * 1.7 + at[3].z * 2.3) * .137 + 60.; }`,
       );
       s.fragmentShader = s.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vW; varying vec3 vN; varying vec3 vO; flat varying float vOwn; flat varying float vTop; flat varying float vZone; flat varying vec3 vSize; uniform sampler2D uNoise; uniform sampler2D uMir; uniform mat4 uMirM; uniform float uMirOn; uniform sampler2D uBump; uniform float uNight; uniform float uT; uniform float uClock; uniform vec3 uSkyC; uniform vec3 uGlow; uniform vec3 uSunD;\nfloat rnd(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.55); }")
         .replace("#include <map_fragment>", `${code.keep ? "#include <map_fragment>\n" : ""}vec2 face = abs(vN.y) > .5 ? vW.xz : abs(vN.x) > .5 ? vW.zy : vW.xy;\n${code.color ?? ""}`)
-        .replace("#include <normal_fragment_maps>", code.bump && !low ? `if (vN.y > .5) { vec3 nb = texture2D(uBump, face * ${(code.bumpScale ?? 0.4).toFixed(3)}).xyz * 2. - 1.; normal = normalize(normal + mat3(viewMatrix) * vec3(nb.x, 0., -nb.y) * .55); }` : "")
+        .replace("#include <normal_fragment_maps>", code.bump && !low ? `if (vN.y > .5) { vec3 nb = texture2D(uBump, face * ${(code.bumpScale ?? 0.4).toFixed(3)}).xyz * 2. - 1.; normal = normalize(normal + mat3(viewMatrix) * vec3(nb.x, 0., -nb.y) * .55); }` : code.skin ? "#include <normal_fragment_maps>" : "")
         .replace("#include <emissivemap_fragment>", code.light ?? "#include <emissivemap_fragment>")
         .replace("#include <fog_fragment>", `#ifdef USE_FOG
           float thick = 1. - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
@@ -631,7 +631,8 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
   const birds = new Stock(scene, birdG, birdMat, 24, { receive: false });
 
   /* ---- the runner, a soft spot under the feet, dust and sparkle ---- */
-  const hero = makeHero((p) => placed("hero", std(p), { light: low ? undefined : "{ float ed = 1. - max(0., dot(normalize(cameraPosition - vW), normalize(vN))); ed *= ed * ed; totalEmissiveRadiance += (uSkyC * .10 + uGlow * uGlow * .16 * (1. - uNight * .7)) * ed; }" }), !low);
+  const RIM = "{ float ed = 1. - max(0., dot(normalize(cameraPosition - vW), normalize(vN))); ed *= ed * ed; totalEmissiveRadiance += (uSkyC * .10 + uGlow * uGlow * .16 * (1. - uNight * .7)) * ed; }";
+  const hero = makeHero((part, p) => placed(`hero-${part}`, std(p), { keep: part !== "plain", skin: part !== "plain", light: low ? undefined : part === "plain" ? RIM : RIM.replace("+= (", "+= .3 * ("), }), level);
   scene.add(hero.group);
   const spot = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: glow(0.2, 1.4), color: "#000000", transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
   spot.renderOrder = 4;
@@ -904,7 +905,7 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
   /* ================================================================== */
 
   /** 1: the camera looks at the runner and the town, for the screens before and after a run. 0: behind the runner. */
-  let show = 1, wantShow = 1, offAt = NaN;
+  let show = 1, wantShow = 1, offAt = NaN, facing = 0, meet = true;
   let time = 0, over = false, narrow = false, camX = 0, camY = 0, shake = 0, dip = 0, seenTheRun: RunState | null = null, foot = 0;
   const seat = new V3(), look = new V3(), aside = new V3();
   const scared = new Map<number, number>();
@@ -947,7 +948,11 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
 
     /* the runner */
     hero.group.position.set(x, s.y, z);
-    hero.group.rotation.y = calm ? 0 : (laneX(s.lane) - x) * 0.26 * (s.crashed ? 0 : 1);
+    // Before the start he stands and faces you; when it is time he turns and goes.
+    meet = !!wantShow && !running && !s.crashed;
+    const face = meet ? 2.28 : 0;
+    facing = calm ? face : facing + (face - facing) * (1 - Math.exp(-dt * 7));
+    hero.group.rotation.y = facing + (calm ? 0 : (laneX(s.lane) - x) * 0.26 * (s.crashed ? 0 : 1));
     hero.group.rotation.z = calm ? 0 : -(laneX(s.lane) - x) * 0.1;
     hero.animate(s, dt, running && !s.crashed, calm);
     hero.group.visible = !(s.safe > 0 && s.safe % 10 < 4 && !s.power.kite); // blinking: nothing can hit you
@@ -1052,21 +1057,21 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
     if (abs(show - wantShow) < 0.002) show = wantShow;
     if (show > 0) {
       // Low and to one side, drifting slowly, with the way ahead in view.
-      const k = show * show * (3 - 2 * show), a = 0.62 + (calm ? 0 : sin(time * 0.22) * 0.16), R = narrow ? 4.3 : 4.0;
-      seat.lerp(aside.set(x + sin(a) * R, s.y + 1.55 + (calm ? 0 : sin(time * 0.31) * 0.08), z - cos(a) * R), k);
-      look.lerp(aside.set(x - 0.5, s.y + 1.35, z + 2.2), k);
+      const k = show * show * (3 - 2 * show), a = 0.62 + (calm ? 0 : sin(time * 0.22) * 0.16), R = meet ? (narrow ? 3.5 : 3.1) : narrow ? 4.3 : 4.0;
+      seat.lerp(aside.set(x + sin(a) * R, s.y + 1.5 + (calm ? 0 : sin(time * 0.31) * 0.06), z - cos(a) * R), k);
+      look.lerp(meet ? aside.set(x - (narrow ? 0.12 : 0.3), s.y + 1.1, z + (narrow ? 0.5 : 1.4)) : aside.set(x - 0.5, s.y + 1.35, z + 2.2), k);
     }
     // Leave room for the words: the picture moves up on a tall screen and to the right on a wide one.
     if (offAt !== show) {
       offAt = show;
       const w = o.host.clientWidth || 1, h = o.host.clientHeight || 1;
-      if (show) cam.setViewOffset(w, h, narrow ? 0 : -w * 0.2 * show, narrow ? h * 0.27 * show : 0, w, h);
+      if (show) cam.setViewOffset(w, h, narrow ? 0 : -w * 0.17 * show, narrow ? h * 0.27 * show : 0, w, h);
       else cam.clearViewOffset();
     }
     cam.position.copy(seat);
     cam.lookAt(look);
     if (!calm) cam.rotateZ((x - camX) * 0.008);
-    const fov = (narrow ? 70 : 58) + (calm ? 0 : min(1, max(0, (v - 12) / 14)) * 8 + (s.power.kite ? 4 : 0));
+    const fov = (narrow ? 70 : 58) - (meet ? 14 : 0) + (calm ? 0 : min(1, max(0, (v - 12) / 14)) * 8 + (s.power.kite ? 4 : 0));
     if (abs(cam.fov - fov) > 0.05) {
       cam.fov += (fov - cam.fov) * ease(3);
       cam.updateProjectionMatrix();
@@ -1258,9 +1263,10 @@ export function createRunnerWorld(o: RunnerWorldOptions) {
         await new Promise<void>((done) => setTimeout(done, 0));
       }
     },
-    info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, programs: gl.info.programs?.length ?? 0, sharp, cost }),
+    info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, programs: gl.info.programs?.length ?? 0, sharp, cost, hero: hero.here() }),
     dispose() {
       over = true;
+      hero.free();
       watch.disconnect();
       canvas.removeEventListener("webglcontextlost", lost);
       scene.traverse((x) => {
