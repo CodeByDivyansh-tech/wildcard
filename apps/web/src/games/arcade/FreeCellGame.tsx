@@ -1,14 +1,59 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as Fc from "@toli/shared/games/freecell";
 import { Button } from "../../design/Button";
 import { loadProgress, saveBest, saveProgress, useArcade } from "../../lib/arcadeStore";
 import { cn } from "../../lib/cn";
 import { sfx } from "../../lib/sound";
+import { FeltTable } from "../../design/pictures";
+import type { IconName } from "../../design/Icon";
+import { useCalmMotion } from "../../lib/motion";
+import { useMedia } from "../../lib/useMedia";
+import { PlayingCard, SuitShape } from "./PlayingCard";
 import type { ArcadeProps } from "./types";
 
 type Sel = { from: Fc.Spot; n: number } | null;
 
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+
+/**
+ * How much of a covered card you see, in card widths. An upright phone has
+ * height to spare, so there the cards lie further apart and are easier to hit.
+ * A long column lies closer together, so that it stays on the table.
+ */
+const spread = (cards: number, wide: boolean) => (wide ? Math.min(0.36, 3.3 / Math.max(1, cards - 1)) : Math.min(0.54, 5.6 / Math.max(1, cards - 1)));
+
+/**
+ * Cards glide from where they lay to where they lie now, whatever moved them:
+ * you, undo, or the table sending a card home. A new deal is dealt out.
+ */
+function useGlide(table: React.RefObject<HTMLDivElement | null>, state: Fc.FcState, calm: boolean, deal: boolean) {
+  const last = useRef<{ w: number; at: Map<string, [number, number]> }>({ w: 0, at: new Map() });
+  useLayoutEffect(() => {
+    const box = table.current;
+    if (!box) return;
+    const b = box.getBoundingClientRect(), cards = [...box.querySelectorAll<HTMLElement>("[data-card]")], before = last.current;
+    // Where every card belongs now, with nothing still on its way.
+    for (const el of cards) el.getAnimations?.().forEach((a) => a.id === "glide" && a.cancel());
+    const at = new Map(cards.map((el) => { const r = el.getBoundingClientRect(); return [el.dataset.card!, [r.left - b.left, r.top - b.top] as [number, number]]; }));
+    last.current = { w: b.width, at };
+    if (calm || (before.w && Math.abs(before.w - b.width) > 1)) return;
+    const first = !before.w;
+    if (first && !deal) return;
+    cards.forEach((el, i) => {
+      if (!el.animate) return;
+      const [x, y] = at.get(el.dataset.card!)!, was = first ? ([b.width / 2 - el.offsetWidth / 2, b.height + 30] as [number, number]) : before.at.get(el.dataset.card!);
+      if (!was) return;
+      const dx = was[0] - x, dy = was[1] - y, far = Math.hypot(dx, dy);
+      if (far < 8) return;
+      const a = el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: first ? 260 : Math.min(300, 130 + far * 0.3), delay: first ? i * 7 : 0, fill: "backwards", easing: "cubic-bezier(.25,.7,.3,1)" });
+      a.id = "glide";
+      el.style.zIndex = "30";
+      const down = () => { el.style.zIndex = ""; };
+      a.onfinish = down;
+      a.oncancel = down;
+    });
+  }, [state, calm, deal, table]);
+}
 
 /**
  * FreeCell on a green felt table. Tap a card (or a run) to pick it up, then
@@ -153,42 +198,47 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
 
   const elapsed = (mode === "challenge" && deadline ? Math.max(0, deadline - now) : now - startAt.current);
 
+  const table = useRef<HTMLDivElement>(null);
+  const calm = useCalmMotion();
+  const full = useMedia("(min-width: 640px) and (min-height: 480px)");
+  const roomy = useMedia("(max-width: 639px) and (min-height: 640px)");
+  const step = (cards: number) => spread(cards, !roomy);
+  useGlide(table, state, calm, mode !== "challenge");
+
+  /** Could what you are holding go here? */
+  const fits = (to: Fc.Spot) => {
+    if (!sel || submitted) return false;
+    for (let n = sel.n; n >= 1; n--) {
+      if (!Fc.check(state, { from: sel.from, to, n })) return true;
+      if (to.k !== "col" || sel.from.k !== "col") break;
+    }
+    return false;
+  };
+  const restart = () => {
+    manual.current = [];
+    setMoves([]);
+    setSel(null);
+    startAt.current = Date.now();
+  };
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-2 py-3 sm:px-4" data-testid="freecell-game">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3 text-sm font-bold">
+    <div className="mx-auto flex w-full max-w-[860px] flex-col gap-2 px-1.5 py-2 sm:gap-3 sm:px-4 sm:py-3" data-testid="freecell-game">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <div className="flex min-w-0 items-baseline gap-2.5 text-sm font-bold whitespace-nowrap sm:gap-3">
           {/* In a challenge the round's "Time left" is the only clock. */}
           {mode !== "challenge" && (
             <span className="font-display tabular text-xl" aria-label="Time elapsed">
               {fmt(won ? Date.now() - startAt.current : elapsed)}
             </span>
           )}
-          <span>{state.moves} moves</span>
-          <span data-testid="fc-home">{Fc.homeCount(state)}/52 home</span>
+          <span data-testid="fc-home">{Fc.homeCount(state)}/52<span className="max-[350px]:hidden"> home</span></span>
+          <span className="text-ink-3 max-[430px]:hidden">{state.moves} moves</span>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <label className="flex items-center gap-1.5 text-xs font-bold text-ink-2">
-            <input type="checkbox" checked={autoHome} onChange={(e) => setAutoHome(e.target.checked)} className="h-4 w-4 accent-[var(--accent)]" />
-            Auto-home
-          </label>
-          <Button size="sm" variant="outline" icon="undo" onClick={undo} disabled={!manual.current.length || submitted} data-testid="fc-undo">
-            Undo
-          </Button>
-          {mode !== "challenge" && (
-            <Button size="sm" variant="outline" icon="refresh" onClick={() => {
-                manual.current = [];
-                setMoves([]);
-                setSel(null);
-                startAt.current = Date.now();
-              }} data-testid="fc-restart">
-              Restart
-            </Button>
-          )}
-          {mode === "solo" && (
-            <Button size="sm" variant="outline" icon="shuffle" onClick={newDeal} data-testid="fc-new">
-              New deal
-            </Button>
-          )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Tool icon="home" label="Auto-home" title="Send safe cards home by themselves" pressed={autoHome} onClick={() => setAutoHome((x) => !x)} />
+          <Tool icon="undo" label="Undo" onClick={undo} disabled={!manual.current.length || submitted} testid="fc-undo" />
+          {mode !== "challenge" && <Tool icon="refresh" label="Restart" onClick={restart} testid="fc-restart" />}
+          {mode === "solo" && <Tool icon="shuffle" label="New deal" onClick={newDeal} testid="fc-new" />}
           {mode === "challenge" && !submitted && (
             <Button size="sm" variant="primary" onClick={submit} data-testid="fc-finish">
               I'm done
@@ -197,41 +247,60 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
         </div>
       </div>
 
-      <div className="relative rounded-[24px] border-[3px] border-[#1f6b52] bg-[#2f8f6e] p-2 shadow-2 sm:p-4" style={{ ["--cw" as string]: "min(11.2vw, 76px)" }}>
-        {/* Free cells and foundations */}
-        <div className="mb-3 grid grid-cols-8 gap-1.5 sm:gap-3">
-          {state.cells.map((c, i) => (
-            <Slot key={`cell${i}`} onClick={() => (sel ? tryMove({ k: "cell", i }) : c !== null && (setSel({ from: { k: "cell", i }, n: 1 }), sfx.tap()))} shake={shake === `cell${i}`} label={`Free cell ${i + 1}`} testid={`cell-${i}`}>
-              {c !== null && <CardFace c={c} selected={isSel({ k: "cell", i })} onDouble={() => sendHome({ k: "cell", i })} />}
-            </Slot>
-          ))}
-          {state.home.map((r, su) => (
-            <Slot key={`home${su}`} onClick={() => sel && tryMove({ k: "home" })} shake={shake === "home"} label={`${Fc.SUITS[su]} foundation`} home={Fc.SUITS[su]} testid={`home-${su}`}>
-              {r > 0 && <CardFace c={su * 13 + r - 1} />}
-            </Slot>
-          ))}
-        </div>
-        {/* Columns */}
-        <div className="grid grid-cols-8 gap-1.5 sm:gap-3">
-          {state.cols.map((col, i) => (
-            <div
-              key={i}
-              className={cn("relative min-h-[calc(var(--cw)*1.4)] rounded-[10px]", shake === `col${i}` && "anim-shake", !col.length && "border-2 border-dashed border-[#5fc49b]")}
-              onClick={() => sel && !col.length && tryMove({ k: "col", i })}
-              data-col={i}
-              style={{ height: `calc(var(--cw) * 1.4 + ${Math.max(0, col.length - 1)} * var(--cw) * 0.36)` }}
-            >
-              {col.map((c, k) => (
-                <div key={c} className="absolute inset-x-0" style={{ top: `calc(${k} * var(--cw) * 0.36)` }}>
-                  <CardFace c={c} selected={isSel({ k: "col", i }, k)} onClick={() => pickCol(i, k)} onDouble={() => k === col.length - 1 && sendHome({ k: "col", i })} />
+      {/* Never taller than the screen, so a phone held sideways shows every column. */}
+      <div className="mx-auto w-full" style={{ maxWidth: "max(300px, calc((100svh - 134px) * 1.38))" }}>
+      <FeltTable className="relative p-[1.6%]">
+        <div ref={table} className="[container-type:inline-size]">
+          <div style={{ ["--gap" as string]: "1.35cqw", ["--cw" as string]: "calc((100cqw - 7 * var(--gap)) / 8)" }}>
+            {/* Free cells and foundations */}
+            <div className="mb-[2.6cqw] grid grid-cols-8 gap-[var(--gap)]">
+              {state.cells.map((c, i) => (
+                <Slot key={`cell${i}`} onClick={() => (sel ? tryMove({ k: "cell", i }) : c !== null && (setSel({ from: { k: "cell", i }, n: 1 }), sfx.tap()))} shake={shake === `cell${i}`} fits={fits({ k: "cell", i })} label={`Free cell ${i + 1}`} testid={`cell-${i}`}>
+                  {c !== null && <PlayingCard c={c} full={full} selected={isSel({ k: "cell", i })} onDouble={() => sendHome({ k: "cell", i })} />}
+                </Slot>
+              ))}
+              {state.home.map((r, su) => (
+                <Slot key={`home${su}`} onClick={() => sel && tryMove({ k: "home" })} shake={shake === "home"} fits={fits({ k: "home" }) && holding(state, sel) === su} label={`${Fc.SUITS[su]} foundation`} home={su} testid={`home-${su}`}>
+                  {r > 1 && <PlayingCard under c={su * 13 + r - 2} full={full} />}
+                  {r > 0 && <PlayingCard c={su * 13 + r - 1} full={full} />}
+                </Slot>
+              ))}
+            </div>
+            {/* Columns */}
+            <div className="grid grid-cols-8 gap-[var(--gap)]" style={{ minHeight: `calc(var(--cw) * ${roomy ? 6.6 : 4.7})` }}>
+              {state.cols.map((col, i) => (
+                <div
+                  key={i}
+                  className={cn("relative min-h-[calc(var(--cw)*1.4)] self-start rounded-[8px]", shake === `col${i}` && "anim-shake")}
+                  onClick={() => sel && !col.length && tryMove({ k: "col", i })}
+                  data-col={i}
+                  style={{ height: `calc(var(--cw) * ${1.4 + Math.max(0, col.length - 1) * step(col.length)})`, ...(col.length ? {} : HOLLOW) }}
+                >
+                  {col.map((c, k) => (
+                    <div key={c} className="absolute inset-x-0" style={{ top: `calc(var(--cw) * ${k * step(col.length)})` }}>
+                      <PlayingCard c={c} full={full} covered={k < col.length - 1} selected={isSel({ k: "col", i }, k)} onClick={() => pickCol(i, k)} onDouble={() => k === col.length - 1 && sendHome({ k: "col", i })} />
+                    </div>
+                  ))}
+                  {/* A soft light where the card in your hand may go */}
+                  {fits({ k: "col", i }) && !(sel?.from.k === "col" && sel.from.i === i) && <span className="anim-pulse pointer-events-none absolute inset-x-0 bottom-0 rounded-[8px]" style={{ height: "calc(var(--cw) * 1.4)", boxShadow: "0 0 0 2px rgb(255 240 190 / .95), 0 0 14px 3px rgb(255 226 140 / .55)" }} />}
                 </div>
               ))}
             </div>
-          ))}
+          </div>
         </div>
 
         {won && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-[22px] bg-[#242824]/80 p-6 text-center text-[#f5f3ed]" data-testid="fc-won">
+          <div className="anim-pop absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 overflow-hidden rounded-[14px] bg-[#0b1f17]/85 p-6 text-center text-[#f5f3ed]" data-testid="fc-won">
+            {/* The four kings take a bow */}
+            <div className="mb-3 flex justify-center" style={{ ["--cw" as string]: "72px" }} aria-hidden>
+              {[0, 1, 3, 2].map((su, i) => (
+                <div key={su} className="anim-rise relative -mx-2 h-[101px] w-[72px]" style={{ animationDelay: `${150 + i * 110}ms` }}>
+                  <div className="absolute inset-0" style={{ transform: `rotate(${(i - 1.5) * 9}deg) translateY(${Math.abs(i - 1.5) * 7}px)` }}>
+                    <PlayingCard under c={su * 13 + 12} full />
+                  </div>
+                </div>
+              ))}
+            </div>
             <p className="font-display text-4xl font-extrabold">Solved!</p>
             <p>
               {fmt(Date.now() - startAt.current)} · {state.moves} moves
@@ -239,57 +308,44 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
             {isBest && <p className="rounded-full bg-[#f3c65d] px-3 py-1 text-sm font-extrabold text-[#242824]">New personal best!</p>}
             {best && !isBest && mode !== "challenge" && <p className="text-sm">Your best: {best.label}</p>}
             {mode === "solo" && (
-              <Button variant="primary" icon="shuffle" onClick={newDeal}>
+              <Button variant="outline" icon="shuffle" onClick={newDeal}>
                 New deal
               </Button>
             )}
           </div>
         )}
+      </FeltTable>
       </div>
-      <p className="text-center text-xs text-ink-3">Tap a card (or the top card of a run) and then where it goes. Double-tap sends a card home. Deal #{seed}.</p>
+      <p className="text-center text-xs text-ink-3 [@media(max-height:479px)]:hidden">Tap a card (or the top card of a run) and then where it goes. Double-tap sends a card home. Deal #{seed}.</p>
     </div>
   );
 }
 
-function Slot({ children, onClick, shake, label, home, testid }: { children?: React.ReactNode; onClick: () => void; shake: boolean; label: string; home?: string; testid: string }) {
+/** The suit of the single card you are holding, or none. */
+function holding(state: Fc.FcState, sel: Sel) {
+  if (!sel || sel.n !== 1) return -1;
+  const c = sel.from.k === "cell" ? state.cells[sel.from.i] : sel.from.k === "col" ? state.cols[sel.from.i].at(-1) : undefined;
+  return c === null || c === undefined ? -1 : Fc.suitOf(c);
+}
+
+/** One of the table's controls: a picture on a phone, picture and word where there is room. */
+function Tool({ icon, label, title, onClick, disabled, pressed, testid }: { icon: IconName; label: string; title?: string; onClick: () => void; disabled?: boolean; pressed?: boolean; testid?: string }) {
   return (
-    <button onClick={onClick} aria-label={label} className={cn("relative grid aspect-[5/7] place-items-center rounded-[10px] border-2 border-[#5fc49b] bg-[#287c60]", shake && "anim-shake")} data-testid={testid}>
-      {home && <span className="text-[min(6vw,28px)] text-[#5fc49b]">{home}</span>}
-      {children && <span className="absolute inset-0">{children}</span>}
+    <Button size="sm" variant="outline" icon={icon} onClick={onClick} disabled={disabled} aria-label={label} title={title ?? label} aria-pressed={pressed} data-testid={testid} className={cn("!w-10 !px-0 lg:!w-auto lg:!px-3.5", pressed && "!border-accent !bg-accent-soft !text-accent-text")}>
+      <span className="hidden lg:inline">{label}</span>
+    </Button>
+  );
+}
+
+/** An empty place, pressed into the felt. */
+const HOLLOW: React.CSSProperties = { background: "rgb(0 0 0 / .17)", boxShadow: "inset 0 2px 5px rgb(0 0 0 / .45), inset 0 0 0 1.5px rgb(226 190 110 / .42)" };
+
+function Slot({ children, onClick, shake, fits, label, home, testid }: { children?: React.ReactNode; onClick: () => void; shake: boolean; fits: boolean; label: string; home?: number; testid: string }) {
+  return (
+    <button onClick={onClick} aria-label={label} className={cn("relative grid aspect-[5/7] place-items-center rounded-[8px]", shake && "anim-shake")} style={HOLLOW} data-testid={testid}>
+      {home !== undefined && <SuitShape suit={home} className="w-1/2 text-[#e2be6e]/45" />}
+      <span className="absolute inset-0">{children}</span>
+      {fits && <span className="anim-pulse pointer-events-none absolute inset-0 rounded-[8px]" style={{ boxShadow: "0 0 0 2px rgb(255 240 190 / .95), 0 0 14px 3px rgb(255 226 140 / .55)" }} />}
     </button>
-  );
-}
-
-function CardFace({ c, selected, onClick, onDouble }: { c: Fc.Card; selected?: boolean; onClick?: () => void; onDouble?: () => void }) {
-  const red = Fc.isRed(c);
-  const rank = Fc.RANKS[Fc.rankOf(c)];
-  const suit = Fc.SUITS[Fc.suitOf(c)];
-  return (
-    <div
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onClick={(e) => {
-        if (!onClick) return;
-        e.stopPropagation();
-        onClick();
-      }}
-      onDoubleClick={(e) => {
-        e.stopPropagation();
-        onDouble?.();
-      }}
-      onKeyDown={(e) => e.key === "Enter" && onClick?.()}
-      aria-label={`${rank} of ${["spades", "hearts", "diamonds", "clubs"][Fc.suitOf(c)]}`}
-      data-card={`${rank}${suit}`}
-      className={cn(
-        "relative aspect-[5/7] w-full cursor-pointer rounded-[8px] border-2 bg-white shadow-[0_2px_0_rgba(0,0,0,0.25)] transition-transform duration-100",
-        selected ? "-translate-y-1 border-[#f3c65d] ring-2 ring-[#f3c65d]" : "border-[#242824]",
-      )}
-    >
-      <span className={cn("font-display absolute top-0.5 left-1 text-[min(3.4vw,17px)] leading-none font-extrabold", red ? "text-[#d9453c]" : "text-[#242824]")}>
-        {rank}
-        <span className="block text-[0.85em]">{suit}</span>
-      </span>
-      <span className={cn("absolute right-1 bottom-0.5 text-[min(6vw,30px)] leading-none", red ? "text-[#d9453c]" : "text-[#242824]")}>{suit}</span>
-    </div>
   );
 }

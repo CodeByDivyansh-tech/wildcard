@@ -459,6 +459,14 @@
 .anim-hop-b { animation: wc-hop-b 120ms ease-out; }
 @keyframes wc-toss { 0%, 100% { translate: 0 0; } 32% { translate: 0 -26%; } 66% { translate: 0 0; } 80% { translate: 0 -6%; } }
 .anim-toss { animation: wc-toss 640ms ease-out; }
+/* Two cards that belong together: a small jump once both lie open. */
+@keyframes wc-pair { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.09) rotate(-1.5deg); } 70% { transform: scale(0.98); } }
+.anim-pair { animation: wc-pair 420ms 260ms ease-out both; }
+@keyframes wc-no { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4%); } 60% { transform: translateX(4%); } 85% { transform: translateX(-2%); } }
+.anim-no { animation: wc-no 320ms 300ms ease-in-out; }
+/* Three tiles alike leave the rack together. */
+@keyframes wc-gone { 0% { transform: scale(1); opacity: 1; } 35% { transform: scale(1.14); opacity: 1; } 100% { transform: scale(0.3) translateY(-30%); opacity: 0; } }
+.anim-gone { animation: wc-gone 320ms 170ms ease-in both; }
 /* A pawn is sent home, or gets home. Not there at all without motion. */
 @keyframes wc-burst { 0% { transform: scale(0.2); opacity: 1; } 70% { opacity: 0.9; } 100% { transform: scale(1); opacity: 0; } }
 .anim-burst { opacity: 0; animation: wc-burst 620ms cubic-bezier(0.15, 0.7, 0.3, 1); }

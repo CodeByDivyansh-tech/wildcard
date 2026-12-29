@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as T from "@toli/shared/games/tiles";
 import { Button } from "../../design/Button";
 import { saveBest, useArcade } from "../../lib/arcadeStore";
@@ -6,8 +6,28 @@ import { cn } from "../../lib/cn";
 import { sfx } from "../../lib/sound";
 import type { ArcadeProps } from "./types";
 import { FitBox } from "../../design/GameShell";
+import { Thing, thingName, usePicture } from "../../design/pictures";
+import { useCalmMotion } from "../../lib/motion";
 
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+
+/**
+ * The tray's picture is 127 × 100. A tile's face is 1 × 1.18; its picture also
+ * shows the front side below the face. Six tiles stand side by side, four rows.
+ */
+const TRAY_W = 127, TRAY_H = 100, SIDE = 18.2, FACE = SIDE * 1.18, TALL = SIDE * 1.34;
+/** The rack's picture: 147 × 27, with a place every 20. */
+const RACK_W = 147, RACK_H = 27;
+const pc = (a: number, of: number) => `${(a / of) * 100}%`;
+
+/** One tile: bone in front, bamboo behind, a painted picture on its face. */
+function TileFace({ t, ready }: { t: number; ready: boolean }) {
+  return (
+    <span className="absolute inset-0" style={ready ? { background: "url(/cards/tile.webp) center / 100% 100%" } : { background: "linear-gradient(#fbf3e2 88%, #2f8a5d 88%)", borderRadius: "14%", boxShadow: "inset 0 0 0 1.5px rgb(60 40 20 / .5)" }}>
+      <Thing i={t} emoji={T.TILE_ICONS[t]} className="absolute top-[12.5%] left-[9%] w-[82%]" />
+    </span>
+  );
+}
 
 /**
  * Tile Trio. Tiles that something covers look darker and can't be tapped.
@@ -23,7 +43,12 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
   const [now, setNow] = useState(Date.now());
   const [sent, setSent] = useState(false);
   const [isBest, setIsBest] = useState(false);
-  const [pop, setPop] = useState(false);
+  /** Three alike, still shown in the rack for a moment before they go. */
+  const [trio, setTrio] = useState<{ tray: number[]; from: number } | null>(null);
+  const picture = usePicture("cards/tile");
+  const calm = useCalmMotion();
+  const rack = useRef<HTMLDivElement>(null);
+  const flight = useRef<{ box: DOMRect; to: number } | null>(null);
   const done = T.tilesDone(s);
   const over = done || s.lost;
   const best = useArcade().best.tiles;
@@ -61,13 +86,32 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
     if (over || sent) return;
     const r = T.pick(s, id);
     if (!r.ok) return sfx.bad();
+    const kind = s.tiles.find((x) => x.id === id)!.t, at = s.tray.lastIndexOf(kind) + 1 || s.tray.length;
+    const box = document.querySelector(`[data-testid=tiles-game] [data-tile="${id}"]`)?.getBoundingClientRect();
+    flight.current = box ? { box, to: at } : null;
     setPicks((p) => [...p, id]);
     if (r.cleared) {
       sfx.home();
-      setPop(true);
-      setTimeout(() => setPop(false), 400);
-    } else sfx.tap();
+      setTrio(calm ? null : { tray: [...s.tray.slice(0, at), kind, ...s.tray.slice(at)], from: at - 2 });
+    } else {
+      setTrio(null);
+      sfx.tap();
+    }
   };
+
+  useEffect(() => {
+    if (!trio) return;
+    const t = setTimeout(() => setTrio(null), 500);
+    return () => clearTimeout(t);
+  }, [trio]);
+  // The tile you took flies from the stack to its place in the rack.
+  useLayoutEffect(() => {
+    const f = flight.current, el = f && rack.current?.querySelector(`[data-slot="${f.to}"]`);
+    flight.current = null;
+    if (!f || !el || calm) return;
+    const to = el.getBoundingClientRect();
+    el.animate?.([{ transform: `translate(${f.box.left - to.left}px, ${f.box.top - to.top}px) scale(${f.box.width / to.width})`, transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }], { duration: 190, easing: "cubic-bezier(.3,.6,.3,1)" });
+  }, [picks, calm]);
 
   const again = () => {
     setSeed(onRestart ? onRestart() : seed + 1);
@@ -76,8 +120,6 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
     setIsBest(false);
   };
 
-  const maxX = Math.max(...s.tiles.map((t) => t.x)) + 2;
-  const maxY = Math.max(...s.tiles.map((t) => t.y)) + 2;
   const left = mode === "challenge" && deadline ? Math.max(0, deadline - now) : now - startAt;
 
   return (
@@ -92,42 +134,50 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
         )}
         <span data-testid="tiles-left">{T.tilesLeft(s)} tiles left</span>
       </div>
-      {/* Fits width and height, so the tray always stays on screen. */}
-      <FitBox ratio={maxX / (maxY * 1.18)} max={620} className="min-h-[180px]">
-      <div className="relative h-full w-full rounded-[24px] bg-[#ffe7c7] p-3">
-        {[...s.tiles]
-          .sort((a, b) => a.z - b.z)
-          .map((t) => {
-            if (t.gone) return null;
-            const free = T.isFree(s, t);
-            return (
-              <button
-                key={t.id}
-                onClick={() => tap(t.id)}
-                disabled={!free || over}
-                aria-label={free ? `Tile ${T.TILE_ICONS[t.t]}` : "Covered tile"}
-                data-tile={t.id}
-                data-free={free ? "1" : "0"}
-                className={cn("absolute grid place-items-center rounded-[10px] border-[2.5px] border-[#242824] text-[min(6.5vw,30px)] transition-transform duration-150", free ? "press bg-[#fffaf0] shadow-[0_5px_0_#c98a4e] hover:-translate-y-0.5" : "bg-[#d9c7a6] brightness-75 shadow-[0_3px_0_#a5643a]")}
-                style={{
-                  left: `${(t.x / maxX) * 100}%`,
-                  top: `calc(${(t.y / maxY) * 100}% - ${t.z * 6}px)`,
-                  width: `${(2 / maxX) * 100}%`,
-                  height: `${(2 / maxY) * 100}%`,
-                  zIndex: t.z * 10 + t.y,
-                }}
-              >
-                {T.TILE_ICONS[t.t]}
-              </button>
-            );
-          })}
-      </div>
-      {/* Tray */}
+      {/* Fits width and height, so the rack always stays on screen. */}
+      <FitBox ratio={TRAY_W / TRAY_H} max={680} className="min-h-[180px]">
+        <div className="relative isolate h-full w-full rounded-[4%]" style={{ background: "url(/cards/tray.webp) center / 100% 100%, #22404f", filter: "drop-shadow(0 10px 12px rgb(20 10 4 / .28))" }}>
+          {[...s.tiles]
+            .sort((a, b) => a.z - b.z || a.y - b.y)
+            .map((t) => {
+              if (t.gone) return null;
+              const free = T.isFree(s, t);
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => tap(t.id)}
+                  disabled={!free || over}
+                  aria-label={free ? `Tile: ${thingName(t.t)}` : "Covered tile"}
+                  data-tile={t.id}
+                  data-free={free ? "1" : "0"}
+                  className={cn("absolute transition-[transform,filter] duration-200 enabled:hover:-translate-y-[4%] enabled:active:translate-y-[2%]", !free && "brightness-[.7] saturate-[.85]")}
+                  style={{
+                    left: pc((TRAY_W - 6 * SIDE) / 2 + (t.x / 2) * SIDE, TRAY_W),
+                    top: pc(6.4 + (t.y / 2) * FACE - t.z * 1.35, TRAY_H),
+                    width: pc(SIDE, TRAY_W),
+                    height: pc(TALL, TRAY_H),
+                    zIndex: t.z * 10 + t.y,
+                  }}
+                >
+                  <span className="absolute inset-x-[4%] top-[16%] bottom-[1%] rounded-[16%]" style={{ boxShadow: `${1 + t.z}px ${3 + t.z * 4}px ${5 + t.z * 6}px rgb(4 10 16 / .55)` }} aria-hidden />
+                  <TileFace t={t.t} ready={picture} />
+                </button>
+              );
+            })}
+        </div>
       </FitBox>
-      <div className={cn("grid grid-cols-7 gap-1.5 rounded-[18px] bg-[#242824] p-2 transition-transform", pop && "scale-[1.03]")} aria-label="Tray" data-testid="tiles-tray">
-        {Array.from({ length: T.TRAY }, (_, i) => (
-          <div key={i} className={cn("grid aspect-square place-items-center rounded-[10px] text-[min(6vw,28px)]", s.tray[i] !== undefined ? "bg-[#fffaf0]" : "bg-[#3a4a63]", i >= 5 && s.tray[i] === undefined && "ring-2 ring-marigold/60")}>
-            {s.tray[i] !== undefined ? T.TILE_ICONS[s.tray[i]] : ""}
+      {/* The rack */}
+      <div ref={rack} className="relative mx-auto w-full shrink-0 [@media(max-height:479px)]:max-w-[270px]" style={{ aspectRatio: `${RACK_W} / ${RACK_H}`, background: "url(/cards/rack.webp) center / 100% 100%, #4a2817", borderRadius: "18px" }} role="group" aria-label={`Tray: ${s.tray.length} of ${T.TRAY} places taken`} data-testid="tiles-tray">
+        {(trio?.tray ?? s.tray).map((t, i) => (
+          <div
+            key={i}
+            data-slot={i}
+            className="absolute"
+            style={{ left: pc(3.5 + i * 20 + 2, RACK_W), top: pc(2.9, RACK_H), width: pc(16, RACK_W), height: pc(21.44, RACK_H) }}
+          >
+            <span className={cn("absolute inset-0", trio && i >= trio.from && i < trio.from + 3 && "anim-gone")}>
+              <TileFace t={t} ready={picture} />
+            </span>
           </div>
         ))}
       </div>
@@ -137,7 +187,7 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
           <p>{done ? `Cleared in ${fmt(Date.now() - startAt)}` : `${s.cleared} of ${s.tiles.length} tiles cleared`}</p>
           {isBest ? <p className="rounded-full bg-[#f3c65d] px-3 py-1 text-sm font-extrabold text-[#242824]">New personal best!</p> : best && mode !== "challenge" && <p className="text-sm">Your best: {best.label}</p>}
           {mode !== "challenge" ? (
-            <Button variant="primary" icon="refresh" onClick={again} data-testid="tiles-again">
+            <Button variant="outline" icon="refresh" onClick={again} data-testid="tiles-again">
               New board
             </Button>
           ) : (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 const here = new Set<string>();
-/** True once a picture from /boards has arrived. Until then (or if it can't) a game draws a plain board itself. */
+/** True once a picture has arrived (from /boards, or from the folder in front of its name). Until then (or if it can't) a game draws a plain board itself. */
 export function usePicture(name: string): boolean {
   const [ok, setOk] = useState(() => here.has(name));
   useEffect(() => {
@@ -12,7 +12,7 @@ export function usePicture(name: string): boolean {
       here.add(name);
       if (!off) setOk(true);
     };
-    im.src = `/boards/${name}.webp`;
+    im.src = name.includes("/") ? `/${name}.webp` : `/boards/${name}.webp`;
     return () => {
       off = true;
     };
@@ -47,5 +47,36 @@ export function Pawn({ index, size, plain }: { index: number; size: number; plai
       <ellipse cx={size * 0.06} cy={down + size * 0.03} rx={size * 0.385} ry={size * 0.285} fill="#1c0f06" opacity="0.34" />
       <image href={`/boards/pawn-${index}.webp`} x={-size / 2} y={down - h * PAWN.foot} width={size} height={h} />
     </g>
+  );
+}
+
+/** The sixteen painted pictures, in the same order as the icons in the rules. */
+const THINGS = ["mango", "chilli", "lemon", "kite", "dice", "cricket bat", "lamp", "coconut", "banana", "auto rickshaw", "flower", "star", "elephant", "peacock", "tea", "headphones"];
+export const thingName = (i: number) => THINGS[i] ?? "picture";
+/** One of the sixteen, as wide as its box. The phone's own emoji stands in until the pictures are here. */
+export function Thing({ i, emoji, className, style }: { i: number; emoji: string; className?: string; style?: React.CSSProperties }) {
+  const ready = usePicture("cards/pictures");
+  return (
+    <span className={className} style={{ display: "grid", placeItems: "center", aspectRatio: "1", containerType: "inline-size", ...(ready ? { backgroundImage: "url(/cards/pictures.webp)", backgroundSize: "1600% 100%", backgroundPosition: `${(i / 15) * 100}% 0` } : {}), ...style }} aria-hidden>
+      {!ready && <span style={{ fontSize: "72cqw", lineHeight: 1 }}>{emoji}</span>}
+    </span>
+  );
+}
+
+/** A table top: felt inside a wooden rim. */
+export function FeltTable({ felt = "felt", className, children, ...rest }: React.HTMLAttributes<HTMLDivElement> & { felt?: "felt" | "felt-wine" }) {
+  return (
+    <div
+      className="rounded-[22px] p-[7px] sm:p-[11px]"
+      style={{ background: "url(/cards/wood.webp) center / 420px, #5a3018", boxShadow: "inset 0 1px 1px rgb(255 226 180 / .55), inset 0 -2px 3px rgb(0 0 0 / .5), 0 12px 22px rgb(20 10 4 / .26)" }}
+    >
+      <div
+        {...rest}
+        className={className}
+        style={{ borderRadius: 14, background: `url(/cards/${felt}.webp) 0 0 / 384px, ${felt === "felt" ? "#17573f" : "#5c2231"}`, boxShadow: "inset 0 3px 9px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(0 0 0 / .35), 0 0 0 1px rgb(222 176 92 / .7)", ...rest.style }}
+      >
+        {children}
+      </div>
+    </div>
   );
 }

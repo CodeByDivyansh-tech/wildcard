@@ -6,47 +6,61 @@ import { cn } from "../../lib/cn";
 import { sfx } from "../../lib/sound";
 import type { ArcadeProps } from "./types";
 import { FitBox } from "../../design/GameShell";
+import { FeltTable, Thing, thingName, usePicture } from "../../design/pictures";
 
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+
+/** Sizes in card units: a card is 3 × 4. */
+const GAP = 0.2, PAD = 0.42;
 
 /** The cards, face up or down. Used for solo play and, with the server's board, in challenge rounds. */
 export function MemoryBoard({ cards, matched, open, onFlip, disabled }: { cards: Array<number | null>; matched: boolean[]; open: number[]; onFlip: (i: number) => void; disabled?: boolean }) {
   const cols = cards.length <= 16 ? 4 : 5;
   const rows = Math.ceil(cards.length / cols);
-  // Fit both ways: cards are 3:4, plus the gaps; on a short or landscape screen the board shrinks instead of scrolling.
-  const ratio = ((cols * 3) / (rows * 4)) * 0.95;
+  const w = cols * 3 + (cols - 1) * GAP + 2 * PAD, h = rows * 4 + (rows - 1) * GAP + 2 * PAD;
+  const back = usePicture("cards/card-back"), front = usePicture("cards/card-face");
+  // What a card showed last, so that it still shows it while it turns back.
+  const seen = useRef<Record<number, number>>({});
+  cards.forEach((f, i) => { if (f !== null) seen.current[i] = f; });
+  const miss = open.length === 2 && !matched[open[0]];
+  // Fit both ways: on a short or landscape screen the table shrinks instead of scrolling.
   return (
-    <FitBox ratio={ratio} max={560} className="min-h-[160px]">
-    <div className="grid h-full w-full content-center gap-1.5 sm:gap-2.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }} data-testid="memory-board">
-      {cards.map((f, i) => {
-        const up = f !== null;
-        return (
-          <button
-            key={i}
-            onClick={() => onFlip(i)}
-            disabled={disabled || matched[i] || (up && open.length < 2)}
-            aria-label={up ? `Card ${i + 1}: ${Mem.ICONS[f!]}` : `Card ${i + 1}, face down`}
-            data-card-index={i}
-            data-face={up ? f : undefined}
-            className="relative aspect-[3/4] [perspective:600px]"
-          >
-            <span className={cn("absolute inset-0 transition-transform duration-300 [transform-style:preserve-3d]", up && "[transform:rotateY(180deg)]")}>
-              <span className="absolute inset-0 grid place-items-center rounded-[14px] border-[3px] border-[#242824] bg-rani shadow-[0_4px_0_#6f5fd6] [backface-visibility:hidden]">
-                <span className="h-1/3 w-1/3 rounded-full bg-[#b4a8ff]" />
-              </span>
-              <span
-                className={cn(
-                  "absolute inset-0 grid place-items-center rounded-[14px] border-[3px] text-[min(9vw,44px)] [backface-visibility:hidden] [transform:rotateY(180deg)]",
-                  matched[i] ? "border-success bg-success-soft" : "border-[#242824] bg-[#f5f3ed]",
-                )}
+    <FitBox ratio={w / h} max={600} className="min-h-[160px]">
+      <FeltTable felt="felt-wine" className="[container-type:inline-size]" style={{ aspectRatio: `${w} / ${h}` }}>
+        <div className="grid h-full w-full content-center" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: `${(GAP / w) * 100}cqw`, padding: `${(PAD / w) * 100}cqw` }} data-testid="memory-board">
+          {cards.map((f, i) => {
+            const up = f !== null, shown = seen.current[i];
+            return (
+              <button
+                key={i}
+                onClick={() => onFlip(i)}
+                disabled={disabled || matched[i] || (up && open.length < 2)}
+                aria-label={up ? `Card ${i + 1}: ${thingName(f!)}` : `Card ${i + 1}, face down`}
+                data-card-index={i}
+                data-face={up ? f : undefined}
+                className="group relative aspect-[3/4] rounded-[9%] [perspective:700px] focus-visible:outline-3"
               >
-                {up ? Mem.ICONS[f!] : ""}
-              </span>
-            </span>
-          </button>
-        );
-      })}
-    </div>
+                <span className={cn("absolute inset-0", matched[i] && "anim-pair", miss && open.includes(i) && "anim-no")}>
+                  <span className={cn("absolute inset-0 transition-transform duration-300 ease-out [transform-style:preserve-3d]", up ? "[transform:rotateY(180deg)]" : "group-enabled:group-hover:[transform:translateY(-3%)]")}>
+                    <span
+                      className="absolute inset-0 rounded-[10%] shadow-[0_3px_6px_rgb(0_0_0/.45)] [backface-visibility:hidden]"
+                      style={back ? { background: "url(/cards/card-back.webp) center / 100% 100%" } : { background: "#0d5a5e", border: "3px solid #e3b75c" }}
+                    />
+                    <span
+                      className="absolute inset-0 grid place-items-center rounded-[10%] shadow-[0_3px_6px_rgb(0_0_0/.45)] [backface-visibility:hidden] [transform:rotateY(180deg)]"
+                      style={front ? { background: "url(/cards/card-face.webp) center / 100% 100%" } : { background: "#fbf3e2", border: "2px solid #c9a45c" }}
+                    >
+                      {shown !== undefined && <Thing i={shown} emoji={Mem.ICONS[shown]} className="w-[82%]" />}
+                      {/* A pair you have found keeps a gold edge. */}
+                      <span className={cn("absolute inset-0 rounded-[10%] transition-opacity delay-300 duration-300", matched[i] ? "opacity-100" : "opacity-0")} style={{ boxShadow: "inset 0 0 0 3px #f0c14b, 0 0 12px 2px rgb(255 206 92 / .75)" }} />
+                    </span>
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </FeltTable>
     </FitBox>
   );
 }
@@ -93,12 +107,12 @@ export function MemoryGame({ seed, onRestart }: ArcadeProps) {
     <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 px-3 py-3" data-testid="memory-game">
       <div className="flex items-center justify-between text-sm font-bold">
         <span className="font-display tabular text-xl">{fmt(start ? (done ? end.current : now) - start : 0)}</span>
-        <span>{s.flips} flips</span>
+        <span>{s.flips} {s.flips === 1 ? "flip" : "flips"}</span>
         <span data-testid="memory-pairs">
           {s.pairs}/{s.faces.length / 2} pairs
         </span>
       </div>
-      <MemoryBoard cards={s.faces.map((f, i) => (s.matched[i] || s.open.includes(i) ? f : null))} matched={s.matched} open={s.open} onFlip={flip} />
+      <MemoryBoard key={s.faces.join()} cards={s.faces.map((f, i) => (s.matched[i] || s.open.includes(i) ? f : null))} matched={s.matched} open={s.open} onFlip={flip} />
       {done && (
         <div className="flex flex-col items-center gap-2 rounded-[20px] bg-[#242824] p-5 text-center text-[#f5f3ed]" data-testid="memory-done">
           <p className="font-display text-3xl font-extrabold">All pairs!</p>
@@ -106,7 +120,7 @@ export function MemoryGame({ seed, onRestart }: ArcadeProps) {
             {s.flips} flips · {fmt(end.current - (start ?? end.current))}
           </p>
           {isBest ? <p className="rounded-full bg-[#f3c65d] px-3 py-1 text-sm font-extrabold text-[#242824]">New personal best!</p> : best && <p className="text-sm">Your best: {best.label}</p>}
-          <Button variant="primary" icon="refresh" onClick={again}>
+          <Button variant="outline" icon="refresh" onClick={again}>
             Play again
           </Button>
         </div>

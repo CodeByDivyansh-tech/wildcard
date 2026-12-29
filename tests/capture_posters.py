@@ -92,8 +92,8 @@ with sync_playwright() as p:
     if want("freecell"):
         pg = page()
         pg.goto(BASE + "#/arcade/freecell")
-        pg.wait_for_timeout(900)
-        save(pg.locator("[data-testid=freecell-game]").screenshot(), "freecell", focus=(0.5, 0.75))
+        pg.wait_for_timeout(1800)
+        save(pg.locator("[data-testid=freecell-game] [data-col='0']").locator("xpath=ancestor::*[4]").screenshot(), "freecell", focus=(0.5, 0.6))
         pg.context.close()
     if want("memory"):
         pg = page()
@@ -103,7 +103,22 @@ with sync_playwright() as p:
         for i in [0, 5]:
             cards.nth(i).click()
             pg.wait_for_timeout(250)
-        save(pg.locator("[data-testid=memory-game], main").first.screenshot(), "memory", focus=(0.5, 0.5))
+        # A pair, for the cover: look at every card once, then open two that match.
+        face = {}
+        for i in range(16):
+            if cards.nth(i).is_enabled():
+                cards.nth(i).click()
+                face[i] = cards.nth(i).get_attribute("data-face")
+        found = 0
+        for i, f in list(face.items()):
+            j = next((k for k in face if k > i and face[k] == f), None)
+            if j and cards.nth(i).is_enabled() and cards.nth(j).is_enabled() and found < 3:
+                for k in (i, j):
+                    if cards.nth(k).get_attribute("data-face") is None:
+                        cards.nth(k).click()
+                found += 1
+        pg.wait_for_timeout(1300)
+        save(pg.locator("[data-testid=memory-board]").screenshot(), "memory", focus=(0.5, 0.5))
         pg.context.close()
     if want("tiles"):
         pg = page()
@@ -113,7 +128,8 @@ with sync_playwright() as p:
         for i in range(min(2, free.count())):
             free.first.click()
             pg.wait_for_timeout(300)
-        save(pg.locator("[data-testid=tiles-game]").screenshot(), "tiles", focus=(0.5, 0.45))
+        pg.wait_for_timeout(600)
+        save(pg.locator("[data-tile]").first.locator("xpath=..").screenshot(), "tiles", focus=(0.42, 0.5))
         pg.context.close()
     if want("golf"):
         pg = page()

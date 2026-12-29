@@ -23,6 +23,7 @@ tests/e2e_games.py     Phase 5: Quick Clash, two-dice Snakes & Ladders, best of 
 tests/e2e_kerb_rush.py  Kerb Rush: bumps felt on both phones, reversed circuits, automatic gas, every long route, cars that are remembered, and time trials driven to the finish against a ghost: 10 checks (needs both servers, about 15 minutes)
 tests/e2e_phone_controls.py  Kerb Rush on a phone: turning it sideways, the four buttons and every mix of them, tilt, hold to drive, drag, permission, lesson, menu (touches and sensor are simulated): 16 checks
 tests/e2e_boards.py    Ludo, Snakes & Ladders and Four in a Row boards: pawns on the right squares, falling discs, plain fallback: 5 checks
+tests/e2e_cards.py     Memory Match, Tile Trio and FreeCell: whole games, cards and tiles in their places, the finish, a phone held sideways, plain fallback: 7 checks
 tests/e2e_golf3d.py    Mini Golf in 3D: the three courses, dragging to putt, a whole hole, the flat fallback, ten visits: 6 checks
 tests/e2e_terrace_dash.py  Terrace Dash: swipes, first-run tips, goals, today's run, 3D at four sizes, simple view: 8 checks
 tests/e2e_party.py     Rooms and Game Party: five real browsers finish Kerb Rush, Carrom and Ludo in one party
