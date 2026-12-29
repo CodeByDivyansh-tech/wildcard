@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CAR_MODELS, Race, type CarModel, type Player } from "@toli/shared";
+import type { PlayerColor } from "../../design/Avatar";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { isTouch, TiltCheck } from "../../design/SteerSettings";
@@ -9,8 +10,8 @@ import { sfx } from "../../lib/sound";
 import { loadProfile } from "../../room/RoomProvider";
 import { isPhone, TurnPhone, turnSideways, usePhoneUpright } from "./sideways";
 import { clock, RaceView } from "./RaceView";
-import { CarChooser } from "./CarChooser";
-import { CAR_INFO, keepCar, lastCar } from "./garage";
+import { CarChooser, CarColours } from "./CarChooser";
+import { CAR_INFO, keepCar, keepColour, lastCar, lastColour } from "./garage";
 import { TrackPicker } from "./TrackPicker";
 import { GHOST, keepRun, loadRun, loadRuns, ME, MEDALS, medalFor, Referee, trialMatch, type Medal, type SavedRun } from "./trial";
 
@@ -39,6 +40,7 @@ function pick(): { track: Race.TrackId; model: CarModel } {
 /** Kerb Rush alone: choose a map and a car, drive, chase your own ghost. */
 export default function TimeTrial() {
   const [{ track, model }, choose] = useState(pick);
+  const [color, paint] = useState(lastColour);
   const [run, setRun] = useState(0);
   useEffect(() => {
     try {
@@ -59,11 +61,11 @@ export default function TimeTrial() {
         <TurnPhone note="The clock starts when you do." />
       </div>
     );
-  if (run) return <Run key={run} track={track} model={model} again={() => setRun((n) => n + 1)} leave={() => setRun(0)} />;
-  return <Choose track={track} model={model} choose={(x) => choose((was) => ({ ...was, ...x }))} start={() => setRun(1)} />;
+  if (run) return <Run key={run} track={track} model={model} color={color} again={() => setRun((n) => n + 1)} leave={() => setRun(0)} />;
+  return <Choose track={track} model={model} color={color} paint={(c) => { keepColour(c); paint(c); }} choose={(x) => choose((was) => ({ ...was, ...x }))} start={() => setRun(1)} />;
 }
 
-function Choose({ track, model, choose, start }: { track: Race.TrackId; model: CarModel; choose: (x: { track?: Race.TrackId; model?: CarModel }) => void; start: () => void }) {
+function Choose({ track, model, color, paint, choose, start }: { track: Race.TrackId; model: CarModel; color: PlayerColor; paint: (c: PlayerColor) => void; choose: (x: { track?: Race.TrackId; model?: CarModel }) => void; start: () => void }) {
   const saved = useMemo(() => loadRuns(), []);
   const { steer } = useSettings();
   const [touch] = useState(isTouch);
@@ -98,12 +100,14 @@ function Choose({ track, model, choose, start }: { track: Race.TrackId; model: C
         </h2>
         <CarChooser
           model={model}
-          color={1}
+          color={color}
           onChange={(m) => {
             keepCar(m);
             choose({ model: m });
           }}
-        />
+        >
+          <CarColours value={color} onChange={paint} />
+        </CarChooser>
       </section>
       <Targets track={track} medal={medal} />
       {touch && steer === "tilt" && <TiltCheck />}
@@ -143,8 +147,7 @@ function Targets({ track, medal }: { track: Race.TrackId; medal?: Medal | null }
   );
 }
 
-function Run({ track, model, again, leave }: { track: Race.TrackId; model: CarModel; again: () => void; leave: () => void }) {
-  const color = 1;
+function Run({ track, model, color, again, leave }: { track: Race.TrackId; model: CarModel; color: PlayerColor; again: () => void; leave: () => void }) {
   const [rival] = useState<SavedRun | null>(() => loadRun(track));
   const [referee] = useState(() => new Referee(Race.TRACKS[track], rival, model));
   const [goAt] = useState(() => Date.now() + 3800);
@@ -165,7 +168,7 @@ function Run({ track, model, again, leave }: { track: Race.TrackId; model: CarMo
       refresh((n) => n + 1);
     };
     return () => window.clearTimeout(t);
-  }, [referee, goAt, rival, track, model]);
+  }, [referee, goAt, rival, track, model, color]);
 
   const profile = useMemo(() => loadProfile(), []);
   const players = useMemo<Player[]>(() => {
@@ -174,7 +177,7 @@ function Run({ track, model, again, leave }: { track: Race.TrackId; model: CarMo
       { ...base, id: ME, name: profile?.name ?? "You", color, isYou: true, car: { model, color } },
       { ...base, id: GHOST, name: "Your best run", color, isYou: false, car: { model: rival?.model ?? model, color } },
     ];
-  }, [profile, model, rival]);
+  }, [profile, model, color, rival]);
   const room = useMemo(() => ({ players, clockOffset: 0 }), [players]);
   const match = trialMatch(track, goAt, referee, racing.current);
   return <RaceView room={room} match={match} trial={{ referee, onRestart: again, finish: <Finish referee={referee} rival={rival} track={track} again={again} leave={leave} /> }} />;

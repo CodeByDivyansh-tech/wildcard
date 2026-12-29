@@ -36,6 +36,8 @@ Each has real wheel arches, a hollow cabin with seats, a driver in a helmet, see
 
 The camera sits a little closer behind your car.
 
+**Colour:** alone, the car used to be always red. Now you choose one of eight colours under the car names, alone as well as in a room, and it is remembered.
+
 ## 3. How they reach the player
 
 - The man and the cars are small files in `apps/web/public/runner` and `apps/web/public/cars`. They load only when that game is opened.
@@ -62,7 +64,7 @@ Memory during long play: Terrace Dash stays at 15 MB over four runs of 3 km. Ker
 | --- | --- |
 | **Implemented** | The new man and his movement, eight new cars, wheels, driver, start-screen pose, stand-ins if a file is missing, new covers and map pictures |
 | **Tested automatically** | All unit tests pass, with new ones for the shape, size and weight of every new file |
-| **Tested with real browser clients** | 158 checks in 13 sets, in Chrome. 157 passed in the full run. One Carrom check failed there: on the busy test machine one player missed a turn. Run alone it passed three times out of three. Carrom, the server and the shared rules were not changed |
+| **Tested with real browser clients** | 158 checks in 13 sets, in Chrome. 157 passed in the full run. One Carrom check failed there: on the busy test machine one player missed a turn. Run alone it passed three times out of three. Carrom, the server and the shared rules were not changed. After the colour buttons were added, the Kerb Rush, layout, room and game sets were run again: 34 of 34 passed |
 | **Visually reviewed** | The man standing, running, jumping, sliding, flying and falling. All eight cars from the front, side and back, and on the nine maps |
 | **Not yet verified** | Any real phone: smoothness, heat, battery, and how the new look feels in the hand |
 

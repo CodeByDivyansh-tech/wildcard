@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { CAR_MODELS, type CarModel } from "@toli/shared";
+import { PLAYER_COLORS, type PlayerColor } from "../../design/Avatar";
 import { Icon } from "../../design/Icon";
 import { cn } from "../../lib/cn";
 import { PLAYER_HEX } from "../../three/colors";
@@ -12,9 +13,9 @@ const CarPreview = lazy(() => import("../../three/CarPreview"));
 export function CarChooser({ model, color, onChange, children }: { model: CarModel; color: number; onChange: (m: CarModel) => void; /** Anything more to choose, such as the colour. */ children?: ReactNode }) {
   const show3D = useDecorative3D(), info = CAR_INFO[model];
   return (
-    <div className="grid gap-x-5 gap-y-3 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]" data-testid="car-chooser">
+    <div className="grid gap-x-5 gap-y-3 sm:grid-cols-[minmax(0,300px)_minmax(0,1fr)]" data-testid="car-chooser">
       <div className="flex flex-col gap-3">
-        <div className="h-44 overflow-hidden rounded-control bg-bg-2">
+        <div className="h-48 overflow-hidden sm:h-56 rounded-control bg-bg-2">
           {show3D ? (
             <Suspense fallback={null}>
               <CarPreview model={model} color={color} />
@@ -40,6 +41,7 @@ export function CarChooser({ model, color, onChange, children }: { model: CarMod
             </button>
           ))}
         </div>
+        {children}
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm" data-testid="car-traits">
           {traits(model).map((t) => (
             <div key={t.name} className="contents">
@@ -51,8 +53,28 @@ export function CarChooser({ model, color, onChange, children }: { model: CarMod
             </div>
           ))}
         </dl>
-        {children}
       </div>
+    </div>
+  );
+}
+
+/** The colour of the paint. */
+export function CarColours({ value, onChange }: { value: number; onChange: (c: PlayerColor) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Car colour" className="flex flex-wrap gap-1.5" data-testid="car-colours">
+      {PLAYER_COLORS.map((c) => (
+        <button
+          key={c}
+          type="button"
+          role="radio"
+          aria-checked={value === c}
+          aria-label={`Colour ${c}`}
+          data-colour={c}
+          onClick={() => onChange(c)}
+          className={cn("press h-11 w-11 rounded-full border-[3px]", value === c ? "border-ink" : "border-transparent")}
+          style={{ background: `var(--p${c})`, backgroundClip: "padding-box" }}
+        />
+      ))}
     </div>
   );
 }

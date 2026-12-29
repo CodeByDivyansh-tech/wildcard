@@ -1,10 +1,9 @@
 import { useEffect } from "react";
 import type { CarModel } from "@toli/shared";
-import { PLAYER_COLORS, type PlayerColor } from "../../design/Avatar";
+import type { PlayerColor } from "../../design/Avatar";
 import { isTouch, SteerSettings } from "../../design/SteerSettings";
-import { CarChooser } from "../../games/race/CarChooser";
-import { keepCar, lastCar } from "../../games/race/garage";
-import { cn } from "../../lib/cn";
+import { CarChooser, CarColours } from "../../games/race/CarChooser";
+import { keepCar, keepColour, lastCar } from "../../games/race/garage";
 import { useRoomClient } from "../../room/RoomProvider";
 import type { Player } from "../../room/types";
 import { useDecorative3D } from "../../three/support";
@@ -38,19 +37,7 @@ export function CarPicker({ me }: { me: Player }) {
           set(m, me.car.color);
         }}
       >
-        <div role="radiogroup" aria-label="Car colour" className="flex flex-wrap gap-1.5">
-          {PLAYER_COLORS.map((c) => (
-            <button
-              key={c}
-              role="radio"
-              aria-checked={me.car.color === c}
-              aria-label={`Colour ${c}`}
-              onClick={() => set(me.car.model, c)}
-              className={cn("press h-[34px] w-[34px] rounded-full border-[3px]", me.car.color === c ? "border-ink" : "border-transparent")}
-              style={{ background: `var(--p${c})` }}
-            />
-          ))}
-        </div>
+        <CarColours value={me.car.color} onChange={(c) => { keepColour(c); set(me.car.model, c); }} />
       </CarChooser>
       {isTouch() && (
         <div className="border-t border-line pt-3">

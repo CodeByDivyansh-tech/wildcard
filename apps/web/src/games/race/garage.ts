@@ -1,4 +1,5 @@
 import { CAR_MODELS, Race, type CarModel } from "@toli/shared";
+import { PLAYER_COLORS, type PlayerColor } from "../../design/Avatar";
 import { MEDALS } from "./trial";
 
 /** What the menus say about each place and each car. Everything measurable is worked out from the race itself. */
@@ -57,6 +58,24 @@ export function lastCar(): CarModel | null {
 export function keepCar(m: CarModel) {
   try {
     localStorage.setItem(KEY, m);
+  } catch {
+    /* not remembered, that's all */
+  }
+}
+
+/** And its colour, 1 to 8. In a room you start in your own player colour, so nobody is mixed up. */
+const COLOUR = "wildcard.race.colour";
+export function lastColour(): PlayerColor {
+  try {
+    const c = Number(localStorage.getItem(COLOUR));
+    return PLAYER_COLORS.includes(c as PlayerColor) ? (c as PlayerColor) : 1;
+  } catch {
+    return 1;
+  }
+}
+export function keepColour(c: PlayerColor) {
+  try {
+    localStorage.setItem(COLOUR, String(c));
   } catch {
     /* not remembered, that's all */
   }

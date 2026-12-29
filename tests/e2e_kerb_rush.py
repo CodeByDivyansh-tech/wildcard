@@ -292,8 +292,12 @@ with sync_playwright() as p:
             bars.add(pg.inner_text("[data-testid=car-traits]"))
         assert len(bars) == 8, "two cars say the same about themselves"
         pg.click("[data-car=hammer]")
+        # Alone, too, the paint is yours to choose, and it is kept.
+        assert pg.locator("[data-testid=car-colours] [data-colour]").count() == 8
+        pg.click("[data-colour='3']")
         pg.reload()
         assert pg.get_attribute("[data-car=hammer]", "aria-checked") == "true"
+        assert pg.get_attribute("[data-colour='3']", "aria-checked") == "true", "the colour was forgotten"
         # The same car comes along into a room.
         pg.goto(NORMAL + "#/create?game=race")
         guest(pg, "Asha")
