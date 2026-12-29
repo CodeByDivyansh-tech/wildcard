@@ -56,29 +56,52 @@ export function Dice3D({ value, rollKey, size = 76, onRoll, enabled, label }: { 
       style={{ perspective: 600, width: size + 28, height: size + 28 }}
     >
       {enabled && <span className="absolute inset-0 rounded-[22px] border-2 border-accent anim-pulse" aria-hidden />}
-      <div
-        className="relative"
-        style={{
-          width: size,
-          height: size,
-          transformStyle: "preserve-3d",
-          transform: `rotateX(${spin.x}deg) rotateY(${spin.y}deg)`,
-          transition: rolling ? "transform 700ms cubic-bezier(0.2, 0.75, 0.25, 1)" : "transform 200ms ease",
-        }}
-      >
-        {[1, 2, 3, 4, 5, 6].map((n) => (
-          <div
-            key={n}
-            className="absolute inset-0 rounded-[18%] border border-black/10"
-            style={{ transform: `${FACE_TRANSFORM[n]} translateZ(${half}px)`, background: "#f5f3ed", backfaceVisibility: "hidden", boxShadow: "inset 0 -6px 0 rgb(0 0 0 / 0.08)" }}
-          >
-            <svg viewBox="0 0 100 100" className="h-full w-full" aria-hidden>
-              {PIPS[n].map(([x, y], i) => (
-                <circle key={i} cx={x} cy={y} r={n === 1 ? 13 : 10} fill={n === 1 ? "#ff786e" : "#242824"} />
-              ))}
-            </svg>
-          </div>
-        ))}
+      {/* Its shadow on the table */}
+      <span
+        className="pointer-events-none absolute rounded-full"
+        style={{ width: size * 0.98, height: size * 0.3, bottom: 5, background: "radial-gradient(closest-side, rgb(20 12 4 / .42), rgb(20 12 4 / .16) 60%, transparent)" }}
+        aria-hidden
+      />
+      <div className={cn("relative", rolling && "anim-toss")} style={{ width: size, height: size, transformStyle: "preserve-3d" }}>
+        <div
+          className="absolute inset-0"
+          style={{
+            transformStyle: "preserve-3d",
+            transform: `rotateX(${spin.x}deg) rotateY(${spin.y}deg)`,
+            transition: rolling ? "transform 700ms cubic-bezier(0.2, 0.75, 0.25, 1)" : "transform 200ms ease",
+          }}
+        >
+          {/* A core just inside the faces closes the gaps at the rounded corners. */}
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div key={`c${n}`} className="absolute rounded-[10%]" style={{ inset: "3%", background: "#d9cbab", transform: `${FACE_TRANSFORM[n]} translateZ(${half * 0.94}px)`, backfaceVisibility: "hidden" }} />
+          ))}
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div
+              key={n}
+              className="absolute inset-0 rounded-[17%]"
+              style={{
+                transform: `${FACE_TRANSFORM[n]} translateZ(${half}px)`,
+                background: "radial-gradient(circle at 34% 26%, #fffdf6 0%, #f8f2e2 42%, #ebe0c6 78%, #dccca8 100%)",
+                backfaceVisibility: "hidden",
+                boxShadow: "inset 0 0 0 1px rgb(120 92 48 / .18), inset 2px 3px 5px rgb(255 255 255 / .9), inset -3px -4px 7px rgb(116 84 36 / .28)",
+              }}
+            >
+              <svg viewBox="0 0 100 100" className="h-full w-full" aria-hidden>
+                {PIPS[n].map(([x, y], i) => {
+                  const r = n === 1 ? 13 : 9.6;
+                  return (
+                    <g key={i}>
+                      {/* Drilled and painted: dark at the top, a thin line of light at the lower edge. */}
+                      <circle cx={x + 0.8} cy={y + 1.4} r={r + 0.6} fill="#fffdf4" opacity="0.9" />
+                      <circle cx={x} cy={y} r={r} fill={n === 1 ? "#a82318" : "#17130f"} />
+                      <circle cx={x + r * 0.14} cy={y + r * 0.2} r={r * 0.78} fill={n === 1 ? "#d8402f" : "#33291f"} />
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          ))}
+        </div>
       </div>
     </button>
   );

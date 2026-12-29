@@ -9,7 +9,7 @@ import { gameById } from "../data/games";
 import { cn } from "../lib/cn";
 import { useSettings } from "../lib/settings";
 import { sfx } from "../lib/sound";
-import { FourBoard } from "../games/fourInARow/FourBoard";
+import { FourBoard, FOUR_RATIO } from "../games/fourInARow/FourBoard";
 import { ClashPad } from "../games/quickClash/ClashPad";
 import { LudoView } from "../games/ludo/LudoView";
 import { RaceView } from "../games/race/RaceView";
@@ -90,7 +90,7 @@ export function GameScreen({ room }: { room: RoomState }) {
         ) : match.kind === "four" ? (
           <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 px-3 py-3">
             <TurnBanner room={room} />
-            <FitBox ratio={7 / 7.8} max={560} testId="four-fit">
+            <FitBox ratio={FOUR_RATIO} max={600} testId="four-fit">
               <FourBoard match={match} players={room.players} onDrop={(col, turnNo) => client.send("four.drop", { col, turnNo })} />
             </FitBox>
           </div>

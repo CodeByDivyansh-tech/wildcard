@@ -123,6 +123,12 @@ export const sfx = {
   /** Pool: ball on ball, cushion, pocket, cue strike. */
   click: (v = 1) => tone(2100, 0.02, "triangle", 0.035 * Math.min(1, Math.max(0.25, v))),
   cushion: () => tone(150, 0.06, "sine", 0.05),
+  /** A wooden disc lands on wood. */
+  clack: () => {
+    tone(320, 0.05, "triangle", 0.09, 0, 150);
+    noise(0.03, 0.07, 0, 1500);
+    noise(0.02, 0.03, 0.09, 1700);
+  },
   drop: () => tone(180, 0.16, "sine", 0.08, 0, 70),
   strike: (v = 1) => tone(900, 0.03, "triangle", 0.05 * Math.min(1, Math.max(0.3, v))),
 };

@@ -12,7 +12,7 @@ import { RunnerGame } from "../games/arcade/RunnerGame";
 import { TilesGame } from "../games/arcade/TilesGame";
 import { PoolPractice } from "../games/pool/PoolPractice";
 import type { ArcadeProps } from "../games/arcade/types";
-import { FourBoard } from "../games/fourInARow/FourBoard";
+import { FourBoard, FOUR_RATIO } from "../games/fourInARow/FourBoard";
 import { markPlayed, todayLocal } from "../lib/arcadeStore";
 import { navigate } from "../lib/router";
 import { reportSoloPlay } from "../lib/playStats";
@@ -113,10 +113,10 @@ function LocalFour() {
           </span>
         )}
       </p>
-      <FitBox ratio={7 / 7.8} max={560}>
+      <FitBox ratio={FOUR_RATIO} max={600}>
         <FourBoard match={match} players={players} onDrop={drop} />
       </FitBox>
-      {w && (
+      {!!w && (
         <Button variant="primary" icon="refresh" onClick={() => setS(Four.newGame())} data-testid="local-again">
           Play again
         </Button>

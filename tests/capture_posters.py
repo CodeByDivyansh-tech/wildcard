@@ -7,7 +7,7 @@ this again.
 Run (servers up, see README): python3 tests/capture_posters.py
 Output: apps/web/public/posters/<game>.webp
 """
-import argparse, io, os, random, subprocess
+import time, argparse, io, os, random, subprocess
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
@@ -131,12 +131,15 @@ with sync_playwright() as p:
         for col in [3, 3, 2, 4, 4, 5, 2, 3]:
             pg.locator(f"[aria-label^='Column {col + 1},']").first.click()
             pg.wait_for_timeout(260)
-        pg.wait_for_timeout(500)
-        save(pg.locator("[data-testid=four-fit], main").first.screenshot(), "four", focus=(0.5, 0.5))
+        pg.mouse.move(300, 330)
+        pg.wait_for_timeout(700)
+        # The board alone, on a warm wall.
+        pg.add_style_tag(content="body, #root, #root * { background-color: transparent } html { background: linear-gradient(#efe3cd, #d9c4a0) !important } header, [data-testid=local-four] > p, [data-testid=local-four] > button { visibility: hidden !important }")
+        save(pg.screenshot(), "four", focus=(0.5, 0.52))
         pg.context.close()
 
     # ---- room games against computer players
-    ROOM = {"ludo": (3, 9000), "race": (5, 0), "carrom": (1, 9000), "snakes": (3, 12000), "quiz": (3, 7000), "imposter": (3, 4200), "clash": (3, 2600)}
+    ROOM = {"ludo": (3, 9000), "race": (5, 0), "carrom": (1, 9000), "snakes": (3, 1500), "quiz": (3, 7000), "imposter": (3, 4200), "clash": (3, 2600)}
     for gid, (bots, wait) in ROOM.items():
         if not want(gid):
             continue
@@ -170,7 +173,20 @@ with sync_playwright() as p:
             # The cover is the road and the cars, not the on-screen pedals.
             pg.add_style_tag(content="[data-testid=race-view] > :not([data-testid=race-3d]) { visibility: hidden !important; }")
             pg.wait_for_timeout(200)
-        target = {"carrom": "[data-testid=carrom-fit]", "snakes": "[data-testid=snakes-fit]", "race": "[data-testid=game-stage] canvas"}.get(gid, "[data-testid=game-stage]")
+        if gid in ("ludo", "snakes"):
+            # Take part for a while, so that the pawns are out on the board.
+            until = time.time() + (45 if gid == "ludo" else 6)
+            while time.time() < until:
+                for hit in ("[data-movable='1']", "[data-testid=dice][aria-disabled=false]", "[data-testid=snakes-pick-0]"):
+                    if pg.locator(hit).count():
+                        try:
+                            pg.locator(hit).first.click(timeout=600)
+                        except Exception:
+                            pass
+                pg.wait_for_timeout(120)
+            pg.add_style_tag(content="[data-testid=ludo-board-fit] ~ *, [role=status], [role=dialog], [class*=toast] { visibility: hidden !important }")
+            pg.wait_for_timeout(700)
+        target = {"ludo": "[data-testid=ludo-board-fit] svg[role=img]", "carrom": "[data-testid=carrom-fit]", "snakes": "[data-testid=snakes-fit] svg[role=img]", "race": "[data-testid=game-stage] canvas"}.get(gid, "[data-testid=game-stage]")
         focus = {"race": (0.5, 0.75), "ludo": (0.5, 0.45), "quiz": (0.5, 0.2), "imposter": (0.5, 0.15)}.get(gid, (0.5, 0.5))
         save(pg.locator(target).screenshot(), gid, focus=focus)
         pg.context.close()

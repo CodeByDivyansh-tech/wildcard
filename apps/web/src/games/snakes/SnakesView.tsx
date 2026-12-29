@@ -10,6 +10,9 @@ import { Dice3D } from "../ludo/Dice3D";
 import { PlayerRow, StatusPill, TimeBar, secondsLeft } from "../common";
 import { FitBox } from "../../design/GameShell";
 import { Avatar } from "../../design/Avatar";
+import { Pawn, playerPawn, usePicture } from "../../design/pictures";
+import { useCalmMotion } from "../../lib/motion";
+import { BODIES } from "./bodies";
 import { useMedia } from "../../lib/useMedia";
 
 /** Centre of square n (1–100) on a 1000×1000 board: 1 is bottom-left, rows snake back and forth. */
@@ -22,6 +25,8 @@ function xy(n: number): [number, number] {
 
 /** The two options, on the board and on the buttons. */
 const PICK_COLORS = ["#0b6b70", "#c01f5d"];
+/** Width of the wooden frame round the 1000 × 1000 board. */
+const EDGE = 30;
 const SNAKE_COLORS = ["#3fbf78", "#ff786e", "#9a8afb", "#39b8ad", "#f3c65d"];
 
 /**
@@ -32,6 +37,8 @@ const SNAKE_COLORS = ["#3fbf78", "#ff786e", "#9a8afb", "#39b8ad", "#f3c65d"];
 export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatch }) {
   const { t, lowData } = useSettings();
   const wide = useMedia("(min-width: 768px)");
+  const calm = useCalmMotion();
+  const photo = usePicture("snakes");
   const client = useRoomClient();
   const now = useServerNow(room.clockOffset, 200);
   const s = match.state;
@@ -41,6 +48,9 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
 
   // Shown positions, walked towards the server's positions.
   const [shown, setShown] = useState<number[]>(() => [...s.pos]);
+  const [hop, setHop] = useState(0);
+  const [mover, setMover] = useState(-1);
+  const pawnRefs = useRef<Array<SVGGElement | null>>([]);
   const [busy, setBusy] = useState(false);
   const [settling, setSettling] = useState(false);
   const lastRoll = useRef(s.rollNo);
@@ -70,26 +80,57 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
       return;
     }
     setBusy(true);
+    setMover(l.seat);
     const timers: number[] = [];
+    let raf = 0;
+    const pawn = pawnRefs.current[l.seat];
     let step = 0;
     for (let sq = l.from + 1; sq <= l.landed; sq++) {
       const at = sq;
       timers.push(window.setTimeout(() => {
         setShown((p) => p.map((v, i) => (i === l.seat ? Math.max(at, 1) : v)));
+        setHop((n) => n + 1);
         sfx.step();
       }, wait + step++ * 110));
     }
+    const arrive = () => {
+      if (pawn) pawn.style.transition = "";
+      setShown([...s.pos]);
+      setBusy(false);
+      setMover(-1);
+    };
     timers.push(
       window.setTimeout(() => {
         if (l.via) l.via === "ladder" ? sfx.home() : sfx.capture();
-        setShown([...s.pos]);
-        setBusy(false);
+        if (!l.via || calm || !pawn) return arrive();
+        // Down the snake you can see, or up the ladder rung by rung.
+        const way = l.via === "snake" ? BODIES[l.landed] : [xy(l.landed), xy(l.to)], up = l.via === "ladder";
+        if (!way) return arrive();
+        const long = way.slice(1).reduce((d, [x, y], i) => d + Math.hypot(x - way[i][0], y - way[i][1]), 0);
+        const ms = up ? 380 + long * 0.9 : 340 + long * 0.75, t0 = performance.now();
+        pawn.style.transition = "none";
+        const slide = (now2: number) => {
+          const f = Math.min(1, (now2 - t0) / ms), e = up ? f : f * f * (3 - 2 * f);
+          const at = e * (way.length - 1), k = Math.min(way.length - 2, Math.floor(at)), g = at - k;
+          const x = way[k][0] + (way[k + 1][0] - way[k][0]) * g, y = way[k][1] + (way[k + 1][1] - way[k][1]) * g;
+          pawn.style.transform = `translate(${x}px, ${y - (up ? Math.abs(Math.sin((e * long * Math.PI) / 46)) * 7 : 0)}px)`;
+          if (f < 1) raf = requestAnimationFrame(slide);
+          else arrive();
+        };
+        raf = requestAnimationFrame(slide);
       }, wait + step * 110 + (l.via ? 250 : 0)),
     );
     return () => {
       timers.forEach(clearTimeout);
+      cancelAnimationFrame(raf);
+      if (pawn) {
+        // Back to where the page itself says it is.
+        pawn.style.transition = "";
+        pawn.style.transform = pawn.dataset.at ?? "";
+      }
       setShown([...s.pos]);
       setBusy(false);
+      setMover(-1);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.moveNo]);
@@ -245,17 +286,24 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
       )}
       <div className="flex min-h-0 flex-1 flex-col px-2 py-2 md:p-0">
       <FitBox ratio={1} max={760} testId="snakes-fit">
-        <svg viewBox="-12 -12 1024 1024" className="h-full w-full rounded-[18px] bg-[#242824] shadow-2" role="img" aria-label={`Snakes and Ladders board. ${players.map((p, i) => `${p?.name}: square ${s.pos[i]}`).join(", ")}`}>
-          <g>{cells}</g>
-          {ladders}
-          {snakes}
+        <svg viewBox={`${-EDGE} ${-EDGE} ${1000 + 2 * EDGE} ${1000 + 2 * EDGE}`} className="h-full w-full rounded-[3%] bg-[#4a2817] shadow-2" role="img" aria-label={`Snakes and Ladders board. ${players.map((p, i) => `${p?.name}: square ${s.pos[i]}`).join(", ")}`}>
+          {photo ? (
+            <image href="/boards/snakes.webp" x={-EDGE} y={-EDGE} width={1000 + 2 * EDGE} height={1000 + 2 * EDGE} />
+          ) : (
+            <>
+              <g>{cells}</g>
+              {ladders}
+              {snakes}
+            </>
+          )}
           {choices?.map((c, i) => {
             if (c.bounced) return null;
             const [x, y] = xy(c.to);
             const same = choices[0].to === choices[1].to && i === 1;
             return (
               <g key={`c${i}`} transform={`translate(${x} ${y})`} data-choice={c.to}>
-                <rect x={same ? -36 : -46} y={same ? -36 : -46} width={same ? 72 : 92} height={same ? 72 : 92} rx="16" fill="none" stroke={PICK_COLORS[i]} strokeWidth="9" className="anim-pulse" />
+                <rect x={same ? -34 : -45} y={same ? -34 : -45} width={same ? 68 : 90} height={same ? 68 : 90} rx="12" fill={PICK_COLORS[i]} fillOpacity="0.16" stroke="#fff8e6" strokeWidth="14" />
+                <rect x={same ? -34 : -45} y={same ? -34 : -45} width={same ? 68 : 90} height={same ? 68 : 90} rx="12" fill="none" stroke={PICK_COLORS[i]} strokeWidth="9" className="anim-pulse" />
               </g>
             );
           })}
@@ -264,14 +312,22 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
             const p = players[i];
             const same = shown.map((v, k) => [v, k] as const).filter(([v]) => v === pos);
             const idx = same.findIndex(([, k]) => k === i);
-            const off = same.length > 1 ? (idx - (same.length - 1) / 2) * 22 : 0;
+            const n = same.length, off = n > 1 ? (idx - (n - 1) / 2) * Math.min(34, 72 / n) : 0;
             const [x, y] = xy(pos);
+            const at = `translate(${x + off}px, ${y}px)`;
             return (
-              <g key={i} style={{ transform: `translate(${x + off}px, ${y + 12}px)`, transition: "transform 260ms cubic-bezier(.3,.7,.3,1)" }}>
-                <ellipse cx="0" cy="22" rx="22" ry="8" fill="#242824" opacity="0.25" />
-                <circle r="24" fill={`var(--p${p?.color ?? 1})`} stroke="#242824" strokeWidth="5" />
-                <circle r="9" cx="-6" cy="-7" fill="#fff" opacity="0.45" />
-                {s.turn === i && s.winner === null && <circle r="32" fill="none" stroke="#242824" strokeWidth="4" strokeDasharray="8 8" className="anim-spin" style={{ transformOrigin: "0 0", animationDuration: "6s" }} />}
+              <g key={i} ref={(el) => { pawnRefs.current[i] = el; }} data-at={at} style={{ transform: at, transition: "transform 200ms cubic-bezier(.3,.7,.3,1)" }}>
+                <g style={{ transform: `scale(${n > 1 ? 0.8 : 1})`, transition: "transform 200ms", ["--hop" as string]: mover === i ? "-22px" : "-7px" }}>
+                  {s.turn === i && s.winner === null && mover !== i && (
+                    <g fill="none" className="anim-pulse">
+                      <ellipse cy="15" rx="46" ry="37" stroke="#1c120a" strokeOpacity="0.55" strokeWidth="13" />
+                      <ellipse cy="15" rx="46" ry="37" stroke="#fff6dc" strokeWidth="7" />
+                    </g>
+                  )}
+                  <g className={mover === i ? (hop % 2 ? "anim-hop-a" : "anim-hop-b") : undefined}>
+                    <Pawn index={playerPawn(p?.color ?? 1)} size={94} plain={`var(--p${p?.color ?? 1})`} />
+                  </g>
+                </g>
               </g>
             );
           })}
