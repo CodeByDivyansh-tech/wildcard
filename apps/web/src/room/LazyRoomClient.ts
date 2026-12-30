@@ -1,3 +1,4 @@
+import type { Rumble } from "@toli/shared";
 import type { GuestProfile, JoinResult, RaceSnapshot, RoomClient, RoomEvent, RoomState } from "./types";
 
 type Real = RoomClient;
@@ -13,6 +14,7 @@ export class LazyRoomClient implements RoomClient {
   private subs = new Set<() => void>();
   private eventSubs = new Set<(e: RoomEvent) => void>();
   private snapSubs = new Set<(s: RaceSnapshot) => void>();
+  private rumbleSubs = new Set<(s: Rumble.Snap) => void>();
 
   private load(): Promise<Real> {
     this.loading ??= import("./ColyseusRoomClient").then(({ ColyseusRoomClient }) => {
@@ -20,6 +22,7 @@ export class LazyRoomClient implements RoomClient {
       real.subscribe(() => this.subs.forEach((cb) => cb()));
       real.onEvent((e) => this.eventSubs.forEach((cb) => cb(e)));
       real.onRaceSnap((s) => this.snapSubs.forEach((cb) => cb(s)));
+      real.onRumbleSnap((s) => this.rumbleSubs.forEach((cb) => cb(s)));
       this.real = real;
       return real;
     });
@@ -44,6 +47,10 @@ export class LazyRoomClient implements RoomClient {
     this.snapSubs.add(cb);
     return () => void this.snapSubs.delete(cb);
   };
+  onRumbleSnap = (cb: (s: Rumble.Snap) => void) => {
+    this.rumbleSubs.add(cb);
+    return () => void this.rumbleSubs.delete(cb);
+  };
 
   async createRoom(opts: Parameters<RoomClient["createRoom"]>[0]) {
     return (await this.load()).createRoom(opts);
@@ -62,5 +69,8 @@ export class LazyRoomClient implements RoomClient {
   }
   sendRaceInput(input: Parameters<RoomClient["sendRaceInput"]>[0]) {
     this.real?.sendRaceInput(input);
+  }
+  sendRumbleInput(input: Parameters<RoomClient["sendRumbleInput"]>[0]) {
+    this.real?.sendRumbleInput(input);
   }
 }

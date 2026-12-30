@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "../design/Avatar";
 import { Button } from "../design/Button";
 import { GameArt } from "../design/GameArt";
 import { Icon } from "../design/Icon";
-import { Modal } from "../design/primitives";
+import { Modal, Spinner } from "../design/primitives";
 import { Clash } from "@toli/shared";
 import { gameById } from "../data/games";
 import { cn } from "../lib/cn";
@@ -26,6 +26,8 @@ import { PlaySettings } from "../design/RaceGraphics";
 import { ConnectionNotice, FitBox, GameFrame, GameHeader, ReactionsButton, RoomSubtitle } from "../design/GameShell";
 import { leaveRoom } from "./RoomGate";
 
+const RumbleView = lazy(() => import("../games/rumble/RumbleView"));
+
 /**
  * The shared game frame. Every game plugs into the middle; the frame
  * (header, help, sound, reactions, quick chat, connection, leave) is the
@@ -47,7 +49,7 @@ export function GameScreen({ room }: { room: RoomState }) {
   };
 
   const match = room.match;
-  const race = match?.kind === "race";
+  const race = match?.kind === "race" || match?.kind === "rumble";
   const challenge = match?.kind === "challenge";
   const showStrip = match?.kind === "four" || match?.kind === "clash";
 
@@ -64,6 +66,7 @@ export function GameScreen({ room }: { room: RoomState }) {
         menu={
           <>
             {room.match?.kind === "race" && <PlaySettings game="race" />}
+            {room.match?.kind === "rumble" && <PlaySettings game="rumble" />}
             {room.match?.kind === "challenge" && room.selectedGame === "runner" && <PlaySettings game="runner" />}
             <Button variant="outline" icon="logout" onClick={() => setLeaveOpen(true)} data-testid="menu-leave">
               {me.isHost ? "End match or leave" : "Leave game"}
@@ -87,6 +90,10 @@ export function GameScreen({ room }: { room: RoomState }) {
           <LudoView room={room} match={match} />
         ) : match.kind === "race" ? (
           <RaceView room={room} match={match} />
+        ) : match.kind === "rumble" ? (
+          <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner size={36} /></div>}>
+            <RumbleView room={room} match={match} />
+          </Suspense>
         ) : match.kind === "four" ? (
           <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 px-3 py-3">
             <TurnBanner room={room} />

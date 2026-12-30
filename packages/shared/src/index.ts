@@ -5,6 +5,7 @@ export * from "./games/meta";
 export * as Ludo from "./games/ludo";
 export * as Four from "./games/four";
 export * as Race from "./games/race";
+export * as Rumble from "./games/rumble";
 export * as Snakes from "./games/snakes";
 export * as Carrom from "./games/carrom";
 export * as Pool from "./games/pool";

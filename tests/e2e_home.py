@@ -147,11 +147,11 @@ with sync_playwright() as p:
         pg.context.close()
         return f"edge brightness {off} to {on}"
 
-    @check("H6. Passing games: all 14, they stop under the pointer, and the copy is hidden from keyboards and screen readers")
+    @check("H6. Passing games: all 15, they stop under the pointer, and the copy is hidden from keyboards and screen readers")
     def _():
         pg = person(); pg.goto(BASE); pg.wait_for_timeout(800)
         ids = pg.locator("[data-testid=passing] [data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
-        assert len(ids) == 14 == len(set(ids)), ids
+        assert len(ids) == 15 == len(set(ids)), ids
         x = lambda: pg.locator("[data-testid=passing] [data-poster=ludo]").bounding_box()["x"]
         a = x(); pg.wait_for_timeout(900); c = x(); assert c < a - 3, (a, c)
         pg.mouse.move(700, 760); pg.wait_for_timeout(200); d = x(); pg.wait_for_timeout(700); e = x(); assert abs(d - e) < 1, (d, e)
@@ -160,7 +160,7 @@ with sync_playwright() as p:
         pg.locator("[data-testid=passing] [data-poster=memory]").focus(); pg.wait_for_timeout(300)
         r = pg.locator("[data-testid=passing] [data-poster=memory]").bounding_box(); assert 0 <= r["x"] <= 1440 - r["width"] + 1, r
         pg.context.close()
-        return "14 games, pauses, keyboard works"
+        return "15 games, pauses, keyboard works"
 
     @check("H7. Reduced motion and low-data mode: everything stands still and still looks right")
     def _():

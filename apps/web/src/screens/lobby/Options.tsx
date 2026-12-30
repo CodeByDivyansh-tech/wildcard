@@ -10,7 +10,7 @@ import type { RoomState } from "../../room/types";
 import { RaceRules } from "./RaceMap";
 
 export const LEVEL_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
-const HAS_SETTINGS: GameId[] = ["race", "ludo", "quiz", "imposter"];
+const HAS_SETTINGS: GameId[] = ["race", "ludo", "quiz", "imposter", "rumble"];
 
 /** The games on the table tonight: the playlist, or the one chosen game. */
 export const tonight = (room: RoomState): GameId[] => (room.partyDraft?.queue.length ? room.partyDraft.queue : [room.selectedGame]);
@@ -78,6 +78,14 @@ function GameSettings({ id, room, isHost }: { id: GameId; room: RoomState; isHos
       </div>
     );
   if (id === "race") return <RaceRules room={room} isHost={isHost} />;
+  if (id === "rumble")
+    return (
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-semibold">Computers join small groups</span>
+        <Segmented label="Computers join small groups" options={["yes", "no"] as const} value={room.settings.rumbleFill ? "yes" : "no"} onChange={(v) => set({ rumbleFill: v === "yes" })} format={(v) => (v === "yes" ? "Yes, up to 4 trucks" : "No, only us")} disabled={!isHost} />
+        <span className="text-sm text-ink-3">Two trucks alone are quiet. These computers don't take a place in the results.</span>
+      </div>
+    );
   if (id === "quiz") {
     const cats = room.settings.quizCategories;
     return (

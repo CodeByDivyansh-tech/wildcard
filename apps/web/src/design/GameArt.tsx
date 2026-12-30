@@ -291,6 +291,24 @@ function PoolArt() {
   );
 }
 
+function RumbleArt() {
+  return (
+    <g>
+      <rect x="14" y="66" width="132" height="8" rx="4" fill="#8b8780" />
+      {[[26, "#c94a26", 1], [92, "#2f6fa6", -1]].map(([x, c, d]) => (
+        <g key={x as number} transform={d === 1 ? `translate(${x} 34)` : `translate(${(x as number) + 44} 34) scale(-1 1)`}>
+          <path d="M0 12h20l3-10h11l6 10h4v14H0z" fill={c as string} />
+          <path d="M23 11l2-6h7l4 6z" fill="#22262a" />
+          <path d="M44 14l5-2v16l-5-2z" fill="#e0a92b" />
+          <circle cx="10" cy="27" r="6.5" fill="#22262a" /><circle cx="35" cy="27" r="6.500" fill="#22262a" />
+          <path d="M3 11l5-6 6 6z" fill="#8a4a22" />
+        </g>
+      ))}
+      <path d="M80 26l2 9 8-3-5 7 8 4-9 1 1 9-6-7-6 7 1-9-9-1 8-4-5-7 8 3z" fill="#ffb52e" />
+    </g>
+  );
+}
+
 const ART: Record<GameId, () => ReactElement> = {
   pool: PoolArt,
   runner: RunnerArt,
@@ -300,6 +318,7 @@ const ART: Record<GameId, () => ReactElement> = {
   golf: GolfArt,
   ludo: Ludo,
   race: RaceArt,
+  rumble: RumbleArt,
   carrom: CarromArt,
   snakes: Snakes,
   four: Four,

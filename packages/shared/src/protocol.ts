@@ -11,6 +11,7 @@ import type { FourState } from "./games/four";
 import type { Difficulty, LudoState } from "./games/ludo";
 import { LIVE_GAME_IDS } from "./games/meta";
 import type { QuizCategory } from "./games/quiz";
+import type { BadgeId } from "./games/rumble";
 import type { SnakesState } from "./games/snakes";
 import type { PartyAward, PartyRound, PartyStanding } from "./party";
 export type { Difficulty } from "./games/ludo";
@@ -20,7 +21,7 @@ export const FACES: Face[] = ["smile", "grin", "wink", "cool", "wow", "sleepy", 
 export type PlayerColor = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type Connection = "online" | "reconnecting" | "offline";
 
-export type GameId = "ludo" | "race" | "pool" | "carrom" | "snakes" | "quiz" | "imposter" | "four" | "clash" | "runner" | "freecell" | "memory" | "tiles" | "golf" | "draw";
+export type GameId = "ludo" | "race" | "pool" | "carrom" | "snakes" | "quiz" | "imposter" | "four" | "clash" | "runner" | "freecell" | "memory" | "tiles" | "golf" | "rumble" | "draw";
 /** Games with server rules in this release (see games/meta.ts). The rest are listed as coming soon. */
 export const PLAYABLE: GameId[] = LIVE_GAME_IDS;
 
@@ -120,6 +121,28 @@ export interface RaceMatch {
   startedAt: number;
 }
 
+export interface RumbleMatch {
+  kind: "rumble";
+  /** Who drives each truck: player ids, then "cpu:0" … for computers that only fill the arena. */
+  trucks: string[];
+  /** Everything about a round follows from these (see Rumble.roundOf). */
+  seed: number;
+  level: number;
+  seconds: number;
+  places: number[];
+  round: number;
+  stage: "countdown" | "playing" | "between" | "finished";
+  /** Server time the round starts, and when the next one is set up. */
+  goAt: number;
+  until: number | null;
+  /** Scrap at the end of each round, in the order of `trucks`. */
+  scores: number[][];
+  badges: Array<{ id: BadgeId; truck: number; n: number }>;
+  /** Phones still loading the next place; the start waits for them a little. */
+  waitingFor?: string[];
+  startedAt: number;
+}
+
 export interface SnakesMatch {
   kind: "snakes";
   state: SnakesState;
@@ -211,7 +234,7 @@ export interface ChallengeMatch {
   players: Record<string, ChallengePlayer>;
 }
 
-export type Match = FourMatch | ClashMatch | LudoMatch | RaceMatch | SnakesMatch | CarromMatch | PoolMatch | QuizMatch | ImposterMatch | ChallengeMatch;
+export type Match = FourMatch | ClashMatch | LudoMatch | RaceMatch | RumbleMatch | SnakesMatch | CarromMatch | PoolMatch | QuizMatch | ImposterMatch | ChallengeMatch;
 
 export interface Placing {
   playerId: string;
@@ -279,6 +302,7 @@ export interface DailyChallenge {
 export const ACHIEVEMENTS: Record<string, { title: string; detail: string }> = {
   first_win: { title: "First Victory", detail: "Won a game in this room" },
   racer: { title: "Racing Champion", detail: "Won a Kerb Rush race" },
+  rumble: { title: "Scrap King", detail: "Won a Rust Rumble match" },
   ludo: { title: "Ludo Master", detail: "Won a game of Ludo" },
   carrom: { title: "Carrom King", detail: "Won a game of Carrom" },
   pool: { title: "Pool Shark", detail: "Won a game of 8 Ball Pool" },
@@ -302,6 +326,8 @@ export interface GameSettings {
   quizCategories: QuizCategory[];
   quizRounds: 5 | 8 | 10;
   imposters: 1 | 2;
+  /** Rust Rumble: computers fill a group of two or three. */
+  rumbleFill: boolean;
 }
 
 export interface RoomState {
@@ -377,6 +403,8 @@ export type ClientMessage =
   | { type: "race.reset" }
   /** This phone shows the race, the right way round. */
   | { type: "race.ready" }
+  /** This phone shows the arena of this round. */
+  | { type: "rumble.ready"; round: number }
   | { type: "snakes.roll"; turnNo: number }
   | { type: "snakes.choose"; which: 0 | 1; turnNo: number }
   | { type: "carrom.shot"; shot: Shot; turnNo: number }

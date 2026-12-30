@@ -121,9 +121,9 @@ with sync_playwright() as p:
         pg.goto(NORMAL + "#/games")
         pg.wait_for_selector("[data-testid=arcade]")
         ids = pg.locator("[data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
-        assert len(ids) == 15 and len(set(ids)) == 15, sorted(ids)  # no game is listed twice
+        assert len(ids) == 16 and len(set(ids)) == 16, sorted(ids)  # no game is listed twice
         groups = pg.locator("[data-group]").evaluate_all("es => es.map(e => [e.dataset.group, e.querySelectorAll('[data-poster]').length])")
-        assert groups == [["board", 4], ["party", 4], ["action", 4], ["puzzle", 3]], groups
+        assert groups == [["board", 4], ["party", 4], ["action", 5], ["puzzle", 3]], groups
         draw = pg.locator("[data-poster=draw]").first
         expect(draw).to_contain_text("Next planned")
         # Single-player games never claim VS CPU; room games never claim SOLO
@@ -157,7 +157,7 @@ with sync_playwright() as p:
         pg.fill("[data-testid=arcade-search]", "zzz")
         expect(pg.locator("[data-testid=arcade-results]")).to_contain_text("No game matches")
         pg.get_by_role("button", name="Show every game").click()
-        assert len(names()) == 15, names()
+        assert len(names()) == 16, names()
         inside = lambda g: pg.locator(f"[data-group={g}] [data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
         pg.locator("[data-testid=filter-players] [data-value='1']").click()
         assert sorted(inside("solo")) == sorted(["pool", "runner", "freecell", "golf", "tiles", "memory"]), inside("solo")  # pool practice is solo too

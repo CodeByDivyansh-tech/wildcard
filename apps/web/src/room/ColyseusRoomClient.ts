@@ -1,5 +1,5 @@
 import { Client, type Room } from "@colyseus/sdk";
-import type { GameId, JoinCheck, PartyDraft, RoomState as ServerRoomState } from "@toli/shared";
+import type { GameId, JoinCheck, PartyDraft, Rumble, RoomState as ServerRoomState } from "@toli/shared";
 import { serverUrl } from "../lib/server";
 import type { GuestProfile, JoinFailure, JoinResult, RaceSnapshot, RoomClient, RoomEvent, RoomState } from "./types";
 
@@ -60,6 +60,7 @@ export class ColyseusRoomClient implements RoomClient {
   private subs = new Set<() => void>();
   private eventSubs = new Set<(e: RoomEvent) => void>();
   private snapSubs = new Set<(s: RaceSnapshot) => void>();
+  private rumbleSubs = new Set<(s: Rumble.Snap) => void>();
   private leaving = false;
 
   getState = () => this.state;
@@ -74,6 +75,10 @@ export class ColyseusRoomClient implements RoomClient {
   onRaceSnap = (cb: (s: RaceSnapshot) => void) => {
     this.snapSubs.add(cb);
     return () => void this.snapSubs.delete(cb);
+  };
+  onRumbleSnap = (cb: (s: Rumble.Snap) => void) => {
+    this.rumbleSubs.add(cb);
+    return () => void this.rumbleSubs.delete(cb);
   };
 
   private emit() {
@@ -182,6 +187,9 @@ export class ColyseusRoomClient implements RoomClient {
     room.onMessage("race.snap", (s: RaceSnapshot) => {
       for (const cb of this.snapSubs) cb(s);
     });
+    room.onMessage("rumble.snap", (s: Rumble.Snap) => {
+      for (const cb of this.rumbleSubs) cb(s);
+    });
     // Reconnect automatically however soon after joining the connection drops (the SDK's default
     // skips rooms joined less than 5 s ago), and keep trying across the server's 45 s seat window.
     room.reconnection.minUptime = 0;
@@ -227,5 +235,9 @@ export class ColyseusRoomClient implements RoomClient {
 
   sendRaceInput(input: Parameters<RoomClient["sendRaceInput"]>[0]) {
     this.room?.send("race.input", input);
+  }
+
+  sendRumbleInput(input: Parameters<RoomClient["sendRumbleInput"]>[0]) {
+    this.room?.send("rumble.input", input);
   }
 }

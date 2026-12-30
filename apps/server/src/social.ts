@@ -57,7 +57,7 @@ export class SessionLog {
   }
 }
 
-const GAME_BADGE: Partial<Record<GameId, string>> = { race: "racer", ludo: "ludo", carrom: "carrom", snakes: "snakes", quiz: "quiz" };
+const GAME_BADGE: Partial<Record<GameId, string>> = { race: "racer", rumble: "rumble", ludo: "ludo", carrom: "carrom", snakes: "snakes", quiz: "quiz" };
 
 /** Update a player's stats after a match and return the achievement ids they just earned. */
 export function updateStats(stats: PlayerStats | undefined, game: GameId, won: boolean): { stats: PlayerStats; earned: string[] } {

@@ -1,0 +1,53 @@
+/* Rust Rumble: what lies over the picture. Sizes follow the game's own box, not the window (data-* are set by play.ts). */
+.rumble{overflow:hidden;background:#8d9599;color:#22262a;--rr-ink:#22262a;--rr-paper:#f6f3ea;--rr-gold:#ffb52e;--rr-red:#c8372f;font-weight:600;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
+.rumble [hidden]{display:none!important}
+.rr-view{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0}
+.rumble[data-loaded] .rr-view{opacity:1}
+.rr-wait{position:absolute;inset:45% 0 auto;text-align:center;margin:0;font-weight:800;font-size:18px}
+.rr-hud{position:absolute;inset:0;pointer-events:none;visibility:hidden}
+.rumble[data-loaded] .rr-hud{visibility:visible}
+.rr-hud button{pointer-events:auto;touch-action:none;font:inherit;cursor:pointer}
+.rr-board{position:absolute;left:10px;top:10px;margin:0;padding:6px 10px;list-style:none;background:#f6f3eaee;border-radius:12px;font-size:14px;line-height:1.35;font-weight:700}
+.rr-board li{display:grid;grid-template-columns:12px 66px 1fr;gap:7px;align-items:center}
+.rr-board i{width:12px;height:12px;border-radius:3px}
+.rr-board span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rr-board b{text-align:right;font-variant-numeric:tabular-nums}
+.rr-board .me{color:#0d5d63}
+.rr-clock{position:absolute;top:8px;left:50%;translate:-50% 0;text-align:center;background:var(--rr-ink);color:var(--rr-paper);border-radius:12px;padding:5px 16px 5px;line-height:1.05}
+.rr-clock b{display:block;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+.rr-clock span{font-size:13px;font-weight:700;white-space:nowrap}
+.rr-clock.wet{background:#1c5f86}
+.rr-clock.gold{background:var(--rr-gold);color:var(--rr-ink)}
+.rr-map{position:absolute;right:10px;top:10px;width:84px;height:143px;border-radius:10px;border:2px solid #f6f3eacc;background:#22262acc}
+.rr-mine{position:absolute;left:50%;bottom:16px;translate:-50% 0;text-align:center;line-height:1;color:#fff;text-shadow:0 2px 5px #000a}
+.rr-mine b{display:block;font-size:52px;font-weight:800;font-variant-numeric:tabular-nums}
+.rr-mine span{font-weight:700}
+.rr-mine i{position:absolute;left:100%;top:4px;margin-left:8px;font-style:normal;font-weight:800;font-size:30px;white-space:nowrap}
+.rr-mine i.up{color:#b7f5a8;animation:rr-pop .7s both}.rr-mine i.down{color:#ff9d8f;animation:rr-pop .9s both}
+@keyframes rr-pop{0%{transform:translateY(10px) scale(.7);opacity:0}25%{transform:none;opacity:1}100%{transform:translateY(-22px);opacity:0}}
+.rr-power{position:absolute;left:50%;bottom:100px;translate:-50% 0;margin:0;display:flex;gap:8px;padding:5px 14px;border-radius:99px;background:#a02c22;color:#fff;font-size:15px;white-space:nowrap}
+.rr-power[data-kind="2"]{background:#23608f}
+.rr-power b{font-weight:800}
+.rr-say{position:absolute;left:50%;top:84px;translate:-50% 0;margin:0;font-weight:800;font-size:24px;line-height:1.1;text-align:center;color:#fff;text-shadow:0 2px 6px #000c;width:min(66%,520px)}
+.rr-arrow{position:absolute;left:0;top:0;display:none;font-weight:800;font-size:13px;color:#fff;text-shadow:0 1px 4px #000;text-align:center;width:60px;margin:-24px 0 0 -30px}
+.rr-arrow i{display:block;width:26px;height:26px;margin:0 auto;background:var(--c,var(--rr-gold));clip-path:polygon(50% 0,100% 100%,50% 74%,0 100%);transform:rotate(var(--a,0deg))}
+.rr-pads{position:absolute;inset:auto 10px 12px;display:none;justify-content:space-between;align-items:flex-end;gap:10px}
+.rumble[data-pads]:not([data-watch]) .rr-pads{display:flex}
+.rumble[data-watch] .rr-mine,.rumble[data-watch] .rr-power{display:none}
+.rr-pads>div{display:flex;gap:10px;align-items:flex-end}
+.rr-pads button{width:74px;height:74px;border-radius:20px;background:#22262ac7;color:#fff;font-weight:800;font-size:15px;display:grid;place-items:center;border:2px solid #ffffff59}
+.rr-pads svg{width:34px;fill:none;stroke:currentColor;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.rr-pads button[data-on]{background:var(--rr-gold);color:var(--rr-ink)}
+.rr-pads .rr-ram{width:98px;height:98px;border-radius:50%;font-size:20px;background:conic-gradient(var(--rr-red) calc(var(--full,1)*360deg),#22262ac7 0);border-color:#fff}
+.rr-pads .rr-ram[data-on]{filter:brightness(1.35);background:conic-gradient(var(--rr-red) calc(var(--full,1)*360deg),#22262ac7 0);color:#fff}
+.rr-pads .rr-ram:not([data-ready]) span{opacity:.65}
+.rumble[data-narrow] .rr-pads{inset:auto 6px 14px;gap:4px}.rumble[data-narrow] .rr-pads>div{gap:6px}
+.rumble[data-narrow] .rr-pads button{width:62px;height:70px;border-radius:17px}.rumble[data-narrow] .rr-pads .rr-ram{width:84px;height:84px;border-radius:50%}
+.rumble[data-narrow] .rr-mine{bottom:112px}.rumble[data-narrow] .rr-power{bottom:192px}
+.rumble[data-narrow] .rr-board{font-size:13px;top:62px}.rumble[data-narrow] .rr-board li{grid-template-columns:10px 52px 1fr}
+.rumble[data-narrow] .rr-map{right:6px;top:62px;width:80px;height:136px}.rumble[data-narrow] .rr-clock b{font-size:26px}
+.rumble[data-narrow] .rr-say{top:216px;width:90%}
+.rumble[data-low] .rr-board{font-size:12px;padding:4px 8px;line-height:1.25}.rumble[data-low] .rr-clock b{font-size:24px}.rumble[data-low] .rr-say{top:62px;font-size:20px}
+.rumble[data-low] .rr-mine b{font-size:40px}.rumble[data-low] .rr-mine{bottom:8px}.rumble[data-low] .rr-power{bottom:74px}.rumble[data-low] .rr-map{width:72px;height:122px}
+.rumble .rr-corner~.rr-map{top:62px}
+@media(prefers-reduced-motion:reduce){.rr-mine i{animation:none!important}}

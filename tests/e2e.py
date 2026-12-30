@@ -127,7 +127,7 @@ def main():
         def t2():
             pg = ctx(1280, 820, label="games")
             pg.goto(NORMAL + "#/games")
-            live = ["ludo", "race", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf"]
+            live = ["ludo", "race", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf", "rumble"]
             for g in live:
                 pg.goto(NORMAL + "#/games")
                 pg.locator(f"[data-poster={g}] button[aria-label]").first.click()

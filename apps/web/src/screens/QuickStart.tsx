@@ -8,7 +8,7 @@ import { loadProfile, useRoom, useRoomClient } from "../room/RoomProvider";
 import { FlowHeader, SlowServerNote } from "./layout";
 
 /** How many computer players each game gets for "Play vs computer". */
-const OPPONENTS: Partial<Record<GameId, number>> = { ludo: 3, race: 3, pool: 1, carrom: 1, snakes: 3, quiz: 3, four: 1, clash: 3 };
+const OPPONENTS: Partial<Record<GameId, number>> = { ludo: 3, race: 3, pool: 1, carrom: 1, snakes: 3, quiz: 3, four: 1, clash: 3, rumble: 5 };
 
 /**
  * Play vs computer: makes a private room just for you, adds computer players

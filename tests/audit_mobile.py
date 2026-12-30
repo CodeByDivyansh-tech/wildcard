@@ -19,7 +19,7 @@ BASE = args.base.rstrip("/") + "/"
 os.makedirs(args.out, exist_ok=True)
 ARGS = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 
-ROOM = {"ludo": 3, "race": 3, "carrom": 1, "snakes": 3, "quiz": 3, "imposter": 2, "four": 1, "clash": 3, "runner": 1, "freecell": 1, "memory": 1, "tiles": 1, "golf": 1}
+ROOM = {"ludo": 3, "race": 3, "carrom": 1, "snakes": 3, "quiz": 3, "imposter": 2, "four": 1, "clash": 3, "runner": 1, "freecell": 1, "memory": 1, "tiles": 1, "golf": 1, "rumble": 3}
 SOLO = ["runner", "freecell", "memory", "tiles", "golf"]
 report = {}
 

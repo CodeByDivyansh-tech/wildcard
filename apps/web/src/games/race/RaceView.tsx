@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Race } from "@toli/shared";
 import { buzz } from "../../lib/motion";
 import { Avatar } from "../../design/Avatar";
@@ -100,7 +100,8 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
   const blocked = racing && upright;
   const [resumeAt, setResumeAt] = useState(0);
   const wasBlocked = useRef(blocked);
-  useEffect(() => {
+  // Before the next picture: a frame driven between the notice and the count would cost time.
+  useLayoutEffect(() => {
     // Only a time trial can wait. It starts again with a short count.
     if (wasBlocked.current && !blocked && trial && Date.now() > match.goAt - RESUME_MS) setResumeAt(Date.now() + RESUME_MS);
     wasBlocked.current = blocked;

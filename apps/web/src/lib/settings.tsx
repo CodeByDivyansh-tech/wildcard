@@ -19,6 +19,9 @@ interface Settings {
   /** Kerb Rush: the car keeps the gas on by itself. */
   autoGas: boolean;
   setAutoGas: (v: boolean) => void;
+  /** Rust Rumble on a phone: the truck drives by itself, and you steer and ram. */
+  rumbleGas: boolean;
+  setRumbleGas: (v: boolean) => void;
   steer: Steer;
   setSteer: (v: Steer) => void;
   steerSense: Sense;
@@ -62,6 +65,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [lowData, setLowDataState] = useState(() => document.documentElement.dataset.lowdata === "1");
   const [graphics, setGraphics] = useState<Graphics>(() => (["low", "medium", "high"] as const).find((g) => g === load("toli.graphics")) ?? "auto");
   const [autoGas, setAutoGas] = useState(() => load("toli.autoGas") === "1");
+  const [rumbleGas, setRumbleGas] = useState(() => load("toli.rumbleGas") !== "0");
   const [steer, setSteer] = useState<Steer>(() => (["tilt", "drag", "buttons"] as const).find((x) => x === load("toli.steerBy")) ?? "buttons");
   const [steerSense, setSteerSense] = useState<Sense>(() => (["low", "medium", "high"] as const).find((x) => x === load("toli.steerSense")) ?? "medium");
   const [tiltFull, setTiltFull] = useState(() => {
@@ -86,6 +90,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => store("toli.graphics", graphics), [graphics]);
   useEffect(() => store("toli.autoGas", autoGas ? "1" : "0"), [autoGas]);
+  useEffect(() => store("toli.rumbleGas", rumbleGas ? "1" : "0"), [rumbleGas]);
   useEffect(() => store("toli.steerBy", steer), [steer]);
   useEffect(() => store("toli.steerSense", steerSense), [steerSense]);
   useEffect(() => store("toli.tiltFull", String(tiltFull)), [tiltFull]);
@@ -117,6 +122,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setGraphics,
       autoGas,
       setAutoGas,
+      rumbleGas,
+      setRumbleGas,
       steer,
       setSteer,
       steerSense,
@@ -133,7 +140,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setLang: setLangState,
       t,
     }),
-    [theme, lowData, graphics, autoGas, steer, steerSense, tiltFull, runPads, motionBlur, showSpeed, lang, t],
+    [theme, lowData, graphics, autoGas, rumbleGas, steer, steerSense, tiltFull, runPads, motionBlur, showSpeed, lang, t],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

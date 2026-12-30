@@ -14,6 +14,7 @@ import type {
   Player,
   PlayerColor,
   Race,
+  Rumble,
   RaceMatch,
   RoomState as ServerRoomState,
   ServerEvent,
@@ -50,6 +51,7 @@ export interface RoomClient {
   subscribe(cb: () => void): () => void;
   onEvent(cb: (e: RoomEvent) => void): () => void;
   onRaceSnap(cb: (s: RaceSnapshot) => void): () => void;
+  onRumbleSnap(cb: (s: Rumble.Snap) => void): () => void;
 
   createRoom(opts: { name: string; maxPlayers: number; password?: string; me: GuestProfile; game?: GameId; partyDraft?: PartyDraft }): Promise<{ ok: true; code: string } | { ok: false; reason: JoinFailure }>;
   joinRoom(code: string, me: GuestProfile, password?: string): Promise<JoinResult>;
@@ -59,4 +61,6 @@ export interface RoomClient {
 
   send(type: string, payload?: Record<string, unknown>): void;
   sendRaceInput(input: Race.CarInput & { q: number }): void;
+  /** Rust Rumble: steer, gas or brake, ram. */
+  sendRumbleInput(input: { q: number; s: number; g: number; r: 0 | 1 }): void;
 }

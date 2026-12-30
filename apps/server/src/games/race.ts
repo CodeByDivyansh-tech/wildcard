@@ -76,6 +76,10 @@ export class RaceGame implements GameController {
       const last = this.ctx.data.lastTrack as Race.TrackId | undefined;
       const elsewhere = left.filter((t) => !last || Race.placeOf(t) !== Race.placeOf(last));
       if (elsewhere.length) left = elsewhere;
+      // And a place that still has both directions to go before one that has only the way back,
+      // or the same place could be all that is left at the end.
+      const both = left.filter((t) => Race.TRACK_IDS.every((o) => Race.placeOf(o) !== Race.placeOf(t) || !seen.has(`track:${o}`)));
+      if (both.length) left = both;
       track = left[Math.floor(Math.random() * left.length)];
     }
     seen.add(`track:${track}`);

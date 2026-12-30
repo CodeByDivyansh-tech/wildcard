@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CAR_MODELS, EMOJIS, QUICK_LINES, Race, type ClientMessage } from "@toli/shared";
 
 /** Every client message is checked against this before the room looks at it. */
-export const gameId = z.enum(["ludo", "race", "pool", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf", "draw"]);
+export const gameId = z.enum(["ludo", "race", "pool", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf", "rumble", "draw"]);
 const quizCat = z.enum(["cricket", "bollywood", "gk", "science", "tech", "culture"]);
 const turnNo = z.number().int().min(0).max(1_000_000);
 
@@ -33,6 +33,7 @@ export const clientMessage = z.discriminatedUnion("type", [
       quizCategories: z.array(quizCat).min(1).max(6).optional(),
       quizRounds: z.union([z.literal(5), z.literal(8), z.literal(10)]).optional(),
       imposters: z.union([z.literal(1), z.literal(2)]).optional(),
+      rumbleFill: z.boolean().optional(),
     }),
   }),
   z.object({ type: z.literal("addBot") }),
@@ -61,6 +62,7 @@ export const clientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ludo.move"), token: z.number().int().min(0).max(3), turnNo }),
   z.object({ type: z.literal("race.reset") }),
   z.object({ type: z.literal("race.ready") }),
+  z.object({ type: z.literal("rumble.ready"), round: z.number().int().min(0).max(5) }),
   z.object({ type: z.literal("snakes.roll"), turnNo }),
   z.object({ type: z.literal("snakes.choose"), which: z.union([z.literal(0), z.literal(1)]), turnNo }),
   z.object({

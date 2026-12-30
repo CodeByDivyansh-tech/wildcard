@@ -71,6 +71,21 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
     ],
     controls: ["Phone: turn it sideways. Left and right are under your left thumb, brake and gas under your right. Hold both pedals to drift", "Prefer to tilt the phone or slide a thumb? Change it in the game menu", "Automatic gas: turn it on in the game menu and you only steer, drift and brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
   },
+  rumble: {
+    tagline: "Ram, grab, hold on to it",
+    blurb: "Old trucks fight over scrap in a shipyard hall, a scrapyard and on a ship in a storm. Up to 8 friends, and computers when you are few.",
+    howTo: [
+      "Scrap is your score. Whoever holds the most when the horn sounds wins the round. Three rounds in three places are added up.",
+      "Ram a rival from the side or from behind, and scrap falls off. A front hit takes little. Then drive over the pieces to take them.",
+      "The crane drops new scrap on the yellow ring. Every second drop brings a gift: the magnet pulls scrap to you, the shield takes one hit for you.",
+      "In the last 10 seconds every piece you pick up counts double.",
+      "You lose half your scrap when you are pushed into the dock or the ship's hold. Deep water washes scrap away, mud slows you down.",
+      "Nobody is ever out. After losing scrap in a hit you are safe for a moment.",
+      "The small map shows you as an arrow, your rivals, the scrap and the next drop. The leader has a yellow edge and a flag.",
+      "Play again in the same room and trouble comes earlier, up to level 4.",
+    ],
+    controls: ["Phone: arrows to steer, the big RAM button for a burst of speed, BACK to brake and reverse. The gas works by itself; change that in the game menu", "Keyboard: arrows or WASD to drive, Space to ram"],
+  },
   pool: {
     tagline: "Break, run the table, sink the 8",
     blurb: "Real cue-ball physics: spin, follow, draw and cushions. 1-v-1, 2-v-2 doubles, against the computer, or practise alone.",
@@ -202,7 +217,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
 };
 
-const ORDER: GameId[] = ["pool", "ludo", "race", "runner", "carrom", "freecell", "snakes", "golf", "quiz", "tiles", "imposter", "memory", "four", "clash", "draw"];
+const ORDER: GameId[] = ["rumble", "pool", "ludo", "race", "runner", "carrom", "freecell", "snakes", "golf", "quiz", "tiles", "imposter", "memory", "four", "clash", "draw"];
 
 export const GAMES: GameMeta[] = ORDER.map((id) => {
   const info = GAME_INFO[id];
