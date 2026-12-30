@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as T from "@toli/shared/games/tiles";
 import { Button } from "../../design/Button";
-import { saveBest, useArcade } from "../../lib/arcadeStore";
+import { levelOf, readLevel, saveBest, setLevel, useArcade } from "../../lib/arcadeStore";
 import { cn } from "../../lib/cn";
 import { sfx } from "../../lib/sound";
+import { LevelButton } from "./Levels";
 import type { ArcadeProps } from "./types";
 import { FitBox } from "../../design/GameShell";
 import { Thing, thingName, usePicture } from "../../design/pictures";
@@ -24,10 +25,22 @@ const pc = (a: number, of: number) => `${(a / of) * 100}%`;
 function TileFace({ t, ready }: { t: number; ready: boolean }) {
   return (
     <span className="absolute inset-0" style={ready ? { background: "url(/cards/tile.webp) center / 100% 100%" } : { background: "linear-gradient(#fbf3e2 88%, #2f8a5d 88%)", borderRadius: "14%", boxShadow: "inset 0 0 0 1.5px rgb(60 40 20 / .5)" }}>
-      <Thing i={t} emoji={T.TILE_ICONS[t]} className="absolute top-[12.5%] left-[9%] w-[82%]" />
+      {t < 0 ? (
+        // A hidden face: you see what it is once nothing lies on it.
+        <span className="font-display absolute inset-x-0 top-[10%] bottom-[14%] grid place-items-center text-[clamp(16px,5vmin,38px)] font-extrabold text-[#8a7f6c]" aria-hidden>
+          ?
+        </span>
+      ) : (
+        <Thing i={t} emoji={T.TILE_ICONS[t]} className="absolute top-[12.5%] left-[9%] w-[82%]" />
+      )}
     </span>
   );
 }
+
+const about = (n: number) => {
+  const L = T.tileLevel(n), tiles = T.SHAPES[L.shape].layers.flat().join("").replace(/[^#]/g, "").length;
+  return `${tiles} tiles, ${T.SHAPES[L.shape].layers.length} layers${L.hidden ? ", some faces hidden" : ""}`;
+};
 
 /**
  * Tile Trio. Tiles that something covers look darker and can't be tapped.
@@ -37,7 +50,10 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
   const kinds = spec?.kinds ?? 12;
   const [seed, setSeed] = useState(first);
   const [picks, setPicks] = useState<number[]>([]);
-  const s = useMemo(() => T.replayTiles(seed, kinds, picks).state, [seed, kinds, picks]);
+  // Solo: the level you are on. In a room the server says which board it is.
+  const [solo, setSolo] = useState(() => readLevel("tiles").at);
+  const level = mode === "challenge" ? spec?.level : solo;
+  const s = useMemo(() => T.replayTiles(seed, kinds, picks, level).state, [seed, kinds, picks, level]);
   const [start] = useState(Date.now());
   const [startAt, setStartAt] = useState(start);
   const [now, setNow] = useState(Date.now());
@@ -51,7 +67,8 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
   const flight = useRef<{ box: DOMRect; to: number } | null>(null);
   const done = T.tilesDone(s);
   const over = done || s.lost;
-  const best = useArcade().best.tiles;
+  const store = useArcade();
+  const best = store.best.tiles;
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500);
@@ -61,7 +78,7 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
   const send = () => {
     if (sent || mode !== "challenge") return;
     setSent(true);
-    onDone?.({ game: "tiles", picks }, done ? "Cleared" : `${s.cleared}/${s.tiles.length} cleared`);
+    onDone?.({ game: "tiles", picks, level }, done ? "Cleared" : `${s.cleared}/${s.tiles.length} cleared`);
   };
 
   useEffect(() => {
@@ -70,7 +87,9 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
       sfx.win();
       if (mode !== "challenge") {
         const ms = Date.now() - startAt;
-        setIsBest(saveBest("tiles", ms, `Cleared in ${fmt(ms)}`, (a, b) => a < b));
+        // A higher level beats a lower one; on the same level, the faster clear.
+        setIsBest(saveBest("tiles", solo * 1e7 - Math.min(ms, 9e6), `Level ${solo} cleared in ${fmt(ms)}`));
+        if (solo === levelOf(store, "tiles").open) setLevel("tiles", solo + 1);
       }
     } else sfx.lose();
     send();
@@ -113,7 +132,10 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
     el.animate?.([{ transform: `translate(${f.box.left - to.left}px, ${f.box.top - to.top}px) scale(${f.box.width / to.width})`, transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }], { duration: 190, easing: "cubic-bezier(.3,.6,.3,1)" });
   }, [picks, calm]);
 
-  const again = () => {
+  const again = (to = solo) => {
+    setSolo(to);
+    setLevel("tiles", to);
+    setTrio(null);
     setSeed(onRestart ? onRestart() : seed + 1);
     setPicks([]);
     setStartAt(Date.now());
@@ -130,8 +152,9 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
             {fmt(over ? Date.now() - startAt : left)}
           </span>
         ) : (
-          <span />
+          <span>{level ? T.tileLevel(level).name : ""}</span>
         )}
+        {mode !== "challenge" && <LevelButton game="tiles" count={T.SHAPES.length} name={(n) => T.tileLevel(n).name} about={about} onGo={again} />}
         <span data-testid="tiles-left">{T.tilesLeft(s)} tiles left</span>
       </div>
       {/* Fits width and height, so the rack always stays on screen. */}
@@ -141,13 +164,13 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
             .sort((a, b) => a.z - b.z || a.y - b.y)
             .map((t) => {
               if (t.gone) return null;
-              const free = T.isFree(s, t);
+              const free = T.isFree(s, t), hidden = T.isHidden(s, t, level);
               return (
                 <button
                   key={t.id}
                   onClick={() => tap(t.id)}
                   disabled={!free || over}
-                  aria-label={free ? `Tile: ${thingName(t.t)}` : "Covered tile"}
+                  aria-label={free ? `Tile: ${thingName(t.t)}` : hidden ? "Covered tile, face hidden" : "Covered tile"}
                   data-tile={t.id}
                   data-free={free ? "1" : "0"}
                   className={cn("absolute transition-[transform,filter] duration-200 enabled:hover:-translate-y-[4%] enabled:active:translate-y-[2%]", !free && "brightness-[.7] saturate-[.85]")}
@@ -160,7 +183,7 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
                   }}
                 >
                   <span className="absolute inset-x-[4%] top-[16%] bottom-[1%] rounded-[16%]" style={{ boxShadow: `${1 + t.z}px ${3 + t.z * 4}px ${5 + t.z * 6}px rgb(4 10 16 / .55)` }} aria-hidden />
-                  <TileFace t={t.t} ready={picture} />
+                  <TileFace t={hidden ? -1 : t.t} ready={picture} />
                 </button>
               );
             })}
@@ -183,13 +206,20 @@ export function TilesGame({ seed: first, mode, spec, deadline, onDone, onRestart
       </div>
       {over && (
         <div className="flex flex-col items-center gap-2 rounded-[20px] bg-[#242824] p-5 text-center text-[#f5f3ed]" data-testid="tiles-over">
-          <p className="font-display text-3xl font-extrabold">{done ? "Board clear!" : "Tray full"}</p>
+          <p className="font-display text-3xl font-extrabold">{done ? (mode === "challenge" ? "Board clear!" : `Level ${solo} clear!`) : "Tray full"}</p>
           <p>{done ? `Cleared in ${fmt(Date.now() - startAt)}` : `${s.cleared} of ${s.tiles.length} tiles cleared`}</p>
           {isBest ? <p className="rounded-full bg-[#f3c65d] px-3 py-1 text-sm font-extrabold text-[#242824]">New personal best!</p> : best && mode !== "challenge" && <p className="text-sm">Your best: {best.label}</p>}
           {mode !== "challenge" ? (
-            <Button variant="outline" icon="refresh" onClick={again} data-testid="tiles-again">
-              New board
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {done && (
+                <Button variant="outline" icon="chevronRight" onClick={() => again(solo + 1)} data-testid="tiles-next">
+                  Level {solo + 1}: {T.tileLevel(solo + 1).name}
+                </Button>
+              )}
+              <button onClick={() => again()} className="h-11 px-4 text-sm font-bold underline underline-offset-4" data-testid="tiles-again">
+                {done ? "Play this level again" : "Try again with a new board"}
+              </button>
+            </div>
           ) : (
             <p className="text-sm">Result sent for checking.</p>
           )}

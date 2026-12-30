@@ -1,3 +1,4 @@
+import type { GameId } from "@toli/shared";
 import type { RoomData, SPlayer } from "../types";
 
 /** Everyone in this game: still in the room, and not resting this round of a party. */
@@ -24,3 +25,10 @@ export function fmtTime(ms: number): string {
 }
 
 export const sleepFor = (fast: boolean, normal: number, quick = 30) => (fast ? quick : normal);
+
+/** This is the first, second, third … time the room plays this game. Counts it. */
+export function nextRound(data: RoomData, game: GameId): number {
+  const n = (data.plays?.[game] ?? 0) + 1;
+  data.plays = { ...data.plays, [game]: n };
+  return n;
+}

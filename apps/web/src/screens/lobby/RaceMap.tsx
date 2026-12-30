@@ -49,7 +49,7 @@ export function RaceMap({ room, isHost }: { room: RoomState; isHost: boolean }) 
         <h2 id="map-h" className="font-bold leading-tight">
           {place ? Race.TRACK_NAMES[place] : "Surprise us"}
         </h2>
-        <p className="tabular text-sm text-ink-2">{place ? `${PLACE_INFO[place].look}${Race.isReversed(track as Race.TrackId) ? ", reversed" : ""}. ${(kilometres(place) * laps).toFixed(1)} km, about ${roughly(lapSeconds(place) * laps)}` : "A different place each race"}</p>
+        <p className="tabular text-sm text-ink-2">{place ? `${PLACE_INFO[place].look}${Race.isReversed(track as Race.TrackId) ? ", reversed" : ""}. ${(kilometres(place) * laps).toFixed(1)} km, about ${roughly(lapSeconds(place) * laps)}. After this race, a new map` : "A different place each race"}</p>
       </div>
       <Button variant="outline" size="sm" onClick={() => show(true)} data-testid="change-map">
         {isHost ? "Change" : "Look"}

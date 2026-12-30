@@ -2,6 +2,7 @@ import type { GameId } from "../protocol";
 import * as Fc from "./freecell";
 import * as Golf from "./golf";
 import * as Mem from "./memory";
+import { mulberry32, seededShuffle } from "./rng";
 import * as Run from "./runner";
 import * as Tiles from "./tiles";
 
@@ -28,6 +29,14 @@ export interface ChallengeSpec {
   kinds?: number;
   pairs?: number;
   holes?: number[];
+  /** How many times this room has played this game, this one included: each time it is different and harder. */
+  round?: number;
+  /** Tile Trio: which board. */
+  level?: number;
+  /** Memory Match: two closed cards change places after this many misses. */
+  swapEvery?: number;
+  /** FreeCell: how many free cells there are. */
+  cells?: number;
 }
 
 export const LIMITS: Record<ChallengeGame, number> = {
@@ -38,8 +47,44 @@ export const LIMITS: Record<ChallengeGame, number> = {
   golf: 300_000,
 };
 
-export function makeSpec(game: ChallengeGame, seed: number, fast = false): ChallengeSpec {
-  const limitMs = fast ? Math.min(LIMITS[game], 20_000) : LIMITS[game];
+/** The boards a room goes through in Tile Trio. */
+const ROOM_TILES = [2, 4, 5, 7, 9, 10];
+export const roomTileLevel = (round: number) => ROOM_TILES[round - 1] ?? 10 + (round - ROOM_TILES.length);
+/** What Memory Match is like the first, second … time in a room. */
+const ROOM_MEMORY: Array<[pairs: number, swapEvery: number]> = [[10, 0], [12, 4], [15, 0], [15, 4], [15, 2]];
+
+/**
+ * `round`: how many times this room has now played the game. Left out, it is
+ * the plain challenge of the first version. `had` are golf holes the room has
+ * already played.
+ */
+export function makeSpec(game: ChallengeGame, seed: number, fast = false, round = 0, had: ReadonlySet<number> = new Set()): ChallengeSpec {
+  const cut = (ms: number) => (fast ? Math.min(ms, 20_000) : ms);
+  const limitMs = cut(LIMITS[game]);
+  if (round > 0) {
+    switch (game) {
+      case "runner":
+        break; // every run is a new route already, and gets faster by itself
+      case "freecell": {
+        const cells = Fc.cellsAt(round);
+        return { game, seed: Fc.dealFor(seed, cells), limitMs, round, cells };
+      }
+      case "memory": {
+        const [pairs, swapEvery] = ROOM_MEMORY[Math.min(round, ROOM_MEMORY.length) - 1];
+        return { game, seed, limitMs: cut(LIMITS.memory + (pairs - 10) * 10_000), round, pairs, swapEvery };
+      }
+      case "tiles": {
+        const level = roomTileLevel(round), L = Tiles.tileLevel(level);
+        return { game, seed, limitMs: cut(LIMITS.tiles + (level > 4 ? 45_000 : 0)), round, kinds: L.kinds, level };
+      }
+      case "golf": {
+        // Holes this room hasn't had yet come first.
+        const order = seededShuffle(Golf.HOLES.map((_, i) => i), mulberry32(seed));
+        const holes = [...order.filter((h) => !had.has(h)), ...order.filter((h) => had.has(h))].slice(0, 3).sort((a, b) => a - b);
+        return { game, seed, limitMs, round, holes };
+      }
+    }
+  }
   switch (game) {
     case "runner":
       return { game, seed, limitMs, maxTicks: Math.floor(((limitMs - 5000) / 1000) * Run.TPS) };
@@ -56,8 +101,8 @@ export function makeSpec(game: ChallengeGame, seed: number, fast = false): Chall
 
 export type Submission =
   | { game: "runner"; inputs: Run.RunInput[]; rules?: number }
-  | { game: "freecell"; moves: Fc.FcMove[] }
-  | { game: "tiles"; picks: number[] }
+  | { game: "freecell"; moves: Fc.FcMove[]; cells?: number }
+  | { game: "tiles"; picks: number[]; level?: number }
   | { game: "golf"; shots: Golf.Shot[][] };
 
 export interface Verified {
@@ -86,14 +131,16 @@ export function verify(spec: ChallengeSpec, sub: Submission, timeMs: number): Ve
       return { ok: true, key: [r.score], display: `${r.score.toLocaleString("en-IN")} pts`, finished: true };
     }
     case "freecell": {
-      const r = Fc.replay(spec.seed, sub.moves);
+      if ((sub.cells ?? 4) !== (spec.cells ?? 4)) return bad("FreeCell was just updated. Refresh the page and play again");
+      const r = Fc.replay(spec.seed, sub.moves, spec.cells);
       if (!r.ok) return bad(`move ${(r.at ?? 0) + 1}: ${r.error}`);
       const home = Fc.homeCount(r.state);
       const done = home === 52;
       return { ok: true, key: [done ? 1 : 0, home, -t, -r.state.moves], display: done ? `Solved in ${secs(t)}` : `${home}/52 cards home`, finished: done };
     }
     case "tiles": {
-      const r = Tiles.replayTiles(spec.seed, spec.kinds ?? 15, sub.picks);
+      if (sub.level !== spec.level) return bad("Tile Trio was just updated. Refresh the page and play again");
+      const r = Tiles.replayTiles(spec.seed, spec.kinds ?? 15, sub.picks, spec.level);
       if (!r.ok) return bad(r.error ?? "invalid tap");
       const done = Tiles.tilesDone(r.state);
       return {
@@ -128,6 +175,17 @@ export function compareKeys(a: number[], b: number[]) {
     if (d !== 0) return d;
   }
   return 0;
+}
+
+/** What is different this time, in a few words. Nothing on the first go. */
+export function roundNote(spec: ChallengeSpec): string | null {
+  if (!spec.round) return null;
+  const at = `Round ${spec.round}`;
+  if (spec.game === "tiles" && spec.level) return `${at} · ${Tiles.tileLevel(spec.level).name}`;
+  if (spec.game === "memory") return `${at} · ${spec.pairs} pairs${spec.swapEvery ? ", and cards change places" : ""}`;
+  if (spec.game === "freecell") return `${at} · ${spec.cells} free cells`;
+  if (spec.game === "golf") return `${at} · new holes`;
+  return null;
 }
 
 /** What a challenge asks of you, in a sentence. */

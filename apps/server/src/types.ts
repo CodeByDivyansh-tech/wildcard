@@ -27,6 +27,8 @@ export interface RoomData {
   /** Questions, words and mini-challenges this room has already had. Never sent to phones. */
   seen: Set<string>;
   lastTrack?: string;
+  /** How many times this room has started each game: every time it is different, and harder. */
+  plays?: Partial<Record<GameId, number>>;
   votes: Record<string, GameId>;
   voteOpen: boolean;
   /** Player ids sitting out the current party game. Empty for single games. */

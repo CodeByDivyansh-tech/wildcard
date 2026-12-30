@@ -42,7 +42,104 @@ function slots(rand: () => number, total: number) {
   return [...out, ...pick1, ...pick2].slice(0, total);
 }
 
-export function createTiles(seed: number, kinds = 12): TileState {
+/**
+ * The boards you climb through. Every shape is drawn as layers from the bottom
+ * up. A layer of six-wide rows sits on the grid; a layer of five-wide rows is
+ * moved half a tile, so each of its tiles covers four below it.
+ */
+type Shape = { name: string; layers: string[][] };
+export const SHAPES: Shape[] = [
+  { name: "The Block", layers: [["######", "######", "######", "######"], ["##.##", "##.##", "##.##"]] },
+  { name: "Two Towers", layers: [["###.##", "###.##", "##.###", "##.###"], ["##.##", "##.##", "##.##"], ["##..##", "##..##", "##..##", "##..##"]] },
+  { name: "The Ring", layers: [["######", "##..##", "##..##", "######"], ["#####", "#...#", "#####"], [".####.", "#....#", "#....#", ".####."], ["#...#", ".....", "#...#"]] },
+  { name: "Butterfly", layers: [["##..##", "######", "######", "##..##"], ["##.##", "#####", "##.##"], ["#....#", ".####.", ".####.", "#....#"], [".....", "#.#.#", "....."]] },
+  { name: "Stairs", layers: [["######", "######", "######", "######"], ["####.", "####.", "####."], ["###...", "###...", "###...", "###..."], ["##...", "##...", "##..."]] },
+  { name: "The Diamond", layers: [["######", "######", "######", "######"], [".###.", "#####", ".###."], ["..##..", ".####.", ".####.", "..##.."], ["..#..", ".###.", "..#.."], ["......", "..##..", "......", "......"]] },
+  { name: "The Cross", layers: [["######", "######", "######", "######"], ["#####", "#####", "#####"], ["..##..", ".####.", ".####.", "..##.."], [".....", ".#.#.", "....."], ["......", "..#...", "......", "......"]] },
+  { name: "Castle", layers: [["######", "######", "######", "######"], ["#####", "#####", "#####"], ["##..##", "#....#", "#....#", "##..##"], ["#...#", ".....", "#...#"], ["#....#", "......", "......", "......"]] },
+  { name: "Pyramid", layers: [["######", "######", "######", "######"], ["#####", "#####", "#####"], [".####.", ".####.", ".####.", "......"], [".###.", ".###.", "....."]] },
+  { name: "The Fortress", layers: [["######", "######", "######", "######"], ["#####", "#####", "#####"], ["######", "#....#", "#....#", "######"], ["#...#", "#...#", "#...#"], ["......", ".#..#.", "......", "......"]] },
+];
+
+const at = (layers: string[][]): Array<[number, number, number]> =>
+  layers.flatMap((rows, z) => rows.flatMap((row, r) => [...row].flatMap((c, k): Array<[number, number, number]> => (c === "#" ? [[k * 2 + (row.length === 5 ? 1 : 0), r * 2 + (row.length === 5 ? 1 : 0), z]] : []))));
+
+export interface TileLevel {
+  level: number;
+  name: string;
+  shape: number;
+  kinds: number;
+  /** How many tiles a perfect player still needs to hold at once: more is harder. */
+  hold: number;
+  /** One tile in this many keeps its face hidden until nothing covers it. 0 = none. */
+  hidden: number;
+}
+
+/** What level `n` (1, 2, 3 …) is like. After the last shape they come round again, at their hardest. */
+export function tileLevel(n: number): TileLevel {
+  const level = Math.max(1, Math.floor(n) || 1), i = level - 1, shape = i % SHAPES.length;
+  return {
+    level,
+    name: SHAPES[shape].name,
+    shape,
+    kinds: Math.min(TILE_ICONS.length, 11 + i),
+    hold: i < 2 ? 3 : i < 6 ? 4 : 5,
+    hidden: i < 3 ? 0 : i < 6 ? 3 : 2,
+  };
+}
+
+/**
+ * A board for a level, and always one that can be cleared: the tiles are given
+ * their pictures while an imaginary player takes the board apart, never holding
+ * more than `hold` tiles.
+ */
+function levelTiles(seed: number, n: number): TileState {
+  const L = tileLevel(n), rand = mulberry32((seed ^ (n * 0x9e3779b1)) >>> 0), pos = at(SHAPES[L.shape].layers);
+  for (;;) {
+    const face: number[] = pos.map(() => -1), left = new Set(pos.keys());
+    const open = new Map<number, number>(); // picture → how many the imaginary player holds
+    // Every picture gets a turn before one comes back.
+    let bag: number[] = [];
+    let groups = pos.length / 3;
+    const next = () => {
+      for (let k = 0; k < bag.length; k++) if (!open.has(bag[k])) return bag.splice(k, 1)[0];
+      bag = bag.concat(seededShuffle(Array.from({ length: L.kinds }, (_, i) => i), rand));
+      for (let k = 0; k < bag.length; k++) if (!open.has(bag[k])) return bag.splice(k, 1)[0];
+      return -1;
+    };
+    let stuck = false;
+    while (left.size) {
+      const free = [...left].filter((i) => ![...left].some((o) => pos[o][2] > pos[i][2] && Math.abs(pos[o][0] - pos[i][0]) < 2 && Math.abs(pos[o][1] - pos[i][1]) < 2));
+      const held = [...open.values()].reduce((a, b) => a + b, 0);
+      // Start a new picture while there is room in the hand, otherwise finish one.
+      const canStart = groups > 0 && held < L.hold && open.size < L.kinds;
+      const start = canStart && (!open.size || rand() < 0.62);
+      let t: number;
+      if (start) {
+        t = next();
+        groups--;
+      } else {
+        const list = [...open.keys()];
+        t = list[Math.floor(rand() * list.length)];
+      }
+      if (t === undefined || t < 0) {
+        stuck = true;
+        break;
+      }
+      const i = free[Math.floor(rand() * free.length)];
+      face[i] = t;
+      left.delete(i);
+      const c = (open.get(t) ?? 0) + 1;
+      if (c === 3) open.delete(t);
+      else open.set(t, c);
+    }
+    if (!stuck) return { tiles: pos.map(([x, y, z], id) => ({ id, x, y, z, t: face[id], gone: false })), tray: [], cleared: 0, picks: 0, lost: false };
+  }
+}
+
+/** `level` left out: the plain block of the first version, still used by a server that hasn't been updated yet. */
+export function createTiles(seed: number, kinds = 12, level?: number): TileState {
+  if (level) return levelTiles(seed, level);
   const rand = mulberry32(seed);
   const total = kinds * 3;
   const pos = slots(rand, total);
@@ -58,6 +155,12 @@ export function createTiles(seed: number, kinds = 12): TileState {
     lost: false,
   };
 }
+
+/** On harder boards some tiles don't show their picture until they are free. */
+export const isHidden = (s: TileState, tile: Tile, level?: number) => {
+  const h = level ? tileLevel(level).hidden : 0;
+  return h > 0 && (tile.id * 7 + tile.z) % h === 0 && !isFree(s, tile);
+};
 
 /** A tile is free when no tile on a higher layer overlaps it. */
 export function isFree(s: TileState, tile: Tile) {
@@ -90,8 +193,8 @@ export function pick(s: TileState, id: number): PickResult {
 export const tilesDone = (s: TileState) => s.cleared === s.tiles.length;
 export const tilesLeft = (s: TileState) => s.tiles.filter((t) => !t.gone).length + s.tray.length;
 
-export function replayTiles(seed: number, kinds: number, picks: number[]): { ok: boolean; state: TileState; error?: string } {
-  let s = createTiles(seed, kinds);
+export function replayTiles(seed: number, kinds: number, picks: number[], level?: number): { ok: boolean; state: TileState; error?: string } {
+  let s = createTiles(seed, kinds, level);
   for (const id of picks) {
     const r = pick(s, id);
     if (!r.ok) return { ok: false, state: s, error: r.error };
@@ -101,8 +204,8 @@ export function replayTiles(seed: number, kinds: number, picks: number[]): { ok:
 }
 
 /** Computer player: completes a triple when it can, else picks the free tile that best matches the tray. */
-export function botTiles(seed: number, kinds: number, level: "easy" | "medium" | "hard", rand = Math.random): number[] {
-  let s = createTiles(seed, kinds);
+export function botTiles(seed: number, kinds: number, level: "easy" | "medium" | "hard", rand = Math.random, board?: number): number[] {
+  let s = createTiles(seed, kinds, board);
   const picks: number[] = [];
   const care = { easy: 0.55, medium: 0.8, hard: 0.97 }[level];
   while (!s.lost && !tilesDone(s)) {

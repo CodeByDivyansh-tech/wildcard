@@ -37,6 +37,9 @@ function pick(): { track: Race.TrackId; model: CarModel } {
   }
 }
 
+/** The next place on the list; after the last one the same places the other way round. */
+export const nextMap = (track: Race.TrackId) => Race.TRACK_IDS[(Race.TRACK_IDS.indexOf(track) + 1) % Race.TRACK_IDS.length];
+
 /** Kerb Rush alone: choose a map and a car, drive, chase your own ghost. */
 export default function TimeTrial() {
   const [{ track, model }, choose] = useState(pick);
@@ -61,7 +64,7 @@ export default function TimeTrial() {
         <TurnPhone note="The clock starts when you do." />
       </div>
     );
-  if (run) return <Run key={run} track={track} model={model} color={color} again={() => setRun((n) => n + 1)} leave={() => setRun(0)} />;
+  if (run) return <Run key={run} track={track} model={model} color={color} again={() => setRun((n) => n + 1)} leave={() => setRun(0)} onward={() => { choose((was) => ({ ...was, track: nextMap(was.track) })); setRun((n) => n + 1); }} />;
   return <Choose track={track} model={model} color={color} paint={(c) => { keepColour(c); paint(c); }} choose={(x) => choose((was) => ({ ...was, ...x }))} start={() => setRun(1)} />;
 }
 
@@ -147,7 +150,7 @@ function Targets({ track, medal }: { track: Race.TrackId; medal?: Medal | null }
   );
 }
 
-function Run({ track, model, color, again, leave }: { track: Race.TrackId; model: CarModel; color: PlayerColor; again: () => void; leave: () => void }) {
+function Run({ track, model, color, again, leave, onward }: { track: Race.TrackId; model: CarModel; color: PlayerColor; again: () => void; leave: () => void; onward: () => void }) {
   const [rival] = useState<SavedRun | null>(() => loadRun(track));
   const [referee] = useState(() => new Referee(Race.TRACKS[track], rival, model));
   const [goAt] = useState(() => Date.now() + 3800);
@@ -180,10 +183,10 @@ function Run({ track, model, color, again, leave }: { track: Race.TrackId; model
   }, [profile, model, color, rival]);
   const room = useMemo(() => ({ players, clockOffset: 0 }), [players]);
   const match = trialMatch(track, goAt, referee, racing.current);
-  return <RaceView room={room} match={match} trial={{ referee, onRestart: again, finish: <Finish referee={referee} rival={rival} track={track} again={again} leave={leave} /> }} />;
+  return <RaceView room={room} match={match} trial={{ referee, onRestart: again, finish: <Finish referee={referee} rival={rival} track={track} again={again} leave={leave} onward={onward} /> }} />;
 }
 
-function Finish({ referee, rival, track, again, leave }: { referee: Referee; rival: SavedRun | null; track: Race.TrackId; again: () => void; leave: () => void }) {
+function Finish({ referee, rival, track, again, leave, onward }: { referee: Referee; rival: SavedRun | null; track: Race.TrackId; again: () => void; leave: () => void; onward: () => void }) {
   if (!referee.me.done) return null;
   const { ms } = referee.me, medal = medalFor(track, ms), laps = referee.lapTimes();
   const better = rival ? rival.ms - ms : 0;
@@ -204,7 +207,10 @@ function Finish({ referee, rival, track, again, leave }: { referee: Referee; riv
           {laps.length > 1 && <>Laps {laps.map((l) => clock(l)).join(" · ")}</>}
           {next && <span className="block">{next[0].toUpperCase() + next.slice(1)} is {precise(MEDALS[Race.placeOf(track)][next])}</span>}
         </p>
-        <div className="mt-3 flex gap-2">
+        <Button variant="primary" icon="flag" full className="mt-3 !bg-marigold !text-marigold-ink" onClick={onward} data-testid="trial-next">
+          Next map: {Race.TRACK_NAMES[nextMap(track)]}
+        </Button>
+        <div className="mt-2 flex gap-2">
           <Button variant="primary" icon="refresh" full className="!bg-accent !text-accent-ink" onClick={again} data-testid="trial-again">
             Race again
           </Button>

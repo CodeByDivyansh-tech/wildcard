@@ -30,14 +30,26 @@ export interface FcState {
   moves: number;
 }
 
-export function deal(seed: number): FcState {
+/** Deals a solver has really finished with that many free cells, so a hard game is never an impossible one. */
+export const SOLVABLE: Record<number, number[]> = {
+  3: [2, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 17, 19, 20, 21, 22, 24, 25, 27, 31, 32, 33, 34, 35, 36, 37, 39, 40, 41, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 62, 63, 65, 66, 67, 68, 69, 70, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 88, 89, 90, 92, 93, 94, 95, 97, 98, 99, 100, 101, 102, 103, 104, 106, 107, 108, 110, 111, 112, 113, 114, 115, 116, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 131, 132, 134, 136, 137, 138, 139, 140, 141, 142, 143, 145, 147, 148, 149, 150, 152],
+  2: [4, 5, 7, 8, 9, 11, 12, 13, 17, 18, 19, 20, 21, 25, 26, 28, 31, 32, 33, 36, 37, 39, 41, 42, 44, 45, 47, 49, 52, 53, 54, 55, 56, 57, 63, 66, 67, 68, 69, 70, 71, 74, 76, 79, 83, 84, 87, 89, 91, 92, 93, 94, 95, 97, 98, 99, 100, 101, 104, 105, 106, 107, 108, 112, 113, 115, 116, 117, 120, 124, 126, 127, 128, 129, 132, 135, 136, 137, 140, 142, 147, 148, 149, 151, 155, 158, 161, 162, 166, 167, 169, 171, 172, 174, 176, 177, 181, 183, 185, 186, 187, 189, 190, 191, 192, 195, 198, 199, 200, 201, 202, 203, 205, 208, 209, 212, 213, 214, 215, 218],
+};
+/** How many free cells level 1, 2 and 3 have. */
+export const LEVEL_CELLS = [4, 3, 2];
+export const cellsAt = (level: number) => LEVEL_CELLS[Math.min(LEVEL_CELLS.length, Math.max(1, level)) - 1];
+/** The deal to use for any random number: with fewer cells, one from the list above. */
+export const dealFor = (seed: number, cells: number) => (SOLVABLE[cells] ? SOLVABLE[cells][seed % SOLVABLE[cells].length] : seed);
+
+/** `cells` free cells: four is the usual game, three is harder. */
+export function deal(seed: number, cells = 4): FcState {
   const cards = seededShuffle(
     Array.from({ length: 52 }, (_, i) => i),
     mulberry32(seed),
   );
   const cols: Card[][] = Array.from({ length: 8 }, () => []);
   cards.forEach((c, i) => cols[i % 8].push(c));
-  return { cols, cells: [null, null, null, null], home: [0, 0, 0, 0], moves: 0 };
+  return { cols, cells: Array.from({ length: cells }, () => null), home: [0, 0, 0, 0], moves: 0 };
 }
 
 export const homeCount = (s: FcState) => s.home.reduce((a, b) => a + b, 0);
@@ -69,7 +81,7 @@ const sameSpot = (a: Spot, b: Spot) => a.k === b.k && (a.k === "home" || (a as {
 export function check(s: FcState, m: FcMove): string | null {
   if (!m || !m.from || !m.to || !Number.isInteger(m.n) || m.n < 1) return "bad move";
   if (sameSpot(m.from, m.to)) return "same place";
-  const valid = (p: Spot) => p.k === "home" || (p.k === "col" && Number.isInteger(p.i) && p.i >= 0 && p.i < 8) || (p.k === "cell" && Number.isInteger(p.i) && p.i >= 0 && p.i < 4);
+  const valid = (p: Spot) => p.k === "home" || (p.k === "col" && Number.isInteger(p.i) && p.i >= 0 && p.i < 8) || (p.k === "cell" && Number.isInteger(p.i) && p.i >= 0 && p.i < s.cells.length);
   if (!valid(m.from) || !valid(m.to) || m.from.k === "home") return "bad move";
   let cards: Card[];
   if (m.from.k === "cell") {
@@ -121,7 +133,7 @@ export function safeAutoMove(s: FcState): FcMove | null {
     const opp = isRed(c) ? [0, 3] : [1, 2];
     return opp.every((su) => s.home[su] >= r - 1);
   };
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < s.cells.length; i++) {
     const c = s.cells[i];
     if (c !== null && ok(c)) return { from: { k: "cell", i }, to: { k: "home" }, n: 1 };
   }
@@ -133,8 +145,8 @@ export function safeAutoMove(s: FcState): FcMove | null {
 }
 
 /** Replay a game's moves from the deal. */
-export function replay(seed: number, moves: FcMove[]): { ok: boolean; state: FcState; error?: string; at?: number } {
-  let s = deal(seed);
+export function replay(seed: number, moves: FcMove[], cells = 4): { ok: boolean; state: FcState; error?: string; at?: number } {
+  let s = deal(seed, cells);
   for (let i = 0; i < moves.length; i++) {
     const why = check(s, moves[i]);
     if (why) return { ok: false, state: s, error: why, at: i };
@@ -163,7 +175,7 @@ export function legalMoves(s: FcState): FcMove[] {
       for (let n = run; n >= 1; n--) out.push({ from: { k: "col", i: a }, to: { k: "col", i: b }, n });
     }
   }
-  for (let c = 0; c < 4; c++) {
+  for (let c = 0; c < s.cells.length; c++) {
     if (s.cells[c] === null) continue;
     out.push({ from: { k: "cell", i: c }, to: { k: "home" }, n: 1 });
     let toEmptyDone = false;
@@ -198,11 +210,11 @@ function score(s: FcState) {
  * by level. Its moves are replayed by the same rules, so its result is real.
  * It doesn't always solve the deal, especially on Easy.
  */
-export function botPlay(seed: number, level: "easy" | "medium" | "hard", rand = Math.random): FcMove[] {
+export function botPlay(seed: number, level: "easy" | "medium" | "hard", rand = Math.random, cells = 4): FcMove[] {
   const budget = { easy: 250, medium: 1500, hard: 6000 }[level];
   const key = (x: FcState) => x.cols.map((c) => c.join(",")).sort().join("|") + "#" + x.home.join(",");
   type Node = { s: FcState; path: FcMove[]; v: number };
-  const start = deal(seed);
+  const start = deal(seed, cells);
   const open: Node[] = [{ s: start, path: [], v: score(start) }];
   const seen = new Set([key(start)]);
   let best: Node = open[0];

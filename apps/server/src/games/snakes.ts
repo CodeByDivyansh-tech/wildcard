@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Snakes, type SnakesMatch } from "@toli/shared";
 import type { GameContext, GameController, SPlayer } from "../types";
 import { rollFromSeed } from "./ludo";
-import { fmt, participants } from "./util";
+import { fmt, participants, nextRound } from "./util";
 
 export const SNAKES_TURN_SECONDS = 15;
 
@@ -21,7 +21,7 @@ export class SnakesGame implements GameController {
     const people = participants(this.ctx.data, 6);
     this.m = {
       kind: "snakes",
-      state: Snakes.newSnakes(people.map((p) => p.id)),
+      state: Snakes.newSnakes(people.map((p) => p.id), (nextRound(this.ctx.data, "snakes") - 1) % Snakes.BOARDS.length),
       turnDeadline: 0,
       diceCommit: createHash("sha256").update(this.seed).digest("hex"),
       diceSeed: null,
@@ -124,6 +124,7 @@ export class SnakesGame implements GameController {
       game: "snakes",
       placings: Snakes.ranking(s).map(({ seat, place }) => ({ playerId: s.seats[seat], place, detail: `Square ${s.pos[seat]}` })),
       stats: [
+        { label: "Board", value: Snakes.boardOf(s).name },
         { label: "Turns", value: String(s.rollNo) },
         { label: "Most ladders", value: most(s.climbs) },
         { label: "Most snake bites", value: most(s.slides) },

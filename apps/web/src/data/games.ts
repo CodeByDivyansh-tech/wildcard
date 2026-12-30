@@ -66,6 +66,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
       "Finish the laps first to win. Once the first car finishes, everyone else has a short time to cross the line.",
       "Stuck or facing the wrong way? Press Reset to go back on the road.",
       "Every car is as quick as the next over a whole race, but good at different things. Pick one to suit the map.",
+      "A new map every race. A map the host picks is for one race; after it, you go somewhere else.",
       "Time trial: alone against the clock. Your best run comes back as a ghost to beat.",
     ],
     controls: ["Phone: turn it sideways. Left and right are under your left thumb, brake and gas under your right. Hold both pedals to drift", "Prefer to tilt the phone or slide a thumb? Change it in the game menu", "Automatic gas: turn it on in the game menu and you only steer, drift and brake", "Keyboard: arrows or WASD, hold Space to drift, R to reset"],
@@ -96,12 +97,13 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
   snakes: {
     tagline: "Pure luck, loud groans",
-    blurb: "Climb ladders, dodge snakes, land exactly on 100. Fair server dice, up to 6.",
+    blurb: "Climb ladders, dodge snakes, land exactly on 100. Three boards that take turns, fair server dice, up to 6.",
     howTo: [
       "Roll two dice and choose which one to use. The board shows where each would take you.",
       "Land at the foot of a ladder to climb it. Land on a snake's head to slide down.",
       "Move with a 6 to roll again, up to twice in one turn.",
       "You must land exactly on 100. Roll too high and you stay where you are.",
+      "Play again in the same room for the next board: Garden, Snow Peak, then Desert. Each has longer snakes than the one before.",
     ],
     controls: ["Tap Roll or press Space", "Tap one of the two moves, or press 1 or 2"],
   },
@@ -112,6 +114,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
       "Everyone gets the same question at the same moment, with 15 seconds to answer.",
       "A right answer is worth 500 points, plus up to 500 more the faster you lock it in.",
       "You can't change your answer once it's locked. Wrong answers score nothing.",
+      "The questions start easy and end hard. Each quiz in the same room has more hard ones, and no question comes twice until you have had them all.",
       "The last question counts double. The host picks categories and length in the lobby.",
     ],
     controls: ["Tap an answer, or press 1–4"],
@@ -120,7 +123,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
     tagline: "Find the faker",
     blurb: "Everyone gets the secret word except the imposter. Give clues, talk, vote.",
     howTo: [
-      "Everyone sees their role privately. Civilians get the secret word; the imposter only gets the category.",
+      "Everyone sees their role privately. The category is a new one each game. Civilians get the secret word; the imposter only gets the category.",
       "Each round, everyone gives a one-word clue. Civilians: prove you know the word without giving it away. Imposter: blend in.",
       "Talk it over (out loud, or with reactions), then vote someone out. A tie means nobody goes.",
       "Civilians win by voting out every imposter. Imposters win if they survive three rounds or match the civilians in number.",
@@ -135,8 +138,8 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
   clash: {
     tagline: "Three quick challenges",
-    blurb: "Three of six mini-challenges, different every time: reflexes, colours, sums, odd one out, counting and guessing five seconds.",
-    howTo: ["Each match picks three challenges out of six. The screen tells you what to do before each one starts.", "You get one answer. A wrong one scores nothing.", "The first right answer gets 3 points, then 2, then 1. Most points wins."],
+    blurb: "Three of ten mini-challenges: reflexes, colours, sums, number rows, jumbled words, memory, arrows and more. New ones every match, and harder each time.",
+    howTo: ["Each match picks three challenges out of ten. Play again and you get other ones, one level harder. The screen tells you what to do before each one starts.", "You get one answer. A wrong one scores nothing.", "The first right answer gets 3 points, then 2, then 1. Most points wins."],
     controls: ["Tap the pad or an answer", "Keyboard: Space, or 1–4 for the answers"],
   },
   runner: {
@@ -157,7 +160,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
     howTo: [
       "Build four piles at the top, one per suit, from Ace up to King.",
       "In the columns, stack cards downward in alternating colours (red on black, black on red).",
-      "The four free cells each hold one card while you dig.",
+      "The free cells each hold one card while you dig. Classic has four, Hard three and Expert two.",
       "You can move a run of cards at once if you have enough free cells and empty columns to do it one by one.",
       "Tap a card to select it, then tap where it should go. Double-tap sends a card home if it can go.",
     ],
@@ -165,24 +168,25 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
   memory: {
     tagline: "Flip two, find the pair",
-    blurb: "Mangoes, kites, cricket bats and chai. Find every pair in as few flips as you can.",
-    howTo: ["Tap a card to flip it, then another.", "A pair stays face up. Not a pair? They flip back when you tap the next card.", "Find every pair. Fewer flips and less time is better."],
+    blurb: "Mangoes, kites, cricket bats and chai. Every level has more pairs, and later the cards change places.",
+    howTo: ["Tap a card to flip it, then another.", "A pair stays face up. Not a pair? They flip back when you tap the next card.", "Find every pair to open the next level. From level 2 you have only so many flips.", "From level 4, two closed cards change places after a few misses. Keep an eye on them."],
     controls: ["Tap cards, or use Tab and Enter"],
   },
   tiles: {
     tagline: "Three alike and they're gone",
-    blurb: "Tap stacked tiles into your tray. Three of a kind clear. Fill all seven slots and it's over.",
+    blurb: "Tap stacked tiles into your tray. Three of a kind clear. Ten boards, each harder than the last.",
     howTo: [
       "Only tiles with nothing on top of them can be tapped (covered tiles look darker).",
       "A tapped tile goes to your tray of 7 slots. Three matching tiles in the tray clear away.",
       "Clear the whole board to win. If your tray fills with no three alike, the round ends.",
-      "Plan ahead: look at what's under the top layer before you commit.",
+      "Plan ahead: look at what's under the top layer before you commit. Every board can be cleared.",
+      "Clear a board to open the next level. From level 4, some tiles hide their picture until nothing lies on them.",
     ],
     controls: ["Tap a free tile"],
   },
   golf: {
     tagline: "Eighteen holes, one putter",
-    blurb: "Three courses of six: garden, pinball hall and desert. Drag back to aim and set power, then let go.",
+    blurb: "Three courses of six: garden, pinball hall and desert. In a room, new holes every round. Drag back to aim and set power, then let go.",
     howTo: [
       "Drag back from the ball like a slingshot: the line shows your aim, the length sets the power.",
       "Let go to putt. Walls bounce the ball; bumpers bounce it harder; sand slows it right down.",

@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { Imposter, type ImposterMatch, type RoomState } from "@toli/shared";
 import type { GameContext, GameController, SPlayer } from "../types";
-import { fmt, inGame } from "./util";
+import { fmt, inGame, nextRound } from "./util";
 
 const REVEAL_MS = 7000;
 const RESULT_MS = 6000;
@@ -35,8 +35,11 @@ export class ImposterGame implements GameController {
       const j = randomInt(i + 1);
       [ids[i], ids[j]] = [ids[j], ids[i]];
     }
-    const cats = Object.keys(Imposter.IMPOSTER_WORDS);
-    const category = cats[randomInt(cats.length)];
+    const round = nextRound(this.ctx.data, "imposter");
+    const category = Imposter.nextCategory(this.ctx.data.seen, round, () => randomInt(2 ** 32) / 2 ** 32);
+    // After every category has had its turn, all of them are new again.
+    if (this.ctx.data.seen.has(`cat:${category}`)) for (const c of Object.keys(Imposter.IMPOSTER_WORDS)) this.ctx.data.seen.delete(`cat:${c}`);
+    this.ctx.data.seen.add(`cat:${category}`);
     const words = Imposter.IMPOSTER_WORDS[category];
     // Words this room has had come back only when the category has run out of new ones.
     const seen = this.ctx.data.seen;

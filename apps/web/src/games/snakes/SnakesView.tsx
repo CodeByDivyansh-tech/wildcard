@@ -12,7 +12,7 @@ import { FitBox } from "../../design/GameShell";
 import { Avatar } from "../../design/Avatar";
 import { Pawn, playerPawn, usePicture } from "../../design/pictures";
 import { useCalmMotion } from "../../lib/motion";
-import { BODIES } from "./bodies";
+import { ALL_BODIES } from "./bodies";
 import { useMedia } from "../../lib/useMedia";
 
 /** Centre of square n (1–100) on a 1000×1000 board: 1 is bottom-left, rows snake back and forth. */
@@ -38,10 +38,11 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
   const { t, lowData } = useSettings();
   const wide = useMedia("(min-width: 768px)");
   const calm = useCalmMotion();
-  const photo = usePicture("snakes");
   const client = useRoomClient();
   const now = useServerNow(room.clockOffset, 200);
   const s = match.state;
+  const at = s.board ?? 0, board = Snakes.boardOf(s), sheet = at ? `snakes-${at + 1}` : "snakes";
+  const photo = usePicture(sheet);
   const players = s.seats.map((id) => room.players.find((p) => p.id === id));
   const meSeat = s.seats.findIndex((id) => room.players.find((p) => p.id === id)?.isYou);
   const myTurn = meSeat >= 0 && s.turn === meSeat && s.winner === null;
@@ -104,13 +105,14 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
         if (l.via) l.via === "ladder" ? sfx.home() : sfx.capture();
         if (!l.via || calm || !pawn) return arrive();
         // Down the snake you can see, or up the ladder rung by rung.
-        const way = l.via === "snake" ? BODIES[l.landed] : [xy(l.landed), xy(l.to)], up = l.via === "ladder";
+        const way = l.via === "snake" ? ALL_BODIES[at][l.landed] : [xy(l.landed), xy(l.to)], up = l.via === "ladder";
         if (!way) return arrive();
         const long = way.slice(1).reduce((d, [x, y], i) => d + Math.hypot(x - way[i][0], y - way[i][1]), 0);
         const ms = up ? 380 + long * 0.9 : 340 + long * 0.75, t0 = performance.now();
         pawn.style.transition = "none";
+        // The first frame can carry a time from just before `t0`.
         const slide = (now2: number) => {
-          const f = Math.min(1, (now2 - t0) / ms), e = up ? f : f * f * (3 - 2 * f);
+          const f = Math.min(1, Math.max(0, (now2 - t0) / ms)), e = up ? f : f * f * (3 - 2 * f);
           const at = e * (way.length - 1), k = Math.min(way.length - 2, Math.floor(at)), g = at - k;
           const x = way[k][0] + (way[k + 1][0] - way[k][0]) * g, y = way[k][1] + (way[k + 1][1] - way[k][1]) * g;
           pawn.style.transform = `translate(${x}px, ${y - (up ? Math.abs(Math.sin((e * long * Math.PI) / 46)) * 7 : 0)}px)`;
@@ -148,7 +150,7 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
     client.send("snakes.roll", { turnNo: s.turnNo });
   };
   // The two places you could go. Shown to everyone; only the person whose turn it is can choose.
-  const choices = s.options && !settling ? s.options.map((d) => ({ d, ...Snakes.preview(s.pos[s.turn], d) })) : null;
+  const choices = s.options && !settling ? s.options.map((d) => ({ d, ...Snakes.preview(s.pos[s.turn], d, at) })) : null;
   const choose = (which: 0 | 1) => {
     if (!myTurn || !choices) return;
     sfx.tap();
@@ -184,7 +186,7 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
     return out;
   }, []);
 
-  const ladders = Object.entries(Snakes.LADDERS).map(([a, b]) => {
+  const ladders = Object.entries(board.ladders).map(([a, b]) => {
     const [x1, y1] = xy(Number(a));
     const [x2, y2] = xy(b);
     const len = Math.hypot(x2 - x1, y2 - y1);
@@ -201,7 +203,7 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
       </g>
     );
   });
-  const snakes = Object.entries(Snakes.SNAKES).map(([a, b], i) => {
+  const snakes = Object.entries(board.snakes).map(([a, b], i) => {
     const [x1, y1] = xy(Number(a));
     const [x2, y2] = xy(b);
     const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
@@ -226,7 +228,7 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
   const l = s.last;
   const lastText = l
     ? `${players[l.seat]?.isYou ? "You" : players[l.seat]?.name ?? "—"} moved ${l.dice}${l.bounced ? `: needs exactly ${100 - l.from}` : l.via === "ladder" ? `: ladder ${l.landed} → ${l.to}!` : l.via === "snake" ? `: snake! ${l.landed} → ${l.to}` : ` → ${l.to}`}`
-    : "Roll two dice, use one. First to 100 wins.";
+    : `${board.name} board. Roll two dice, use one. First to 100 wins.`;
 
   const shownDice = s.options ?? (l ? [l.dice, l.other] : [null, null]);
   const dice = (size: number) => (
@@ -286,9 +288,9 @@ export function SnakesView({ room, match }: { room: RoomState; match: SnakesMatc
       )}
       <div className="flex min-h-0 flex-1 flex-col px-2 py-2 md:p-0">
       <FitBox ratio={1} max={760} testId="snakes-fit">
-        <svg viewBox={`${-EDGE} ${-EDGE} ${1000 + 2 * EDGE} ${1000 + 2 * EDGE}`} className="h-full w-full rounded-[3%] bg-[#4a2817] shadow-2" role="img" aria-label={`Snakes and Ladders board. ${players.map((p, i) => `${p?.name}: square ${s.pos[i]}`).join(", ")}`}>
+        <svg viewBox={`${-EDGE} ${-EDGE} ${1000 + 2 * EDGE} ${1000 + 2 * EDGE}`} className="h-full w-full rounded-[3%] bg-[#4a2817] shadow-2" role="img" data-board={board.name} aria-label={`Snakes and Ladders, ${board.name} board. ${players.map((p, i) => `${p?.name}: square ${s.pos[i]}`).join(", ")}`}>
           {photo ? (
-            <image href="/boards/snakes.webp" x={-EDGE} y={-EDGE} width={1000 + 2 * EDGE} height={1000 + 2 * EDGE} />
+            <image href={`/boards/${sheet}.webp`} x={-EDGE} y={-EDGE} width={1000 + 2 * EDGE} height={1000 + 2 * EDGE} />
           ) : (
             <>
               <g>{cells}</g>

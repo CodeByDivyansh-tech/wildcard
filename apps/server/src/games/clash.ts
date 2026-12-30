@@ -1,16 +1,16 @@
 import { randomInt } from "node:crypto";
 import { Clash, type ClashMatch } from "@toli/shared";
 import type { GameContext, GameController } from "../types";
-import { fmt, inGame } from "./util";
+import { fmt, inGame, nextRound } from "./util";
 
 const BOT_REACTION = { easy: [300, 560], medium: [250, 450], hard: [215, 360] } as const;
 /** Computer players in the "spot it first" rounds: how often they're right, and how long they take. */
 const BOT_SPOT = { easy: [0.6, 2600, 5200], medium: [0.78, 1900, 4000], hard: [0.92, 1300, 2900] } as const;
-const BOT_CLOCK = { easy: 1100, medium: 600, hard: 260 } as const; // how far off five seconds, at most
+const BOT_CLOCK = { easy: 1100, medium: 600, hard: 260 } as const; // how far off, at most
 const rand = () => randomInt(2 ** 32) / 2 ** 32;
 
 /**
- * Quick Clash: three of six mini-challenges. The server builds each puzzle,
+ * Quick Clash: three of ten mini-challenges, harder each time a room plays again. The server builds each puzzle,
  * decides when it starts, checks the answers and times them. A phone may
  * report its own measured time (more accurate on a slow network), but the
  * server only accepts it if it is humanly possible and fits what it saw.
@@ -25,6 +25,7 @@ export class ClashGame implements GameController {
   start() {
     const ids = inGame(this.ctx.data).map((p) => p.id);
     const seen = this.ctx.data.seen;
+    const level = nextRound(this.ctx.data, "clash");
     const modes = Clash.pickModes(rand, new Set([...seen].filter((x) => x.startsWith("clash:")).map((x) => x.slice(6))));
     // After every challenge has been played once, all of them are new again.
     for (const m of modes) seen.add(`clash:${m}`);
@@ -35,6 +36,7 @@ export class ClashGame implements GameController {
       rounds: Clash.ROUNDS,
       modes,
       mode: modes[0],
+      level,
       goAt: 0,
       puzzle: null,
       answer: null,
@@ -50,24 +52,43 @@ export class ClashGame implements GameController {
     this.arm();
   }
 
+  private get level() {
+    return this.m.level ?? 1;
+  }
+
   private arm() {
     const { round, modes } = this.m;
     const mode = modes[round - 1];
-    const { puzzle, answer } = Clash.makePuzzle(mode, rand);
+    const { puzzle, answer } = Clash.makePuzzle(mode, rand, this.level);
     this.answer = answer;
     // The puzzle itself is only sent when the round starts, so nobody can read ahead.
-    Object.assign(this.m, { mode, puzzle: null, answer: null, picks: {}, points: {}, stage: "armed" });
+    Object.assign(this.m, { mode, puzzle: null, answer: null, picks: {}, points: {}, stage: "armed", fake: false });
     for (const id of Object.keys(this.m.times)) this.m.times[id] = null;
     this.ctx.dirty();
     const wait = this.ctx.fast ? 300 : mode === "tap" ? 2200 + Math.random() * 2000 : 2800;
     for (const p of this.ctx.data.players.filter((x) => x.isBot && x.id in this.m.times)) this.bot(p.id, p.botLevel ?? "medium", mode, wait, round);
+    // From the second match on, the light may go orange first. Anyone who taps then was too early.
+    if (mode === "tap" && this.level > 1 && !this.ctx.fast)
+      for (const at of this.level > 2 ? [0.35, 0.68] : [0.55]) {
+        this.fake(round, wait * at, true);
+        this.fake(round, wait * at + 380, false);
+      }
     this.ctx.later(wait, () => {
       if (this.m.round !== round) return;
       this.m.stage = "go";
+      this.m.fake = false;
       this.m.puzzle = puzzle;
       this.goAt = this.m.goAt = this.ctx.now();
       this.ctx.dirty();
-      this.ctx.later(this.ctx.fast ? 900 : Clash.CLASH_MODES[mode].ms, () => this.reveal(round));
+      this.ctx.later(this.ctx.fast ? 900 : Clash.modeInfo(mode, this.level).ms, () => this.reveal(round));
+    });
+  }
+
+  private fake(round: number, at: number, on: boolean) {
+    this.ctx.later(at, () => {
+      if (this.m.round !== round || this.m.stage !== "armed") return;
+      this.m.fake = on;
+      this.ctx.dirty();
     });
   }
 
@@ -77,7 +98,7 @@ export class ClashGame implements GameController {
       if (level === "easy" && Math.random() < 0.1) this.ctx.later(wait * 0.6, () => this.tap(id, round));
       else this.ctx.later(wait + lo + Math.random() * (hi - lo), () => this.tap(id, round));
     } else if (mode === "clock") {
-      const at = this.ctx.fast ? 300 + Math.random() * 300 : 5000 + (Math.random() * 2 - 1) * BOT_CLOCK[level];
+      const at = this.ctx.fast ? 300 + Math.random() * 300 : Clash.clockTarget(this.level) + (Math.random() * 2 - 1) * BOT_CLOCK[level];
       this.ctx.later(wait + at, () => this.tap(id, round));
     } else {
       const [right, lo, hi] = BOT_SPOT[level];
@@ -167,7 +188,7 @@ export class ClashGame implements GameController {
       game: "clash",
       placings: ranked.map((id, i) => ({ playerId: id, place: places[i], detail: `${m.scores[id]} pts${m.bestMs[id] ? ` · best ${m.bestMs[id]} ms` : ""}` })),
       stats: [
-        { label: "Challenges", value: m.modes.map((x) => Clash.CLASH_MODES[x].name).join(", ") },
+        { label: "Challenges", value: m.modes.map((x) => Clash.modeInfo(x, this.level).name).join(", ") },
         ...(fastest ? [{ label: "Fastest tap", value: `${fastest[1]} ms · ${fastName}` }] : []),
         { label: "Match time", value: fmt(this.ctx.now() - m.startedAt) },
       ],

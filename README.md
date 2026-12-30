@@ -4,6 +4,8 @@ Browser party games for friend groups. Make a room, share the 6-character code o
 
 **Arcade:** a game library (`#/games`) that asks how many of you there are, with search and your own saved, favourite and recent games first, a detail page for every game, and five games you can also play alone: **Terrace Dash**, **FreeCell** (with a daily deal), **Memory Match**, **Tile Trio** and **Mini Golf**. In a room or a Game Party they become challenge rounds: everyone plays the same seeded challenge and the server replays each result before ranking it. See `ARCADE_REPORT.md`.
 
+**Every round is different, and harder:** when a room plays a game again it gets another map, board, layout or set of challenges. Tile Trio, Memory Match and FreeCell have levels when you play alone.
+
 **Game Party:** build a playlist of 2–6 games, play them all in one room, and crown a champion. If a game has fewer seats than friends, a different friend rests each time and gets their own average points, so five friends can play Race, Carrom and Ludo together. The last game counts double. See `docs/redesign/PHASE_4_REPORT.md`.
 
 There's no app and no sign-up. A real game server runs every match: dice, turns, race positions and results are decided on the server, never in the browser.
@@ -24,6 +26,7 @@ tests/e2e_kerb_rush.py  Kerb Rush: bumps felt on both phones, reversed circuits,
 tests/e2e_phone_controls.py  Kerb Rush on a phone: turning it sideways, the four buttons and every mix of them, tilt, hold to drive, drag, permission, lesson, menu (touches and sensor are simulated): 16 checks
 tests/e2e_boards.py    Ludo, Snakes & Ladders and Four in a Row boards: pawns on the right squares, falling discs, plain fallback: 5 checks
 tests/e2e_cards.py     Memory Match, Tile Trio and FreeCell: whole games, cards and tiles in their places, the finish, a phone held sideways, plain fallback: 7 checks
+tests/e2e_levels.py    Levels in the solo games, what changes when a room plays again, all ten Quick Clash challenges, the Quiz stage and the Imposter table: 11 checks
 tests/e2e_golf3d.py    Mini Golf in 3D: the three courses, dragging to putt, a whole hole, the flat fallback, ten visits: 6 checks
 tests/e2e_terrace_dash.py  Terrace Dash: swipes, first-run tips, goals, today's run, 3D at four sizes, simple view: 8 checks
 tests/e2e_party.py     Rooms and Game Party: five real browsers finish Kerb Rush, Carrom and Ludo in one party

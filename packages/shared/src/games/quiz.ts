@@ -6,6 +6,7 @@
  */
 
 import type { QuizCategory } from "./quizCategories";
+import { HARD_BANK } from "./quizHard";
 import { MORE } from "./quizMore";
 export { QUIZ_CATEGORIES, type QuizCategory } from "./quizCategories";
 
@@ -15,6 +16,7 @@ export interface Question {
   q: string;
   /** The first option is the correct one here; the server shuffles before asking. */
   a: [string, string, string, string];
+  hard?: boolean;
 }
 
 const Q = (cat: QuizCategory, list: Array<[string, string, string, string, string]>): Question[] =>
@@ -107,6 +109,9 @@ export const QUESTIONS: Question[] = [
   ]),
 ];
 
+/** Twenty harder ones in each category. They come at the end of a quiz, and more often each time a room plays again. */
+export const HARD: Question[] = (Object.keys(HARD_BANK) as QuizCategory[]).flatMap((cat) => HARD_BANK[cat].map(([q, a, b, c, d], i): Question => ({ id: `${cat}-h${i + 1}`, cat, q, a: [a, b, c, d], hard: true })));
+
 export const QUESTION_MS = 15_000;
 export const REVEAL_MS = 4_500;
 
@@ -122,9 +127,19 @@ export function answerPoints(correct: boolean, msTaken: number, limitMs = QUESTI
  * categories mix. Questions this room has already seen (`seen`) come back only
  * when a category has run out of new ones.
  */
-export function pickQuestions(cats: QuizCategory[], n: number, rand: () => number, seen: ReadonlySet<string> = new Set()): Question[] {
+export function pickQuestions(cats: QuizCategory[], n: number, rand: () => number, seen: ReadonlySet<string> = new Set(), round = 0): Question[] {
+  // A room's first quiz ends with a few hard ones; each quiz after that has more of them.
+  const hard = Math.round(n * hardShare(round));
+  if (hard > 0) return [...draw(QUESTIONS, cats, n - hard, rand, seen), ...draw(HARD, mixCats(cats, rand), hard, rand, seen)];
+  return draw(QUESTIONS, cats, n, rand, seen);
+}
+/** How much of a room's first, second … quiz is hard. */
+export const hardShare = (round: number) => (round <= 0 ? 0 : [0.35, 0.5, 0.65][Math.min(3, round) - 1]);
+const mixCats = (cats: QuizCategory[], rand: () => number) => shuffle(cats, rand);
+
+function draw(bank: Question[], cats: QuizCategory[], n: number, rand: () => number, seen: ReadonlySet<string>): Question[] {
   const pools = cats.map((c) => {
-    const all = shuffle(QUESTIONS.filter((q) => q.cat === c), rand);
+    const all = shuffle(bank.filter((q) => q.cat === c), rand);
     // Taken from the end, so new questions go last.
     return [...all.filter((q) => seen.has(q.id)), ...all.filter((q) => !seen.has(q.id))];
   });

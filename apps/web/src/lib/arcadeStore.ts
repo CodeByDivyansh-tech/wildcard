@@ -23,6 +23,8 @@ interface Data {
   recent: Array<{ id: GameId; at: number }>;
   best: Partial<Record<string, Best>>;
   progress: Partial<Record<string, InProgress>>;
+  /** Games with levels: the one you are on, and the furthest you have opened. */
+  levels?: Partial<Record<string, { at: number; open: number }>>;
 }
 
 const KEY = "wildcard.arcade.v1";
@@ -132,6 +134,15 @@ export function saveProgress(key: string, p: InProgress | null) {
 
 export function loadProgress<T>(key: string): (InProgress & { data: T }) | null {
   return (read().progress[key] as InProgress & { data: T }) ?? null;
+}
+
+/** Where someone is in a game with levels. Everyone starts at level 1. */
+export const levelOf = (d: Data, game: string) => d.levels?.[game] ?? { at: 1, open: 1 };
+export const readLevel = (game: string) => levelOf(read(), game);
+/** Go to a level. A level that is reached stays open. */
+export function setLevel(game: string, at: number) {
+  const d = read(), now = levelOf(d, game);
+  write({ ...d, levels: { ...d.levels, [game]: { at, open: Math.max(now.open, at) } } });
 }
 
 /** Today's date on this device, for daily deals. */

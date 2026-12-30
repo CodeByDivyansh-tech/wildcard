@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { Challenge, FreeCell, Golf, Memory, Runner, Tiles, type ChallengeMatch, type RoomState } from "@toli/shared";
 import type { GameContext, GameController, SPlayer } from "../types";
-import { fmt, inGame } from "./util";
+import { fmt, inGame, nextRound } from "./util";
 
 type Game = Challenge.ChallengeGame;
 type Level = "easy" | "medium" | "hard";
@@ -30,7 +30,14 @@ export class ChallengeGameController implements GameController {
   start() {
     const ids = inGame(this.ctx.data).map((p) => p.id);
     const seed = randomInt(1, 2 ** 31);
-    this.spec = Challenge.makeSpec(this.game, seed, this.ctx.fast);
+    const { seen } = this.ctx.data;
+    const had = new Set(Golf.HOLES.map((_, i) => i).filter((i) => seen.has(`hole:${i}`)));
+    this.spec = Challenge.makeSpec(this.game, seed, this.ctx.fast, nextRound(this.ctx.data, this.game), had);
+    if (this.game === "golf") {
+      // Once all eighteen have been played, all of them are new again.
+      if (had.size + 3 > Golf.HOLES.length) for (const i of had) seen.delete(`hole:${i}`);
+      for (const i of this.spec.holes ?? []) seen.add(`hole:${i}`);
+    }
     const now = this.ctx.now();
     this.m = {
       kind: "challenge",
@@ -41,7 +48,7 @@ export class ChallengeGameController implements GameController {
       deadline: now + this.spec.limitMs,
       players: Object.fromEntries(ids.map((id) => [id, { status: "playing" as const }])),
     };
-    if (this.game === "memory") for (const id of ids) this.mem[id] = Memory.createMemory(seed, this.spec.pairs);
+    if (this.game === "memory") for (const id of ids) this.mem[id] = Memory.createMemory(seed, this.spec.pairs, this.spec.swapEvery);
     this.ctx.data.match = this.m;
     this.ctx.dirty();
     for (const p of this.ctx.data.players.filter((x) => x.isBot && ids.includes(x.id))) this.playBot(p);
@@ -67,15 +74,15 @@ export class ChallengeGameController implements GameController {
         break;
       }
       case "freecell": {
-        const moves = FreeCell.botPlay(spec.seed, level);
+        const moves = FreeCell.botPlay(spec.seed, level, Math.random, spec.cells);
         ms = Math.min(spec.limitMs - 1000, moves.length * ({ easy: 3200, medium: 2400, hard: 1700 }[level] + randomInt(0, 600)));
-        v = Challenge.verify(spec, { game: "freecell", moves }, ms);
+        v = Challenge.verify(spec, { game: "freecell", moves, cells: spec.cells }, ms);
         break;
       }
       case "tiles": {
-        const picks = Tiles.botTiles(spec.seed, spec.kinds ?? 15, level);
+        const picks = Tiles.botTiles(spec.seed, spec.kinds ?? 15, level, Math.random, spec.level);
         ms = Math.min(spec.limitMs - 1000, picks.length * ({ easy: 2600, medium: 1900, hard: 1400 }[level] + randomInt(0, 400)));
-        v = Challenge.verify(spec, { game: "tiles", picks }, ms);
+        v = Challenge.verify(spec, { game: "tiles", picks, level: spec.level }, ms);
         break;
       }
       case "golf": {
@@ -86,7 +93,7 @@ export class ChallengeGameController implements GameController {
         break;
       }
       case "memory": {
-        const flips = Memory.botMemory(spec.seed, spec.pairs ?? 10, level);
+        const flips = Memory.botMemory(spec.seed, spec.pairs ?? 10, level, Math.random, spec.swapEvery);
         ms = Math.min(spec.limitMs - 1000, flips * ({ easy: 1500, medium: 1100, hard: 850 }[level] + randomInt(0, 300)));
         v = { ok: true, key: [1, spec.pairs ?? 10, -Math.round(ms), -flips], display: `All pairs in ${fmt(ms)} · ${flips} flips`, finished: true };
         break;
@@ -167,6 +174,7 @@ export class ChallengeGameController implements GameController {
       open: s.open,
       flips: s.flips,
       pairs: s.pairs,
+      swap: s.swap ?? null,
     };
   }
 
@@ -211,6 +219,7 @@ export class ChallengeGameController implements GameController {
       }),
       stats: [
         { label: "Challenge", value: Challenge.CHALLENGE_GOAL[this.game].split(".")[0] },
+        ...(Challenge.roundNote(this.spec) ? [{ label: "This time", value: Challenge.roundNote(this.spec)! }] : []),
         { label: "Best", value: `${name(ranked[0])} · ${this.m.players[ranked[0]]?.display ?? "—"}` },
         { label: "Results verified", value: `${ids.filter((id) => this.m.players[id].status === "done").length} of ${ids.length}` },
         { label: "Time limit", value: fmt(this.spec.limitMs) },

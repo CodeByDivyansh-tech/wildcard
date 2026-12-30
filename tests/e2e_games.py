@@ -119,14 +119,35 @@ with sync_playwright() as p:
       }
       if (!opts.length || opts[0].disabled) return null;
       let want;
-      if (mode === 'ink') want = { 'rgb(255, 107, 94)': 'Red', 'rgb(90, 169, 255)': 'Blue', 'rgb(255, 216, 77)': 'Yellow', 'rgb(255, 255, 255)': 'White' }[getComputedStyle(text).color];
-      if (mode === 'sum') { const [a, op, b] = text.innerText.split(' '); want = String(op === '+' ? +a + +b : op === '×' ? a * b : a - b); }
+      const ask = document.querySelector('[data-testid=clash-ask]');
+      if (mode === 'ink' && ask && /WORD/.test(ask.innerText)) want = text.innerText.trim();
+      else if (mode === 'ink') want = { 'rgb(255, 107, 94)': 'Red', 'rgb(90, 169, 255)': 'Blue', 'rgb(255, 216, 77)': 'Yellow', 'rgb(255, 255, 255)': 'White' }[getComputedStyle(text).color];
+      if (mode === 'sum') { const t = text.innerText.trim(); if (!/^[0-9 +×−]+$/.test(t)) return 'NO SUM ' + t; want = String(eval(t.replace(/×/g, '*').replace(/−/g, '-'))); }
+      if (mode === 'next') {
+        const n = text.innerText.trim().split(/ +/).slice(0, -1).map(Number), d = n.slice(1).map((x, i) => x - n[i]), last = n[n.length - 1];
+        // The same step, a step that grows by one, the double, or the last two added up.
+        if (d.every((x) => x === d[0])) want = last + d[0];
+        else if (n.slice(1).every((x, i) => x === n[i] * 2)) want = last * 2;
+        else if (d.slice(1).every((x, i) => x === d[i] + 1)) want = last + d[d.length - 1] + 1;
+        else if (n.slice(2).every((x, i) => x === n[i] + n[i + 1])) want = last + n[n.length - 2];
+        want = String(want);
+      }
+      if (mode === 'word') { const key = (w) => [...w.replace(/\\s/g, '')].sort().join(''); const o = opts.find((x) => key(x.innerText) === key(text.innerText)); if (!o) return 'NO WORD ' + text.innerText; hit(o); return mode; }
+      if (mode === 'flip') {
+        const a = document.querySelector('[data-testid=clash-arrow]'), way = a.dataset.opposite === '1' ? { left: 'Right', right: 'Left', up: 'Down', down: 'Up' } : { left: 'Left', right: 'Right', up: 'Up', down: 'Down' };
+        hit(opts.find((x) => x.getAttribute('aria-label') === way[a.dataset.arrow])); return mode;
+      }
+      if (mode === 'gone') {
+        const seen = (id) => [...document.querySelectorAll(`[data-testid=${id}] [role=img]`)].map((x) => x.getAttribute('aria-label'));
+        const before = seen('clash-before'); if (before.length) { window.__before = before; return null; }
+        const left = window.__before.find((x) => !seen('clash-after').includes(x)); hit(opts.find((x) => x.getAttribute('aria-label') === left)); return mode;
+      }
       if (mode === 'count') { const d = document.querySelectorAll('[aria-label="Dots to count"] g').length; if (!d) return null; want = String(d); }
       const o = opts.find((x) => x.innerText.trim() === want); if (!o) return 'NO ANSWER for ' + mode + ' ' + want;
       hit(o); return mode;
     }"""
 
-    @check("G1. Quick Clash: all six challenges over two matches; answers read off the screen are right and score")
+    @check("G1. Quick Clash: six different challenges over two matches, the second match harder; answers read off the screen are right and score")
     def g1():
         h, g = two("clash", base=NORMAL)  # real timers: the way people play it
         start(h)
@@ -138,7 +159,7 @@ with sync_playwright() as p:
                 played.append(mode)
                 if match == 0 and r == 0:
                     g.set_viewport_size({"width": 844, "height": 390})
-                if mode in ("ink", "sum", "count", "odd"):
+                if mode in ("ink", "sum", "count", "odd", "next", "gone", "flip", "word"):
                     g.wait_for_selector("[data-clash-option], [data-cell]", timeout=9000)
                 fits = g.evaluate("() => { const s = document.querySelector('[data-testid=game-stage]'); return [s.scrollHeight, s.clientHeight, document.documentElement.scrollWidth, innerWidth]; }")
                 assert fits[0] <= fits[1] + 1 and fits[2] <= fits[3] + 1, (mode, "phone sideways", fits)
@@ -147,7 +168,7 @@ with sync_playwright() as p:
                 g.screenshot(path=f"{args.shots}/g1-{mode}-sideways.png")
                 end = time.time() + 14
                 if mode == "clock":
-                    h.wait_for_selector("[data-testid=clash-stop]", timeout=9000); h.wait_for_timeout(4600); h.click("[data-testid=clash-stop]")
+                    h.wait_for_selector("[data-testid=clash-stop]", timeout=9000); h.wait_for_timeout(int(h.inner_text("[data-testid=clash-stop]").split("Tap at ")[1].split(" ")[0]) * 1000 - 400); h.click("[data-testid=clash-stop]")
                 else:
                     did = None
                     while time.time() < end and not did:

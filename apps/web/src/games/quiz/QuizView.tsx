@@ -7,6 +7,7 @@ import { useSettings } from "../../lib/settings";
 import { sfx } from "../../lib/sound";
 import { useRoomClient, useServerNow } from "../../room/RoomProvider";
 import type { QuizMatch, RoomState } from "../../room/types";
+import { Beams, curtain, ReadyLamps, TOPIC_DYE, TopicArt } from "../../design/stage";
 import { TimeBar, secondsLeft } from "../common";
 
 /** Each answer's tile colour, with the text colour made to be read on it (both themes). */
@@ -85,27 +86,36 @@ export function QuizView({
     }))
     .sort((a, b) => b.score - a.score);
   const left = secondsLeft(match.deadline, now);
+  const streak = match.streaks?.[me.id] ?? 0, top = Math.max(1, ...Object.values(match.scores));
 
   if (match.index < 0)
     return (
-      <div className="grid flex-1 place-items-center p-10 text-center">
-        <p className="font-display text-2xl font-extrabold">Get ready…</p>
+      <div className="flex min-h-0 flex-1 p-3">
+        <div className="relative grid flex-1 place-items-center overflow-hidden rounded-[26px] p-6 text-center text-[#f8f5ec]" style={curtain("#a02a44")}>
+          <Beams />
+          <div className="relative flex flex-col items-center gap-5">
+            <p className="anim-slam font-display text-5xl font-extrabold">Quiz Battle</p>
+            <p className="text-lg font-semibold">{match.total} questions, easy to hard</p>
+            <ReadyLamps />
+          </div>
+        </div>
       </div>
     );
 
   return (
     <div
-      className="grid w-full grid-cols-1 gap-4 px-3 py-4 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:py-2 md:px-5 [@media(min-width:768px)_and_(min-height:601px)]:grid-cols-[minmax(0,1fr)_290px]"
+      className="grid min-h-0 w-full flex-1 grid-cols-1 gap-4 px-3 py-4 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:py-2 md:px-5 [@media(min-width:768px)_and_(min-height:601px)]:grid-cols-[minmax(0,1fr)_290px]"
       data-testid="quiz-view"
     >
-      <div className="flex flex-col gap-4 [@media(max-height:700px)]:gap-2">
+      <div className="flex min-h-0 flex-col gap-4 [@media(max-height:700px)]:gap-2">
         {/* Phones and short screens: scores as one compact row, so the question and answers fit without scrolling. */}
         <ol
-          className="flex gap-1.5 overflow-x-auto [@media(min-width:768px)_and_(min-height:601px)]:hidden"
+          className="flex shrink-0 gap-1.5 overflow-x-auto [@media(min-width:768px)_and_(min-height:601px)]:hidden"
           aria-label="Scores"
           data-testid="quiz-score-strip"
         >
-          {ranked.map(({ p, id, score }) =>
+          {/* You first: with many players the rest is a swipe away. */}
+          {[...ranked.filter((r) => r.p?.isYou), ...ranked.filter((r) => !r.p?.isYou)].map(({ p, id, score }) =>
             p ? (
               <li
                 key={id}
@@ -133,31 +143,43 @@ export function QuizView({
             ) : null,
           )}
         </ol>
-        <div className="flex items-center justify-between gap-3">
-          <span className="rounded-full bg-rani-soft px-3 py-1 text-sm font-bold text-rani-text">
-            {Quiz.QUIZ_CATEGORIES[match.question.cat]}
-          </span>
-          <span className="font-display tabular text-sm font-bold text-ink-3">
-            {match.double ? <span className="rounded-full bg-marigold px-3 py-1 text-marigold-ink" data-testid="quiz-double">Last question: double points</span> : `Question ${match.index + 1} of ${match.total}`}
-          </span>
-        </div>
+        {/* The stage: a curtain in the colour of the category, its picture, and the question in the light. */}
         <section
-          className="rounded-[26px] border-2 border-line bg-surface p-5 shadow-1 sm:p-7 [@media(max-height:700px)]:rounded-[20px] [@media(max-height:700px)]:p-3.5"
+          className="relative flex flex-1 shrink-0 flex-col overflow-hidden rounded-[26px] p-4 text-[#f8f5ec] shadow-2 [container-type:inline-size] sm:p-6 [@media(max-height:700px)]:rounded-[20px] [@media(max-height:700px)]:p-3 [@media(orientation:landscape)_and_(max-height:480px)]:min-h-[112px]"
+          style={curtain(TOPIC_DYE[match.question.cat])}
           aria-live="polite"
         >
-          <h2
-            className="font-display text-[22px] leading-snug font-bold sm:text-[28px] [@media(max-height:700px)]:text-[19px]"
-            data-testid="quiz-question"
-          >
-            {match.question.q}
-          </h2>
-          <div className="mt-4 flex items-center gap-3 [@media(max-height:700px)]:mt-2">
+          <Beams />
+          <div className="relative flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate rounded-full bg-[#f8f5ec] px-3 py-1 text-sm font-extrabold text-[#242824]">{Quiz.QUIZ_CATEGORIES[match.question.cat]}</span>
+              {match.question.hard && (
+                <span className="flex shrink-0 items-center gap-1 rounded-full bg-black/45 px-2.5 py-1 text-xs font-extrabold text-[#ffd766]" data-testid="quiz-hard">
+                  <Icon name="bolt" size={13} /> Hard
+                </span>
+              )}
+            </span>
+            <span className="font-display tabular shrink-0 text-sm font-bold">
+              {match.double ? <span className="rounded-full bg-marigold px-3 py-1 text-marigold-ink" data-testid="quiz-double">Last question: double points</span> : `Question ${match.index + 1} of ${match.total}`}
+            </span>
+          </div>
+          <div key={match.index} className="relative flex flex-1 flex-col items-center justify-center gap-3 py-3 text-center [@media(max-height:700px)]:py-1.5">
+            <TopicArt cat={match.question.cat} className="anim-slam hidden w-[min(32cqw,17vh,160px)] shrink-0 [@media(min-height:820px)]:block [@media(min-width:768px)_and_(min-height:680px)]:block" />
+            <h2
+              className="anim-rise font-display max-w-2xl text-[24px] leading-snug font-bold text-balance [text-shadow:0_2px_6px_rgb(0_0_0/.55)] sm:text-[30px] [@media(max-height:700px)]:text-[19px]"
+              data-testid="quiz-question"
+            >
+              {match.question.q}
+            </h2>
+          </div>
+          <div className="relative flex h-7 shrink-0 items-center gap-3">
             {ask ? (
               <TimeBar
                 deadline={match.deadline}
                 now={now}
                 total={Quiz.QUESTION_MS}
-                tone="rani"
+                tone="marigold"
+                className="!bg-black/40"
               />
             ) : (
               <div className="h-2 flex-1" />
@@ -165,15 +187,28 @@ export function QuizView({
             <span
               className={cn(
                 "font-display tabular w-10 text-right text-lg font-extrabold",
-                left <= 5 && ask && "text-marigold-text",
+                left <= 5 && ask && "text-[#ffd766]",
               )}
             >
               {ask ? `${left}s` : ""}
             </span>
           </div>
+          {/* Right or wrong: told over the whole stage, for as long as the answer shows. */}
+          {match.stage === "reveal" && playing && match.picks?.[me.id] && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-2 [@media(max-height:700px)]:bottom-1.5" aria-hidden data-testid="quiz-verdict">
+              {(match.picks[me.id].points ?? 0) > 0 ? (
+                <>
+                  <span className="anim-slam rounded-full bg-[#23804a] px-4 py-1.5 text-lg font-extrabold text-white shadow-2">+{match.picks[me.id].points}</span>
+                  {streak >= 2 && <span className="anim-slam rounded-full bg-[#ffd766] px-3 py-1.5 text-lg font-extrabold text-[#242824] shadow-2" style={{ animationDelay: "160ms" }}>{streak} in a row!</span>}
+                </>
+              ) : (
+                <span className="anim-slam rounded-full bg-[#b32c26] px-4 py-1.5 text-lg font-extrabold text-white shadow-2">{match.picks[me.id].choice === null ? "Too late" : "Wrong"}</span>
+              )}
+            </div>
+          )}
         </section>
         <div
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 [@media(max-height:600px)]:gap-2 [@media(orientation:portrait)_and_(max-height:700px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:480px)]:grid-cols-4 [@media(orientation:landscape)_and_(max-height:480px)]:gap-2"
+          className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 [@media(max-height:600px)]:gap-2 [@media(orientation:portrait)_and_(max-height:700px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:480px)]:grid-cols-4 [@media(orientation:landscape)_and_(max-height:480px)]:gap-2"
           role="group"
           aria-label="Answers"
         >
@@ -196,12 +231,12 @@ export function QuizView({
                   "press relative flex min-h-[72px] items-center gap-3 rounded-[18px] border-[3px] bg-surface p-3 text-left text-[17px] font-bold [@media(max-height:700px)]:min-h-[56px] [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-2 [@media(max-height:700px)]:text-[15px] [@media(max-height:700px)]:leading-tight transition-[opacity,border-color] disabled:cursor-default",
                   reveal
                     ? isRight
-                      ? "border-success bg-success-soft"
+                      ? "anim-pair border-success bg-success-soft"
                       : isMine
-                        ? "border-danger opacity-90"
+                        ? "anim-no border-danger opacity-90"
                         : "border-line opacity-60"
                     : isMine
-                      ? "border-ink"
+                      ? "translate-y-[3px] border-ink bg-surface-2"
                       : "border-line enabled:hover:border-line-strong",
                   ask && answered && !isMine && "opacity-50",
                 )}
@@ -217,6 +252,11 @@ export function QuizView({
                   {LETTERS[i]}
                 </span>
                 <span className="flex-1">{opt}</span>
+                {ask && isMine && (
+                  <span className="anim-slam flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-xs font-extrabold text-bg" aria-hidden>
+                    <Icon name="lock" size={12} /> LOCKED
+                  </span>
+                )}
                 {reveal && isRight && (
                   <Icon name="check" size={24} className="text-success" />
                 )}
@@ -246,7 +286,7 @@ export function QuizView({
           })}
         </div>
         <p
-          className="text-center text-sm font-semibold text-ink-2"
+          className="shrink-0 text-center text-sm font-semibold text-ink-2"
           aria-live="polite"
           data-testid="quiz-status"
         >
@@ -273,16 +313,20 @@ export function QuizView({
               <li
                 key={id}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-[14px] border-2 bg-surface px-2.5 py-2",
+                  "relative flex items-center gap-2.5 overflow-hidden rounded-[14px] border-2 bg-surface px-2.5 py-2",
                   p.isYou ? "border-accent" : "border-transparent",
                 )}
               >
+                <span className="absolute inset-x-0 bottom-0 h-1" aria-hidden>
+                  <span className="block h-full transition-[width] duration-700" style={{ width: `${(score / top) * 100}%`, background: `var(--p${p.color})` }} />
+                </span>
                 <span className="font-display w-5 text-center font-extrabold text-ink-3">
                   {i + 1}
                 </span>
                 <Avatar face={p.face} color={p.color} size={30} />
                 <span className="min-w-0 flex-1 truncate text-sm font-bold">
                   {p.isYou ? "You" : p.name}
+                  {(match.streaks?.[id] ?? 0) >= 2 && <span className="ml-1.5 text-xs font-extrabold text-marigold-text">{match.streaks![id]} in a row</span>}
                 </span>
                 {ask && match.answered.includes(id) && (
                   <Icon

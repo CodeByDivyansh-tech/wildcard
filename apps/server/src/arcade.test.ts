@@ -112,8 +112,8 @@ function playOut(seats: Seat[], level: "easy" | "hard" = "hard") {
         if (m.players[me]?.status !== "playing" || sent.has(key)) continue;
         const spec = m.spec;
         if (m.game === "runner") s.room.send("challenge.submit", { sub: { game: "runner", inputs: Runner.botRun(spec.seed, level, spec.maxTicks).inputs } });
-        else if (m.game === "freecell") s.room.send("challenge.submit", { sub: { game: "freecell", moves: FreeCell.botPlay(spec.seed, level) } });
-        else if (m.game === "tiles") s.room.send("challenge.submit", { sub: { game: "tiles", picks: Tiles.botTiles(spec.seed, spec.kinds!, level) } });
+        else if (m.game === "freecell") s.room.send("challenge.submit", { sub: { game: "freecell", moves: FreeCell.botPlay(spec.seed, level, Math.random, spec.cells), cells: spec.cells } });
+        else if (m.game === "tiles") s.room.send("challenge.submit", { sub: { game: "tiles", picks: Tiles.botTiles(spec.seed, spec.kinds!, level, Math.random, spec.level), level: spec.level } });
         else if (m.game === "golf") s.room.send("challenge.submit", { sub: { game: "golf", shots: Golf.botGolf(spec.holes!, level).shots } });
         else if (m.game === "memory") {
           const sec = st.secret as Extract<RoomState["secret"], { game: "memory" }>;

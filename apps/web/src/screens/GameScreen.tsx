@@ -109,7 +109,8 @@ export function GameScreen({ room }: { room: RoomState }) {
         ) : (
           <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 px-3 py-3">
             <p className="text-center text-sm font-semibold text-ink-2" data-testid="clash-mode" data-mode={match.mode}>
-              {Clash.CLASH_MODES[match.mode].name}, {match.round} of {match.rounds}
+              {Clash.modeInfo(match.mode, match.level).name}, {match.round} of {match.rounds}
+              {(match.level ?? 1) > 1 && <span className="text-marigold-text"> · Level {Math.min(3, match.level!)}</span>}
             </p>
             <ClashPad
               match={match}

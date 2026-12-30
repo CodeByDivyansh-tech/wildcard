@@ -3,6 +3,7 @@ import {
   CHALLENGE_GOAL,
   INTEGRITY,
   INTEGRITY_TEXT,
+  roundNote,
   type Submission,
 } from "@toli/shared/games/challenge";
 import type { ChallengeMatch } from "@toli/shared";
@@ -124,9 +125,11 @@ export function ChallengeView({
               )}
             >
               <b className="text-ink">
-                {INTEGRITY[match.game] === "casual"
-                  ? "Casual challenge."
-                  : "Challenge round."}
+                {roundNote(match.spec)
+                  ? `${roundNote(match.spec)}.`
+                  : INTEGRITY[match.game] === "casual"
+                    ? "Casual challenge."
+                    : "Challenge round."}
               </b>{" "}
               {CHALLENGE_GOAL[match.game]}
               {open && explain && (
@@ -211,6 +214,8 @@ export function ChallengeView({
                   cards={sec.cards}
                   matched={sec.matched}
                   open={sec.open}
+                  swap={sec.swap}
+                  flips={sec.flips}
                   onFlip={(i) => client.send("challenge.flip", { i })}
                 />
               </div>

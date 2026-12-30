@@ -147,6 +147,87 @@ export const IMPOSTER_WORDS: Record<string, WordEntry[]> = {
     { word: "Torch", clues: ["Dark", "Beam", "Battery", "Power"] },
     { word: "Harmonium", clues: ["Keys", "Bellows", "Bhajan", "Music"] },
   ],
+  Jobs: [
+    { word: "Doctor", clues: ["Patient", "Clinic", "Prescription", "White coat"] },
+    { word: "Teacher", clues: ["Classroom", "Marks", "Chalk", "Lesson"] },
+    { word: "Pilot", clues: ["Sky", "Cockpit", "Cap", "Landing"] },
+    { word: "Chef", clues: ["Kitchen", "Apron", "Taste", "Recipe"] },
+    { word: "Farmer", clues: ["Field", "Rain", "Harvest", "Early"] },
+    { word: "Tailor", clues: ["Needle", "Measure", "Cloth", "Stitch"] },
+    { word: "Carpenter", clues: ["Wood", "Hammer", "Nails", "Table"] },
+    { word: "Electrician", clues: ["Wires", "Switch", "Shock", "Fuse"] },
+    { word: "Journalist", clues: ["Questions", "Deadline", "Story", "Mic"] },
+    { word: "Astronaut", clues: ["Float", "Helmet", "Rocket", "Training"] },
+    { word: "Detective", clues: ["Case", "Follow", "Magnifier", "Secret"] },
+    { word: "Referee", clues: ["Whistle", "Card", "Fair", "Rules"] },
+    { word: "Photographer", clues: ["Light", "Lens", "Smile", "Wedding"] },
+    { word: "Delivery rider", clues: ["Bag", "Address", "Traffic", "Doorbell"] },
+    { word: "Bus conductor", clues: ["Tickets", "Change", "Shout", "Crowd"] },
+    { word: "Magician", clues: ["Trick", "Hat", "Cards", "Vanish"] },
+    { word: "Dentist", clues: ["Chair", "Pain", "Bright", "Drill"] },
+    { word: "Firefighter", clues: ["Ladder", "Brave", "Hose", "Alarm"] },
+    { word: "Gardener", clues: ["Water", "Soil", "Scissors", "Green"] },
+    { word: "Lifeguard", clues: ["Pool", "Whistle", "Chair", "Rescue"] },
+    { word: "Plumber", clues: ["Pipe", "Leak", "Wrench", "Tap"] },
+    { word: "Postman", clues: ["Letters", "Cycle", "Doorstep", "Stamp"] },
+    { word: "Security guard", clues: ["Gate", "Night", "Register", "Torch"] },
+    { word: "Singer", clues: ["Mic", "Stage", "Voice", "Practice"] },
+    { word: "Scientist", clues: ["Lab", "Experiment", "Coat", "Discovery"] },
+  ],
+  "Special days": [
+    { word: "Diwali", clues: ["Lamps", "Sweets", "Rangoli", "Loud"] },
+    { word: "Holi", clues: ["Colours", "Water", "Messy", "March"] },
+    { word: "Birthday", clues: ["Cake", "Candles", "Age", "Gifts"] },
+    { word: "Wedding", clues: ["Rings", "Guests", "Dance", "Photos"] },
+    { word: "New Year", clues: ["Midnight", "Resolution", "Countdown", "Party"] },
+    { word: "Independence Day", clues: ["Flag", "August", "Speech", "Parade"] },
+    { word: "Raksha Bandhan", clues: ["Thread", "Brother", "Wrist", "Promise"] },
+    { word: "Eid", clues: ["Moon", "Feast", "New clothes", "Hug"] },
+    { word: "Christmas", clues: ["Tree", "Star", "December", "Carols"] },
+    { word: "Exam day", clues: ["Nervous", "Pen", "Silence", "Hall ticket"] },
+    { word: "Results day", clues: ["Marks", "Refresh", "Relief", "Phone calls"] },
+    { word: "First day of college", clues: ["Lost", "New faces", "Hostel", "Seniors"] },
+    { word: "Match day", clues: ["Jersey", "Crowd", "Toss", "Cheer"] },
+    { word: "Farewell", clues: ["Goodbye", "Speech", "Tears", "Saree"] },
+    { word: "Monday", clues: ["Start", "Tired", "Alarm", "Office"] },
+    { word: "Picnic", clues: ["Basket", "Mat", "Grass", "Sandwich"] },
+    { word: "Road trip", clues: ["Playlist", "Highway", "Snacks", "Window"] },
+    { word: "Moving house", clues: ["Boxes", "Tape", "Truck", "Keys"] },
+    { word: "School trip", clues: ["Bus", "Line", "Permission", "Friends"] },
+    { word: "Sports day", clues: ["Race", "Medal", "House", "Sack"] },
+    { word: "Anniversary", clues: ["Couple", "Years", "Dinner", "Flowers"] },
+    { word: "Sankranti", clues: ["Kites", "Sesame", "Harvest", "January"] },
+    { word: "Durga Puja", clues: ["Pandal", "Kolkata", "Drums", "Idol"] },
+    { word: "Interview", clues: ["Shirt", "Nervous", "Questions", "Handshake"] },
+    { word: "Haircut", clues: ["Shorter", "Mirror", "Regret", "Chair"] },
+  ],
+  "Hard ones": [
+    { word: "Gravity", clues: ["Down", "Apple", "Heavy", "Invisible"] },
+    { word: "Shadow", clues: ["Follows", "Dark", "Sun", "Shape"] },
+    { word: "Echo", clues: ["Repeat", "Valley", "Again", "Shout"] },
+    { word: "Password", clues: ["Forget", "Eight", "Strong", "Reset"] },
+    { word: "Wi-Fi", clues: ["Signal", "Router", "Slow", "Share"] },
+    { word: "Memory", clues: ["Old", "Forget", "Photo", "Storage"] },
+    { word: "Traffic jam", clues: ["Horn", "Waiting", "Late", "Red"] },
+    { word: "Sleep", clues: ["Eyes", "Night", "Dream", "Eight"] },
+    { word: "Rumour", clues: ["Whisper", "Spread", "Maybe", "Heard"] },
+    { word: "Homework", clues: ["Copy", "Tomorrow", "Notebook", "Excuse"] },
+    { word: "Discount", clues: ["Percent", "Hurry", "Festival", "Less"] },
+    { word: "Silence", clues: ["Quiet", "Library", "Awkward", "Nothing"] },
+    { word: "Luck", clues: ["Dice", "Chance", "Charm", "Fingers"] },
+    { word: "Deadline", clues: ["Rush", "Clock", "Submit", "Night"] },
+    { word: "Rainbow", clues: ["After", "Arc", "Seven", "Sky"] },
+    { word: "Yawn", clues: ["Contagious", "Tired", "Mouth", "Boring"] },
+    { word: "Selfie", clues: ["Arm", "Smile", "Front", "Filter"] },
+    { word: "Queue", clues: ["Stand", "Line", "Patience", "Token"] },
+    { word: "Hiccup", clues: ["Water", "Sudden", "Sound", "Annoying"] },
+    { word: "Fog", clues: ["Winter", "Blurry", "Slow", "White"] },
+    { word: "Promise", clues: ["Keep", "Break", "Pinky", "Trust"] },
+    { word: "Hunger", clues: ["Stomach", "Growl", "Before", "Angry"] },
+    { word: "Autocorrect", clues: ["Typing", "Wrong", "Keyboard", "Embarrassing"] },
+    { word: "Boredom", clues: ["Nothing", "Scroll", "Slow", "Sunday"] },
+    { word: "Secret", clues: ["Tell", "Hide", "Between", "Shh"] },
+  ],
 };
 
 /** Vague clues a computer imposter might try, per category. */
@@ -156,12 +237,23 @@ export const BLUFFS: Record<string, string[]> = {
   Sports: ["Team", "Score", "Win", "Player", "Fun"],
   Animals: ["Wild", "Big", "Zoo", "Nature", "Fast"],
   Things: ["Home", "Useful", "Daily", "Small", "Everyone"],
+  Jobs: ["Work", "Busy", "Skill", "Uniform", "Important"],
+  "Special days": ["Family", "Fun", "Once", "Special", "Food"],
+  "Hard ones": ["Common", "Everyone", "Life", "Sometimes", "Feeling"],
 };
 
 export const CLUE_MS = 40_000;
 export const DISCUSS_MS = 40_000;
 export const VOTE_MS = 30_000;
 export const MAX_ROUNDS = 3;
+
+/** Which category next: all of them once before one comes back, and the hard ones not in a room's first game. */
+export function nextCategory(seen: ReadonlySet<string>, round: number, rand: () => number): string {
+  const all = Object.keys(IMPOSTER_WORDS), first = (c: string) => round > 1 || c !== "Hard ones";
+  const fresh = all.filter((c) => !seen.has(`cat:${c}`) && first(c));
+  const list = fresh.length ? fresh : all;
+  return list[Math.floor(rand() * list.length)];
+}
 
 /** Clean a clue: letters, digits, spaces and a few marks, max 20 characters, trimmed. */
 export function cleanClue(raw: unknown): string | null {

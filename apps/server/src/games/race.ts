@@ -79,6 +79,8 @@ export class RaceGame implements GameController {
       track = left[Math.floor(Math.random() * left.length)];
     }
     seen.add(`track:${track}`);
+    // A map the host picked is for this race. The next one goes somewhere else, unless the host picks again.
+    this.ctx.data.settings.raceTrack = "random";
     this.ctx.data.lastTrack = track;
     this.track = Race.TRACKS[track];
     racers.forEach((id, i) => {

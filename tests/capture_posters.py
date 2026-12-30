@@ -155,7 +155,7 @@ with sync_playwright() as p:
         pg.context.close()
 
     # ---- room games against computer players
-    ROOM = {"ludo": (3, 9000), "race": (5, 0), "carrom": (1, 9000), "snakes": (3, 1500), "quiz": (3, 7000), "imposter": (3, 4200), "clash": (3, 2600)}
+    ROOM = {"ludo": (3, 9000), "race": (5, 0), "carrom": (1, 9000), "snakes": (3, 1500), "quiz": (3, 0), "imposter": (5, 0), "clash": (3, 0)}
     for gid, (bots, wait) in ROOM.items():
         if not want(gid):
             continue
@@ -202,6 +202,35 @@ with sync_playwright() as p:
                 pg.wait_for_timeout(120)
             pg.add_style_tag(content="[data-testid=ludo-board-fit] ~ *, [role=status], [role=dialog], [class*=toast] { visibility: hidden !important }")
             pg.wait_for_timeout(700)
+        if gid == "imposter":
+            # Clues on the table, everybody round it.
+            pg.wait_for_selector("[data-testid=clue-input]", timeout=20000)
+            pg.fill("[data-testid=clue-input]", "Yummy")
+            pg.click("[data-testid=clue-send]")
+            pg.wait_for_selector("[data-testid=imposter-next]", timeout=60000)
+            pg.set_viewport_size({"width": 440, "height": 900})
+            pg.wait_for_timeout(1500)
+            save(pg.locator("[data-testid=imposter-players]").locator("xpath=..").screenshot(), gid, focus=(0.5, 0.5))
+            pg.context.close()
+            continue
+        if gid == "quiz":
+            pg.set_viewport_size({"width": 470, "height": 860})
+            pg.wait_for_selector("[data-topic]", timeout=20000)
+            pg.wait_for_timeout(700)
+            save(pg.locator("[data-testid=quiz-view]").screenshot(), gid, focus=(0.5, 0.5))
+            pg.context.close()
+            continue
+        if gid == "clash":
+            # Play until the buzzer comes up, and take it when it is green.
+            until = time.time() + 240
+            while time.time() < until and not pg.locator("[data-light=green]").count():
+                if pg.locator("[data-testid=rematch]").locator("visible=true").count():
+                    pg.locator("[data-testid=rematch]").locator("visible=true").first.click()
+                pg.wait_for_timeout(40)
+            pg.wait_for_timeout(200)
+            save(pg.locator("[data-light]").screenshot(), gid, focus=(0.5, 0.42))
+            pg.context.close()
+            continue
         target = {"ludo": "[data-testid=ludo-board-fit] svg[role=img]", "carrom": "[data-testid=carrom-fit]", "snakes": "[data-testid=snakes-fit] svg[role=img]", "race": "[data-testid=game-stage] canvas"}.get(gid, "[data-testid=game-stage]")
         focus = {"race": (0.5, 0.75), "ludo": (0.5, 0.45), "quiz": (0.5, 0.2), "imposter": (0.5, 0.15)}.get(gid, (0.5, 0.5))
         save(pg.locator(target).screenshot(), gid, focus=focus)

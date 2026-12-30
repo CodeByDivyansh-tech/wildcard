@@ -15,8 +15,8 @@ const finite = z.number().finite();
 /** Challenge results: bounded so a huge message can't tie up the server. */
 const submission = z.discriminatedUnion("game", [
   z.object({ game: z.literal("runner"), inputs: z.array(z.object({ t: z.number().int().min(0).max(60 * 200), a: z.enum(["L", "R", "J", "S"]) })).max(4000), rules: z.number().int().optional() }),
-  z.object({ game: z.literal("freecell"), moves: z.array(z.object({ from: spot, to: spot, n: z.number().int().min(1).max(13) })).max(1500) }),
-  z.object({ game: z.literal("tiles"), picks: z.array(z.number().int().min(0).max(200)).max(200) }),
+  z.object({ game: z.literal("freecell"), moves: z.array(z.object({ from: spot, to: spot, n: z.number().int().min(1).max(13) })).max(1500), cells: z.number().int().min(2).max(4).optional() }),
+  z.object({ game: z.literal("tiles"), picks: z.array(z.number().int().min(0).max(200)).max(200), level: z.number().int().min(1).max(999).optional() }),
   z.object({ game: z.literal("golf"), shots: z.array(z.array(z.object({ dx: finite.min(-1000).max(1000), dy: finite.min(-1000).max(1000), power: finite.min(0).max(1) })).max(8)).max(6) }),
 ]);
 

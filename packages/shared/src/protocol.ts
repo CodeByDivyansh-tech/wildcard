@@ -66,6 +66,10 @@ export interface ClashMatch {
   /** The three challenges of this match, in order, and the one on now. */
   modes: ClashMode[];
   mode: ClashMode;
+  /** How many times this room has now played Quick Clash: each time it is harder. */
+  level?: number;
+  /** "Green light" on harder levels: the light is orange for a moment, to catch you out. */
+  fake?: boolean;
   /** Server time the round started. */
   goAt: number;
   /** Sent when the round starts. Null for the plain reaction round, and while people read the instructions. */
@@ -144,7 +148,9 @@ export interface QuizMatch {
   index: number; // 0-based question number
   total: number;
   stage: "ask" | "reveal";
-  question: { id: string; cat: QuizCategory; q: string; options: string[] };
+  question: { id: string; cat: QuizCategory; q: string; options: string[]; hard?: boolean };
+  /** How many right answers in a row each player has. */
+  streaks?: Record<string, number>;
   /** Server time the question closes (ask) or the next one comes (reveal). */
   deadline: number;
   askedAt: number;
@@ -330,7 +336,7 @@ export interface RoomState {
   secret:
     | null
     | { game: "imposter"; role: "civilian" | "imposter"; word: string | null; category: string }
-    | { game: "memory"; cards: Array<number | null>; matched: boolean[]; open: number[]; flips: number; pairs: number };
+    | { game: "memory"; cards: Array<number | null>; matched: boolean[]; open: number[]; flips: number; pairs: number; /** Two closed cards that just changed places. */ swap?: [number, number] | null };
   /** Server clock, so countdowns and timers agree on every phone. */
   serverNow: number;
   /** Why this phone is out of the room: everyone left, the host removed you, the host closed it, or you opened it in another tab. */

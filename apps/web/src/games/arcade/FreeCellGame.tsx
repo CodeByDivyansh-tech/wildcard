@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as Fc from "@toli/shared/games/freecell";
 import { Button } from "../../design/Button";
-import { loadProgress, saveBest, saveProgress, useArcade } from "../../lib/arcadeStore";
+import { loadProgress, readLevel, saveBest, saveProgress, setLevel, useArcade } from "../../lib/arcadeStore";
 import { cn } from "../../lib/cn";
 import { sfx } from "../../lib/sound";
 import { FeltTable } from "../../design/pictures";
-import type { IconName } from "../../design/Icon";
+import { Icon, type IconName } from "../../design/Icon";
 import { useCalmMotion } from "../../lib/motion";
 import { useMedia } from "../../lib/useMedia";
 import { PlayingCard, SuitShape } from "./PlayingCard";
+import { LevelButton } from "./Levels";
 import type { ArcadeProps } from "./types";
 
 type Sel = { from: Fc.Spot; n: number } | null;
@@ -60,19 +61,25 @@ function useGlide(table: React.RefObject<HTMLDivElement | null>, state: Fc.FcSta
  * tap where it goes. Every move is checked by the shared rules; in a
  * challenge the list of moves is what the server replays.
  */
-export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestart }: ArcadeProps) {
+export function FreeCellGame({ seed: firstSeed, mode, spec, deadline, onDone, onRestart }: ArcadeProps) {
   const progressKey = mode === "daily" ? "freecell:daily" : "freecell";
+  // How many free cells: a level in solo play, the usual four in the daily deal, and in a room what the server says.
+  const [cells, setCells] = useState(() => {
+    if (mode === "challenge") return spec?.cells ?? 4;
+    if (mode === "daily") return 4;
+    return loadProgress<{ cells?: number }>(progressKey) ? (loadProgress<{ cells?: number }>(progressKey)!.data.cells ?? 4) : Fc.cellsAt(readLevel("freecell").at);
+  });
   const [seed, setSeed] = useState(() => {
     if (mode === "challenge") return firstSeed;
     const saved = loadProgress<{ seed: number; moves: Fc.FcMove[]; ms: number }>(progressKey);
-    return saved && (mode !== "daily" || saved.data.seed === firstSeed) ? saved.data.seed : firstSeed;
+    return saved && (mode !== "daily" || saved.data.seed === firstSeed) ? saved.data.seed : mode === "daily" ? firstSeed : Fc.dealFor(firstSeed, cells);
   });
   const [moves, setMoves] = useState<Fc.FcMove[]>(() => {
     if (mode === "challenge") return [];
     const saved = loadProgress<{ seed: number; moves: Fc.FcMove[] }>(progressKey);
     return saved && saved.data.seed === seed ? saved.data.moves : [];
   });
-  const state = useMemo(() => Fc.replay(seed, moves).state, [seed, moves]);
+  const state = useMemo(() => Fc.replay(seed, moves, cells).state, [seed, moves, cells]);
   const [sel, setSel] = useState<Sel>(null);
   /** Where each of your own moves starts in the list (automatic moves home come after them). */
   const manual = useRef<number[]>([]);
@@ -87,7 +94,8 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
   const [now, setNow] = useState(Date.now());
   const [submitted, setSubmitted] = useState(false);
   const won = Fc.solved(state);
-  const best = useArcade().best[mode === "daily" ? "freecell:daily" : "freecell"];
+  const bestKey = mode === "daily" ? "freecell:daily" : cells === 4 ? "freecell" : `freecell:${cells}`;
+  const best = useArcade().best[bestKey];
   const [isBest, setIsBest] = useState(false);
 
   useEffect(() => {
@@ -109,15 +117,15 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
   useEffect(() => {
     if (mode === "challenge") return;
     if (won || moves.length === 0) saveProgress(progressKey, null);
-    else saveProgress(progressKey, { game: "freecell", label: `${mode === "daily" ? "Daily · " : ""}${Fc.homeCount(state)}/52 home`, at: Date.now(), data: { seed, moves, ms: Date.now() - startAt.current } });
-  }, [moves, seed, mode, won, state, progressKey]);
+    else saveProgress(progressKey, { game: "freecell", label: `${mode === "daily" ? "Daily · " : ""}${Fc.homeCount(state)}/52 home`, at: Date.now(), data: { seed, moves, cells, ms: Date.now() - startAt.current } });
+  }, [moves, seed, cells, mode, won, state, progressKey]);
 
   // Win
   useEffect(() => {
     if (!won) return;
     sfx.win();
     const ms = Date.now() - startAt.current;
-    if (mode !== "challenge") setIsBest(saveBest(mode === "daily" ? "freecell:daily" : "freecell", ms, `Solved in ${fmt(ms)}`, (a, b) => a < b));
+    if (mode !== "challenge") setIsBest(saveBest(bestKey, ms, `Solved in ${fmt(ms)}`, (a, b) => a < b));
     submit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [won]);
@@ -131,7 +139,7 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
   const submit = () => {
     if (submitted || mode !== "challenge") return;
     setSubmitted(true);
-    onDone?.({ game: "freecell", moves }, Fc.solved(state) ? "Solved" : `${Fc.homeCount(state)}/52 home`);
+    onDone?.({ game: "freecell", moves, cells: spec?.cells }, Fc.solved(state) ? "Solved" : `${Fc.homeCount(state)}/52 home`);
   };
 
   const tryMove = (to: Fc.Spot) => {
@@ -183,9 +191,14 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
     setMoves((x) => x.slice(0, at ?? Math.max(0, x.length - 1)));
   };
 
-  const newDeal = () => {
+  const goLevel = (n: number) => {
+    setLevel("freecell", n);
+    newDeal(Fc.cellsAt(n));
+  };
+  const newDeal = (to = cells) => {
     const s = onRestart ? onRestart() : seed + 1;
-    setSeed(s);
+    setCells(to);
+    setSeed(Fc.dealFor(s, to));
     manual.current = [];
     setMoves([]);
     setSel(null);
@@ -201,6 +214,7 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
   const table = useRef<HTMLDivElement>(null);
   const calm = useCalmMotion();
   const full = useMedia("(min-width: 640px) and (min-height: 480px)");
+  const tall = useMedia("(min-height: 480px)");
   const roomy = useMedia("(max-width: 639px) and (min-height: 640px)");
   const step = (cards: number) => spread(cards, !roomy);
   useGlide(table, state, calm, mode !== "challenge");
@@ -232,13 +246,13 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
             </span>
           )}
           <span data-testid="fc-home">{Fc.homeCount(state)}/52<span className="max-[350px]:hidden"> home</span></span>
-          <span className="text-ink-3 max-[430px]:hidden">{state.moves} moves</span>
+          <span className="text-ink-3 max-[430px]:hidden">{state.moves} {state.moves === 1 ? "move" : "moves"}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Tool icon="home" label="Auto-home" title="Send safe cards home by themselves" pressed={autoHome} onClick={() => setAutoHome((x) => !x)} />
           <Tool icon="undo" label="Undo" onClick={undo} disabled={!manual.current.length || submitted} testid="fc-undo" />
           {mode !== "challenge" && <Tool icon="refresh" label="Restart" onClick={restart} testid="fc-restart" />}
-          {mode === "solo" && <Tool icon="shuffle" label="New deal" onClick={newDeal} testid="fc-new" />}
+          {mode === "solo" && <Tool icon="shuffle" label="New deal" onClick={() => newDeal()} testid="fc-new" />}
           {mode === "challenge" && !submitted && (
             <Button size="sm" variant="primary" onClick={submit} data-testid="fc-finish">
               I'm done
@@ -248,7 +262,7 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
       </div>
 
       {/* Never taller than the screen, so a phone held sideways shows every column. */}
-      <div className="mx-auto w-full" style={{ maxWidth: "max(300px, calc((100svh - 134px) * 1.38))" }}>
+      <div className="mx-auto w-full" style={{ maxWidth: `max(300px, calc((100svh - ${mode === "solo" && tall ? 186 : 134}px) * 1.38))` }}>
       <FeltTable className="relative p-[1.6%]">
         <div ref={table} className="[container-type:inline-size]">
           <div style={{ ["--gap" as string]: "1.35cqw", ["--cw" as string]: "calc((100cqw - 7 * var(--gap)) / 8)" }}>
@@ -258,6 +272,12 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
                 <Slot key={`cell${i}`} onClick={() => (sel ? tryMove({ k: "cell", i }) : c !== null && (setSel({ from: { k: "cell", i }, n: 1 }), sfx.tap()))} shake={shake === `cell${i}`} fits={fits({ k: "cell", i })} label={`Free cell ${i + 1}`} testid={`cell-${i}`}>
                   {c !== null && <PlayingCard c={c} full={full} selected={isSel({ k: "cell", i })} onDouble={() => sendHome({ k: "cell", i })} />}
                 </Slot>
+              ))}
+              {/* Harder games have fewer cells: the places that are gone are boarded up. */}
+              {Array.from({ length: 4 - state.cells.length }, (_, k) => (
+                <span key={`shut${k}`} className="grid aspect-[5/7] place-items-center rounded-[8px]" style={{ background: "repeating-linear-gradient(45deg, rgb(0 0 0 / .22) 0 6px, rgb(0 0 0 / .1) 6px 12px)", boxShadow: "inset 0 0 0 1px rgb(0 0 0 / .35)" }} aria-hidden data-shut>
+                  <Icon name="lock" size={16} className="text-[#e8dcb8]/60" />
+                </span>
               ))}
               {state.home.map((r, su) => (
                 <Slot key={`home${su}`} onClick={() => sel && tryMove({ k: "home" })} shake={shake === "home"} fits={fits({ k: "home" }) && holding(state, sel) === su} label={`${Fc.SUITS[su]} foundation`} home={su} testid={`home-${su}`}>
@@ -308,14 +328,26 @@ export function FreeCellGame({ seed: firstSeed, mode, deadline, onDone, onRestar
             {isBest && <p className="rounded-full bg-[#f3c65d] px-3 py-1 text-sm font-extrabold text-[#242824]">New personal best!</p>}
             {best && !isBest && mode !== "challenge" && <p className="text-sm">Your best: {best.label}</p>}
             {mode === "solo" && (
-              <Button variant="outline" icon="shuffle" onClick={newDeal}>
-                New deal
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button variant="outline" icon="shuffle" onClick={() => newDeal()}>
+                  New deal
+                </Button>
+                {cells > 2 && (
+                  <button onClick={() => goLevel(6 - cells)} className="h-11 px-3 text-sm font-bold underline underline-offset-4" data-testid="fc-harder">
+                    Harder: only {cells - 1} cells
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
       </FeltTable>
       </div>
+      {mode === "solo" && (
+        <div className="flex justify-center [@media(max-height:479px)]:hidden">
+          <LevelButton game="freecell" count={3} name={(n) => ["Classic", "Hard", "Expert"][n - 1]} about={(n) => `${Fc.LEVEL_CELLS[n - 1]} free cells. ${n === 1 ? "The usual game" : "Every deal can be solved"}`} all onGo={goLevel} />
+        </div>
+      )}
       <p className="text-center text-xs text-ink-3 [@media(max-height:479px)]:hidden">Tap a card (or the top card of a run) and then where it goes. Double-tap sends a card home. Deal #{seed}.</p>
     </div>
   );

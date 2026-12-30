@@ -1,6 +1,6 @@
 import { Quiz, type QuizMatch } from "@toli/shared";
 import type { GameContext, GameController } from "../types";
-import { fmt, inGame } from "./util";
+import { fmt, inGame, nextRound } from "./util";
 
 const BOT_RIGHT = { easy: 0.45, medium: 0.65, hard: 0.85 } as const;
 
@@ -24,7 +24,7 @@ export class QuizGame implements GameController {
   start() {
     const ids = inGame(this.ctx.data).map((p) => p.id);
     const { quizCategories, quizRounds } = this.ctx.data.settings;
-    this.questions = Quiz.pickQuestions(quizCategories.length ? quizCategories : (Object.keys(Quiz.QUIZ_CATEGORIES) as Quiz.QuizCategory[]), quizRounds, Math.random, this.ctx.data.seen);
+    this.questions = Quiz.pickQuestions(quizCategories.length ? quizCategories : (Object.keys(Quiz.QUIZ_CATEGORIES) as Quiz.QuizCategory[]), quizRounds, Math.random, this.ctx.data.seen, nextRound(this.ctx.data, "quiz"));
     for (const q of this.questions) this.ctx.data.seen.add(q.id);
     this.m = {
       kind: "quiz",
@@ -39,6 +39,7 @@ export class QuizGame implements GameController {
       correct: null,
       picks: null,
       scores: Object.fromEntries(ids.map((id) => [id, 0])),
+      streaks: Object.fromEntries(ids.map((id) => [id, 0])),
       startedAt: this.ctx.now(),
     };
     for (const id of ids) this.rightCount[id] = 0;
@@ -59,7 +60,7 @@ export class QuizGame implements GameController {
     Object.assign(this.m, {
       index: i,
       stage: "ask",
-      question: { id: q.id, cat: q.cat, q: q.q, options: order.map((k) => q.a[k]) },
+      question: { id: q.id, cat: q.cat, q: q.q, options: order.map((k) => q.a[k]), ...(q.hard ? { hard: true } : {}) },
       askedAt: now,
       deadline: now + this.limit(),
       answered: [],
@@ -70,7 +71,7 @@ export class QuizGame implements GameController {
     this.ctx.dirty();
     // Computer players answer after a human-looking pause.
     for (const p of this.ctx.data.players.filter((x) => x.isBot && x.id in this.m.scores)) {
-      const right = Math.random() < BOT_RIGHT[p.botLevel ?? "medium"];
+      const right = Math.random() < BOT_RIGHT[p.botLevel ?? "medium"] - (q.hard ? 0.15 : 0);
       const wait = this.ctx.fast ? 50 + Math.random() * 200 : 2500 + Math.random() * (this.limit() * 0.55);
       const choice = right ? this.correct : [0, 1, 2, 3].filter((k) => k !== this.correct)[Math.floor(Math.random() * 3)];
       this.cancel.push(this.ctx.later(wait, () => this.answer(p.id, i, choice)));
@@ -106,6 +107,7 @@ export class QuizGame implements GameController {
       const p = this.picks[id] ?? { choice: null, points: 0, ms: 0 };
       picks[id] = p;
       this.m.scores[id] += p.points;
+      this.m.streaks![id] = p.points > 0 ? (this.m.streaks![id] ?? 0) + 1 : 0;
       if (p.points > 0) {
         this.rightCount[id] = (this.rightCount[id] ?? 0) + 1;
         if (!this.fastest || p.ms < this.fastest.ms) this.fastest = { id, ms: p.ms };
