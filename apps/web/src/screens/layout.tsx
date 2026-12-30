@@ -120,7 +120,7 @@ export function SiteHeader({ night }: { night?: boolean } = {}) {
   const link = "inline-flex h-11 items-center rounded-control px-3.5 hover:bg-surface-3 hover:text-ink";
   return (
     <>
-      <header data-theme={night ? "dark" : undefined} className={cn("sticky top-0 z-30 text-ink", night ? "bg-linear-to-b from-[#111316] from-55% to-[#111316]/0" : "border-b border-line bg-bg")}>
+      <header data-theme={night ? "dark" : undefined} className={cn("sticky top-0 z-30 text-ink", "glass-bar border-b", night ? "border-white/10" : "border-line")}>
         <div className={cn("mx-auto flex h-16 items-center gap-1 px-4 sm:px-5", night ? "max-w-[1320px]" : "max-w-6xl")}>
           <a href="#/" aria-label="Wildcard home" className="mr-auto">
             <Logo />
@@ -161,7 +161,7 @@ function TabBar() {
     { href: "#/join", label: t("tabJoin"), icon: "link", on: route === "join" },
   ];
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line-strong bg-surface pb-[env(safe-area-inset-bottom)] md:hidden" data-testid="tab-bar">
+    <nav aria-label="Main" className="glass-sheet fixed inset-x-3 bottom-[max(10px,env(safe-area-inset-bottom))] z-30 overflow-hidden rounded-sheet border md:hidden" data-testid="tab-bar">
       <ul className="mx-auto grid max-w-md grid-cols-4">
         {tabs.map((x) => (
           <li key={x.href}>
@@ -240,7 +240,7 @@ export function RoomHeader({
 }) {
   const { t } = useSettings();
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-bg">
+    <header className="glass-bar sticky top-0 z-30 border-b border-line">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-1 px-2 sm:gap-2 sm:px-4">
         <IconButton icon="chevronLeft" label={t("leave")} onClick={onLeave} data-testid="leave-room" />
         <div className="min-w-0 flex-1">
@@ -366,7 +366,7 @@ export function StateScreen({
 export function SiteFooter() {
   const { t } = useSettings();
   return (
-    <footer className="border-t border-line pb-[calc(62px+env(safe-area-inset-bottom))] md:pb-0">
+    <footer className="border-t border-line pb-[calc(84px+env(safe-area-inset-bottom))] md:pb-0">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-ink-3">
         <Logo size={22} />
         <p>{t("footerNote")}</p>
@@ -402,12 +402,12 @@ export function MuteButton() {
 
 /** The screen's one main action: under your thumb on phones, in the side column on wide screens. The page leaves room for it with `pb-32`. */
 export function ActionBar({ children }: { children: ReactNode }) {
-  return <div className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:border-t max-lg:border-line max-lg:bg-bg max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(12px,env(safe-area-inset-bottom))]">{children}</div>;
+  return <div className="action-bar max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:border-t max-lg:border-line max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(12px,env(safe-area-inset-bottom))]">{children}</div>;
 }
 
 export function BottomBar({ children }: { children: ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-20 border-t border-line bg-bg px-4 pt-3 safe-bottom lg:static lg:border-0 lg:bg-transparent lg:p-0">
+    <div className="action-bar sticky bottom-0 z-20 border-t border-line px-4 pt-3 safe-bottom lg:static lg:border-0 lg:p-0">
       {children}
     </div>
   );

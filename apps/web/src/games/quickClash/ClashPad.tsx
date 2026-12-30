@@ -174,7 +174,7 @@ function PuzzlePad({ match, onPick, mine, since, seenAt }: Props & { mine: Mine;
       {/* Phones held sideways: the puzzle on the left, the answers on the right. */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 [@media(max-height:480px)]:flex-row">
         <div
-          className={cn("relative grid min-h-[130px] flex-1 place-items-center overflow-hidden rounded-sheet bg-night p-4 text-on-night [container-type:inline-size] [@media(max-height:480px)]:min-h-0 [@media(max-height:480px)]:p-2", wrong && "anim-shake")}
+          className={cn("relative grid min-h-[130px] flex-1 place-items-center overflow-hidden rounded-sheet bg-night p-4 text-on-night [container-type:inline-size] [@media(max-height:480px)]:[container-type:size] [@media(max-height:480px)]:min-h-0 [@media(max-height:480px)]:p-2", wrong && "anim-shake")}
           style={board ? { background: slate ? "url(/stage/chalk.webp) center / 100% 100%" : "#24382f", borderRadius: 14 } : curtain(DYE[match.mode])}
           aria-live="polite"
         >
@@ -231,7 +231,7 @@ function PuzzlePad({ match, onPick, mine, since, seenAt }: Props & { mine: Mine;
               </svg>
             ))}
           {p.cells && !p.after && (
-            <div className={cn("relative grid w-full gap-1.5 [@media(max-height:480px)]:max-w-none [@media(max-height:480px)]:grid-cols-10 [@media(max-height:480px)]:gap-1", p.cells.length > 20 ? "max-w-[min(440px,52vh)] grid-cols-6" : "max-w-[420px] grid-cols-5")} role="group" aria-label="Find the odd one out">
+            <div className={cn("relative grid w-full gap-1.5 [@media(max-height:480px)]:max-w-[var(--fit)] [@media(max-height:480px)]:grid-cols-10 [@media(max-height:480px)]:gap-1", p.cells.length > 20 ? "max-w-[min(440px,52vh)] grid-cols-6" : "max-w-[420px] grid-cols-5")} style={{ ["--fit" as string]: `calc(100cqh * ${10 / Math.ceil(p.cells.length / 10)})` }} role="group" aria-label="Find the odd one out">
               {p.cells.map((c, i) => (
                 <button key={i} onPointerDown={() => pick(i)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && pick(i)} disabled={!open} data-cell={i} aria-label={`Cell ${i + 1}: ${c}`} className={cn("grid aspect-square touch-manipulation place-items-center rounded-control bg-[#fbf3e2] text-[min(8.5cqw,40px)] leading-none shadow-[0_3px_0_#b9a888,0_5px_8px_rgb(0_0_0/.35)]", chosen === i && "ring-4 ring-[#ffd766]")}>
                   {c}

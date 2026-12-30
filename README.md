@@ -27,6 +27,7 @@ tests/e2e_phone_controls.py  Kerb Rush on a phone: turning it sideways, the four
 tests/e2e_boards.py    Ludo, Snakes & Ladders and Four in a Row boards: pawns on the right squares, falling discs, plain fallback: 5 checks
 tests/e2e_cards.py     Memory Match, Tile Trio and FreeCell: whole games, cards and tiles in their places, the finish, a phone held sideways, plain fallback: 7 checks
 tests/e2e_levels.py    Levels in the solo games, what changes when a room plays again, all ten Quick Clash challenges, the Quiz stage and the Imposter table: 11 checks
+tests/e2e_glass.py     Glass panels: real blur, readable text on every page, none in running games: 6 checks
 tests/e2e_rumble.py    Rust Rumble: against computers, two friends in a room, six screen sizes, Game Party, library and settings: 6 checks
 tests/e2e_golf3d.py    Mini Golf in 3D: the three courses, dragging to putt, a whole hole, the flat fallback, ten visits: 6 checks
 tests/e2e_terrace_dash.py  Terrace Dash: swipes, first-run tips, goals, today's run, 3D at four sizes, simple view: 8 checks

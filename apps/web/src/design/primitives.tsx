@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useSettings } from "../lib/settings";
 import { cn } from "../lib/cn";
 import { Icon, type IconName } from "./Icon";
@@ -210,7 +211,8 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
+  // At the end of the page: inside a blurred bar, "fixed" would mean fixed to that bar.
+  return createPortal(
     <div data-theme={theme} className="fixed inset-0 z-50 flex items-end justify-center text-ink sm:items-center" role="presentation">
       <div className="absolute inset-0" style={{ background: "var(--scrim)" }} onClick={onClose} />
       <div
@@ -218,7 +220,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={cn("relative max-h-[88dvh] w-full overflow-auto rounded-t-sheet border border-line bg-surface p-5 shadow-3 safe-bottom sm:rounded-sheet", wide ? "sm:max-w-3xl" : "sm:max-w-md")}
+        className={cn("relative max-h-[88dvh] w-full overflow-auto glass-sheet rounded-t-sheet border p-5 safe-bottom sm:rounded-sheet", wide ? "sm:max-w-3xl" : "sm:max-w-md")}
       >
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-surface-3 sm:hidden" aria-hidden />
         <div className="mb-3 flex items-start justify-between gap-3">
@@ -232,7 +234,8 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
         <div>{children}</div>
         {footer && <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

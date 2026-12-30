@@ -1,5 +1,6 @@
 import { validatePlaylist } from "@toli/shared";
 import { useEffect, useState } from "react";
+import { Backdrop } from "../design/Backdrop";
 import { Button } from "../design/Button";
 import { HandArt } from "../design/Suit";
 import { Icon } from "../design/Icon";
@@ -41,7 +42,8 @@ export function Lobby({ room }: { room: RoomState }) {
   const hasRace = tonight(room).includes("race");
 
   return (
-    <div className="flex min-h-dvh flex-col" data-testid={party ? "party-room" : "lobby-room"}>
+    <div className="on-art flex min-h-dvh flex-col" data-testid={party ? "party-room" : "lobby-room"}>
+      <Backdrop id={room.selectedGame} />
       <RoomHeader room={room} onLeave={() => setLeaveOpen(true)} />
       <ConnectionBanner room={room} />
       <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 content-start gap-4 lg:grid-rows-[auto_auto_1fr] px-3 pt-4 pb-32 min-[380px]:px-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-x-6 lg:px-6 lg:pt-6 lg:pb-8">
@@ -188,7 +190,7 @@ function StartBar({ room, me }: { room: RoomState; me: Player }) {
 function WarmUp() {
   const { t } = useSettings();
   return (
-    <p className="text-center text-sm text-ink-2">
+    <p className="rounded-card border border-line bg-surface px-3 text-center text-sm text-ink-2">
       {t("warmUp")}{" "}
       <a href="#/games?players=1" className="inline-flex min-h-11 items-center font-bold text-accent-text underline underline-offset-4" data-testid="warm-up">
         {t("warmUpCta")}

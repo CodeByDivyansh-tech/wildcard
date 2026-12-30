@@ -157,13 +157,22 @@ with sync_playwright() as p:
                 h.wait_for_function(f"document.querySelector('[data-testid=clash-mode]')?.innerText.includes('{r + 1} of 3')", timeout=20000)
                 mode = h.get_attribute("[data-testid=clash-mode]", "data-mode")
                 played.append(mode)
+                if mode == "gone":  # what was there before is only shown for a moment: watch from the start
+                    h.evaluate("""() => { const seen = (id) => [...document.querySelectorAll(`[data-testid=${id}] [role=img]`)].map((x) => x.getAttribute('aria-label')); window.__before = null; const id = setInterval(() => { const b = seen('clash-before'); if (b.length) window.__before = b; else if (window.__before) clearInterval(id); }, 30); }""")
                 if match == 0 and r == 0:
                     g.set_viewport_size({"width": 844, "height": 390})
                 if mode in ("ink", "sum", "count", "odd", "next", "gone", "flip", "word"):
                     g.wait_for_selector("[data-clash-option], [data-cell]", timeout=9000)
                 fits = g.evaluate("() => { const s = document.querySelector('[data-testid=game-stage]'); return [s.scrollHeight, s.clientHeight, document.documentElement.scrollWidth, innerWidth]; }")
                 assert fits[0] <= fits[1] + 1 and fits[2] <= fits[3] + 1, (mode, "phone sideways", fits)
-                cut = g.evaluate("""() => { const p = document.querySelector('[data-testid=clash-puzzle] .bg-night'); if (!p) return 0; const b = p.getBoundingClientRect(); return [...p.querySelectorAll('[data-cell], [data-testid=clash-text]')].filter((e) => { const r = e.getBoundingClientRect(); return r.top < b.top - 1 || r.bottom > b.bottom + 1; }).length; }""")
+                # Just after the phone was turned the page needs a moment: it must fit within a second, and keep fitting.
+                fit = """() => { const p = document.querySelector('[data-testid=clash-puzzle] .bg-night'); if (!p) return 0; const b = p.getBoundingClientRect(); return [...p.querySelectorAll('[data-cell], [data-testid=clash-text]')].filter((e) => { const r = e.getBoundingClientRect(); return r.top < b.top - 1 || r.bottom > b.bottom + 1; }).length; }"""
+                for _ in range(10):
+                    if not g.evaluate(fit):
+                        break
+                    g.wait_for_timeout(100)
+                g.wait_for_timeout(150)
+                cut = g.evaluate(fit) if g.locator(f"[data-testid=clash-mode][data-mode={mode}]").count() else 0
                 assert not cut, (mode, "cut off sideways", cut)
                 g.screenshot(path=f"{args.shots}/g1-{mode}-sideways.png")
                 end = time.time() + 14

@@ -59,11 +59,11 @@ export function Landing() {
       <SiteHeader night />
       <main>
         {/* 1. Start */}
-        <section ref={hero} className="relative -mt-16 flex min-h-[100svh] flex-col overflow-hidden pt-16 max-md:pb-[62px]">
+        <section ref={hero} className="relative -mt-16 flex min-h-[100svh] flex-col overflow-hidden pt-16 max-md:pb-[76px]">
           <ShaderCanvas code={RIPPLE} tapArea={hero} />
-          <div className="relative flex flex-1 flex-col items-center justify-center gap-5 px-5 py-5 lg:gap-7">
+          <div className="relative flex flex-1 flex-col items-center justify-center gap-5 bg-[radial-gradient(ellipse_70%_46%_at_50%_42%,rgb(17_19_22/.5),transparent)] px-3 py-5 sm:px-5 lg:gap-7">
             <HeroTitle />
-            <div className="flex w-full max-w-[560px] flex-col gap-3">
+            <div className="glass flex w-full max-w-[592px] flex-col gap-3 rounded-sheet p-1.5 min-[390px]:p-3 sm:p-4">
               <div className="grid grid-cols-[1.5fr_1fr] gap-3">
                 <Button variant="party" size="lg" icon="users" className="glint px-3 max-[429px]:gap-1.5 max-[429px]:px-2 max-[359px]:[&>svg]:hidden" onClick={() => goCreate()} data-testid="cta-create">
                   {t("playFriends")}

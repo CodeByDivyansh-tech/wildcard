@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { Avatar } from "../design/Avatar";
+import { Backdrop } from "../design/Backdrop";
 import { Button } from "../design/Button";
 import { Icon } from "../design/Icon";
 import { Field, Input, Segmented, Toggle } from "../design/primitives";
+import { cn } from "../lib/cn";
 import { navigate } from "../lib/router";
 import { useSettings } from "../lib/settings";
 import { loadProfile, preloadRoomClient, useRoomClient } from "../room/RoomProvider";
@@ -45,7 +47,8 @@ export function CreateRoom({ game }: { game?: GameId }) {
   };
 
   return (
-    <div className="min-h-dvh">
+    <div className={cn("min-h-dvh", game && "on-art")}>
+      {game && <Backdrop id={game} />}
       <FlowHeader />
       <main className="mx-auto flex max-w-xl flex-col gap-6 px-5 pt-2 pb-10">
         <div className="flex items-center justify-between gap-3">

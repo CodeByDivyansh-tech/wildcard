@@ -2,6 +2,7 @@ import { LazyMotion, MotionConfig, domAnimation, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { sfx } from "../lib/sound";
 import { Avatar } from "../design/Avatar";
+import { Backdrop } from "../design/Backdrop";
 import { Button } from "../design/Button";
 import { Icon } from "../design/Icon";
 import { Modal } from "../design/primitives";
@@ -82,7 +83,8 @@ function ResultsView({ room }: { room: RoomState }) {
   const iWon = !r.draw && !!top?.isYou;
 
   return (
-    <div className="flex min-h-dvh flex-col" data-testid="results">
+    <div className="on-art flex min-h-dvh flex-col" data-testid="results">
+      <Backdrop id={r.game} />
       {iWon && <BigConfetti />}
       <RoomHeader room={room} onLeave={() => (me.isHost ? client.send("lobby") : leaveRoom(client))} />
       <ConnectionBanner room={room} />
@@ -240,7 +242,8 @@ function PartyResults({ room }: { room: RoomState }) {
   const me = room.players.find((p) => p.isYou)!;
   const [confetti, setConfetti] = useState(false);
   return (
-    <div className="flex min-h-dvh flex-col" data-testid="results">
+    <div className="on-art flex min-h-dvh flex-col" data-testid="results">
+      <Backdrop id={room.selectedGame} />
       {confetti && <BigConfetti />}
       <RoomHeader room={room} onLeave={() => (me.isHost ? client.send("lobby") : leaveRoom(client))} />
       <ConnectionBanner room={room} />

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Challenge } from "@toli/shared";
+import { Backdrop } from "../design/Backdrop";
 import { Button } from "../design/Button";
 import { Icon, type IconName } from "../design/Icon";
 import { Heart } from "../design/PosterCard";
@@ -46,15 +47,16 @@ export function GameDetailPage({ id }: { id: GameId }) {
   if (best) facts.push(["trophy", "Your best on this device", `Your best: ${best.label}`]);
 
   return (
-    <div className="min-h-dvh">
+    <div className="on-art min-h-dvh">
+      <Backdrop id={id} />
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-5 pt-4 pb-14 md:pt-8">
-        <button onClick={() => navigate("/games")} className="-ml-2 inline-flex h-11 items-center gap-1 rounded-control px-2 text-sm font-semibold text-ink-2 hover:text-ink">
+      <main className="mx-auto max-w-6xl px-3 pt-2 pb-14 min-[390px]:px-5 min-[390px]:pt-4 md:pt-8">
+        <button onClick={() => navigate("/games")} className="glass inline-flex h-11 items-center gap-1 rounded-full pr-4 pl-3 text-sm font-semibold text-ink-2 hover:text-ink">
           <Icon name="chevronLeft" size={16} /> {t("gamesPageTitle")}
         </button>
 
         {/* Phones: a small card beside the name, so the Play button is on the first screen. */}
-        <div className="mt-1 grid grid-cols-[112px_minmax(0,1fr)] gap-x-4 gap-y-6 md:grid-cols-[320px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-12 md:gap-y-5">
+        <div className="glass mt-1 grid grid-cols-[112px_minmax(0,1fr)] gap-x-4 gap-y-4 rounded-sheet p-3 min-[390px]:gap-y-6 min-[390px]:p-4 md:mt-3 md:p-8 md:grid-cols-[320px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-12 md:gap-y-5">
           <div className="self-start rounded-card border border-line-strong bg-white p-1.5 shadow-1 md:row-span-2 md:rounded-sheet md:p-2.5 md:shadow-2" data-testid="detail-poster">
             <Poster id={id} className="block aspect-[4/5] w-full rounded-control md:aspect-[3/4] md:rounded-card" />
           </div>
@@ -84,8 +86,8 @@ export function GameDetailPage({ id }: { id: GameId }) {
             )}
           </div>
 
-          <div className="col-span-2 flex min-w-0 flex-col gap-5 md:col-span-1">
-            <p className="max-w-xl text-lg text-ink-2">{g.blurb}</p>
+          <div className="col-span-2 flex min-w-0 flex-col gap-3.5 min-[390px]:gap-5 md:col-span-1">
+            <p className="max-w-xl text-base text-ink-2 min-[390px]:text-lg">{g.blurb}</p>
 
             {soon ? (
               <p className="max-w-xl font-semibold">{g.name} is planned next. You can't play it yet.</p>
