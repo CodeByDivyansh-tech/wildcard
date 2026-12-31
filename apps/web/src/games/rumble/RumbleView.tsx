@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Rumble as R, type RumbleMatch } from "@toli/shared";
+import { HelpSpot } from "../../design/HowTo";
 import { Icon } from "../../design/Icon";
 import { SpeedMeter } from "../../design/SpeedMeter";
 import { cn } from "../../lib/cn";
@@ -94,6 +95,7 @@ export default function RumbleView({ room, match }: { room: RoomState; match: Ru
           <p className="max-w-sm">{lost ? "This phone ran out of graphics memory. Close other tabs, choose Performance in the game menu and open the game again." : "Rust Rumble needs 3D graphics, and this browser has none. Try Chrome or Safari."}</p>
         </div>
       )}
+      {sideways && !bars && <HelpSpot className="top-2 left-[calc(50%+164px)] h-11 w-11 bg-[#22262a]/70 text-[#f6f3ea]" />}
       {sideways && (
         <button type="button" onClick={() => setBars((v) => !v)} aria-expanded={bars} aria-label={bars ? "Hide the menu bar" : "Show the menu bar"} className="absolute top-2 left-[calc(50%+110px)] z-10 grid h-11 w-12 place-items-center rounded-full bg-[#22262a]/70 text-[#f6f3ea]" data-testid="rumble-bars">
           <Icon name="chevronDown" size={20} className={cn(bars && "rotate-180")} />

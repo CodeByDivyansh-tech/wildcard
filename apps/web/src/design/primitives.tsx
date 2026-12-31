@@ -185,6 +185,9 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   const titleId = useId();
   // A dialog always wears the chosen theme, even when it opens from the homepage's dark header.
   const { theme } = useSettings();
+  // A live match draws the page again and again: that must not move the focus or the scroll position.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
@@ -192,7 +195,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
     const focusables = () => node?.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? [];
     focusables()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") close.current();
       if (e.key === "Tab") {
         const f = Array.from(focusables());
         if (!f.length) return;
@@ -208,7 +211,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
       document.body.style.overflow = "";
       prev?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   // At the end of the page: inside a blurred bar, "fixed" would mean fixed to that bar.

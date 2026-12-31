@@ -69,13 +69,11 @@ export function GameHeader({
         </div>
         {connection && <ConnectionChip state={connection} />}
         {reactions}
-        {onHelp && (
-          // On narrow phones "How to play" lives in the settings sheet, so the title and code never get cut.
-          <span className="hidden min-[400px]:inline-flex">
-            <IconButton icon="help" label="How to play" onClick={onHelp} size={44} data-testid="game-help" />
-          </span>
-        )}
-        <MuteToggle />
+        {onHelp && <IconButton icon="help" label="How to play" onClick={onHelp} size={44} data-testid="game-help" />}
+        {/* On narrow phones there is room for one of the two, and sound is in the settings sheet as well. */}
+        <span className={onHelp ? "hidden min-[400px]:inline-flex" : "inline-flex"}>
+          <MuteToggle />
+        </span>
         <GameMenu onHelp={onHelp} extra={menu} />
       </div>
     </header>

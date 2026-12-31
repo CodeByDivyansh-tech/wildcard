@@ -21,7 +21,8 @@ import { SnakesView } from "../games/snakes/SnakesView";
 import { ChallengeView } from "../games/arcade/ChallengeView";
 import { useRoomClient, useRoomEvents } from "../room/RoomProvider";
 import type { Player, RoomEvent, RoomState } from "../room/types";
-import { HowToPlay } from "./GameLibrary";
+import { HowToSheet } from "../design/HowTo";
+import { guideOf } from "../data/guides";
 import { PlaySettings } from "../design/RaceGraphics";
 import { ConnectionNotice, FitBox, GameFrame, GameHeader, ReactionsButton, RoomSubtitle } from "../design/GameShell";
 import { leaveRoom } from "./RoomGate";
@@ -42,6 +43,11 @@ export function GameScreen({ room }: { room: RoomState }) {
   const me = room.players.find((p) => p.isYou)!;
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  useEffect(() => {
+    const show = () => setHelpOpen(true);
+    window.addEventListener("wildcard:help", show);
+    return () => window.removeEventListener("wildcard:help", show);
+  }, []);
   const bubbles = useBubbles();
   const lastSent = useRef(0);
   const send = (type: "react" | "chat", payload: Record<string, unknown>) => {
@@ -148,9 +154,7 @@ export function GameScreen({ room }: { room: RoomState }) {
         />
       </main>
 
-      <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title={`How to play ${game.name}`}>
-        <HowToPlay game={game} />
-      </Modal>
+      <HowToSheet id={game.id} open={helpOpen} start="controls" onClose={() => setHelpOpen(false)} />
 
       <Modal
         open={leaveOpen}
@@ -306,10 +310,10 @@ function GameLoading({ gameId }: { gameId: Parameters<typeof gameById>[0] }) {
       <span className="font-display text-4xl leading-none font-extrabold text-accent-text" key={n}>
         {n}
       </span>
-      {g.howTo[0] && (
+      {guideOf(g.id) && (
         <p className="flex max-w-sm items-start gap-2 rounded-card bg-surface px-4 py-3 text-left text-sm text-ink-2">
           <Icon name="info" size={18} className="mt-0.5 shrink-0" />
-          {g.howTo[0]}
+          {guideOf(g.id)!.goal}
         </p>
       )}
     </div>

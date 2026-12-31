@@ -1,5 +1,5 @@
 """
-Sky Rush in real browsers: alone (speed race, armed race, Be the Shark), two friends in one
+Sky Rush in real browsers: alone (speed race, armed race), the sound of every contact, sharks without any screen of their own, two friends in one
 room, coming back after a reload, every screen size, a rematch, and a Game Party.
 
 Run: python3 tests/e2e_sky.py [--fast URL] [--normal URL] [--chrome PATH] [--shots DIR] [--only NAME]
@@ -113,7 +113,7 @@ with sync_playwright() as p:
         pg.screenshot(path=f"{args.shots}/alone-end.png")
         pg.context.close()
 
-    @check("S2 alone, armed and as the shark: the F key fires, the space bar jumps, leaving frees the page")
+    @check("S2 alone and armed: the F key fires, no shark mode, leaving frees the page")
     def _():
         pg = solo("armed", w=1100, h=640)
         pg.keyboard.down("KeyF")
@@ -122,11 +122,10 @@ with sync_playwright() as p:
         assert pg.locator(".sky #sight").is_visible()
         pg.screenshot(path=f"{args.shots}/armed.png")
         pg.context.close()
-        pg = solo("shark", w=1100, h=640)
+        # The shark is an animal in the river, not a player: there is no mode, card or name for it.
+        pg = solo(w=1100, h=640)
+        assert not pg.locator(".sky #mode-shark").count()
         pg.wait_for_timeout(500)
-        pg.keyboard.press("Space", delay=200)
-        pg.wait_for_function(f"{P}.s.hunt.leaps>=1", timeout=20000)
-        pg.screenshot(path=f"{args.shots}/shark.png")
         pg.click("[aria-label^='Back to']")
         pg.wait_for_selector("[data-testid=detail-actions]")
         assert not pg.locator(".sky").count()
@@ -236,7 +235,72 @@ with sync_playwright() as p:
         pg.screenshot(path=f"{args.shots}/game-page.png")
         pg.context.close()
 
-    @check("S7 no errors on any page")
+    @check("S7 water sounds like water, metal like metal: every contact makes one sound of its own")
+    def _():
+        pg = solo(w=700, h=420, phone=False)
+        # The other planes are out of the way, so everything that is heard is this plane.
+        pg.evaluate(f"""()=>{{const g={P};window.T={{g,f:g.s.flyers[g.me],
+          heard(){{return g.sound.log.filter(k=>/^(s\\d\\d|rock|grass|wood|metal)$/.test(k)).map(k=>k[0]==='s'&&k.length===3?'water':k)}},
+          put(o){{for(const x of g.s.flyers)if(x.id!==g.me)x.down=99;g.sound.log.length=0;Object.assign(T.f,{{down:0,safe:0,wet:false,skim:0,cough:0,rise:0,spin:0,p:0,v:55,held:0}},o);Object.assign(g.camera,{{x:T.f.x,z:T.f.z}});let m=1e9;for(let d=0;d<g.s.course.river.main.count*g.s.course.river.main.step;d+=20){{const q=g.R.spot(g.s.course.river.main,d),e=Math.hypot(q.x-T.f.x,q.z-T.f.z);if(e<m){{m=e;T.f.d=d}}}}}}}}}}""")
+        # waits in the game's own seconds: this machine draws slowly
+        put = lambda js, ms=700: (pg.evaluate(js + ";T.t0=T.g.s.t"), pg.wait_for_function(f"T.g.s.t-T.t0>{ms / 1000}"), pg.evaluate("T.heard()"))[2]
+        out = {}
+        # water: a soft touch, a long skim and a hard landing, each at the start of the race, over the river
+        spot = pg.evaluate("(T.f0={x:T.f.x,z:T.f.z,h:T.f.h})")
+        over = lambda extra: f"T.put({{x:{spot['x']},z:{spot['z']},h:{spot['h']},{extra}}})"
+        out["water, soft"] = put(over("y:T.g.R.floorAt(T.f0.x,T.f0.z)+1.4,p:-0.06,rise:-0.06"))
+        out["water, hard"] = put(over("y:T.g.R.floorAt(T.f0.x,T.f0.z)+2,p:-0.3,rise:-0.3,v:60"))
+        # and by hand: the key for diving held down until the plane skims
+        pg.evaluate(over("y:T.g.R.floorAt(T.f0.x,T.f0.z)+5"))
+        pg.keyboard.down("ArrowDown")
+        pg.wait_for_function("T.heard().length>0", timeout=30000)
+        pg.keyboard.up("ArrowDown")
+        out["water, by hand"] = pg.evaluate("T.heard()")
+        for name in ("water, soft", "water, hard", "water, by hand"):
+            assert out[name] and set(out[name]) == {"water"}, out
+        # the engine keeps running after water: it is only duller, never the stutter of a damaged engine
+        pg.evaluate("(()=>{const s=T.g.sound,r=s.run.bind(s);window.R=[];s.run=q=>{R.push([q.water>0,q.cough]);r(q)}})()")
+        put(over("y:T.g.R.floorAt(T.f0.x,T.f0.z)+2,p:-0.3,rise:-0.3,v:60"))
+        ran = pg.evaluate("R.slice()")
+        assert any(w for w, _ in ran) and not any(c for w, c in ran if w), ran[:20]
+        for of in ("rock", "metal", "wood"):
+            n = pg.evaluate("of=>T.g.s.course.rocks.filter(r=>r.of===of).length", of)
+            assert n, of
+            js = """(of=>{const r=T.g.s.course.rocks.find(r=>r.of===of&&!r.log)??T.g.s.course.rocks.find(r=>r.of===of);T.put({x:r.x,z:r.z,y:r.base+Math.min(r.top*0.5,2),h:0})})('%s')""" % of
+            if of == "wood":
+                # logs drift: meet it where it is now
+                js = """(()=>{const g=T.g,c=g.s.course,r=c.rocks.find(r=>r.log),q=g.R.rockAt(c,r,g.s.t);T.put({x:q.x,z:q.z,y:q.base+q.top+0.4,h:0})})()"""
+            out[of] = put(js, 900)
+        # a metal bridge, touched from above
+        b = pg.evaluate("T.g.s.course.beams.some(b=>b.of==='metal')")
+        assert b
+        out["bridge"] = put("(()=>{const b=T.g.s.course.beams.find(b=>b.of==='metal');T.put({x:b.x,z:b.z,y:b.top-1,h:b.h})})()")
+        # the banks beside the river: grass and rock, never water or metal
+        banks = []
+        for k in range(14):
+            got = put(f"(()=>{{const b=T.g.s.course.beams[{k}%T.g.s.course.beams.length],w={60 + 14 * k}*({k}%2?1:-1);T.put({{x:b.x+Math.cos(b.h)*w,z:b.z-Math.sin(b.h)*w,y:0,h:b.h}})}})()", 250)
+            banks += got[:1]
+        assert out["rock"][:1] == ["rock"] and out["metal"][:1] == ["metal"] and out["bridge"][:1] == ["metal"], out
+        assert out["wood"] == ["wood", "water"], out  # a floating log: a dull thud and its splash
+        assert "grass" in banks and not {"metal", "water"} & set(banks), banks
+        pg.context.close()
+        return " | ".join(f"{k}: {'+'.join(v)}" for k, v in out.items()) + " | banks: " + "+".join(sorted(set(banks)))
+
+    @check("S8 a shark comes: a fin and a warning, and no card, window or name on the screen")
+    def _():
+        pg = solo(w=844, h=390)
+        before = pg.inner_text(".sky")
+        q = pg.evaluate(f"""()=>{{const g={P},f=g.s.flyers[g.me],q=g.s.sharks.slice().sort((a,b)=>Math.hypot(a.x-f.x,a.z-f.z)-Math.hypot(b.x-f.x,b.z-f.z))[0];
+          Object.assign(f,{{x:q.x-Math.sin(f.h)*60,z:q.z-Math.cos(f.h)*60,safe:9}});return g.s.sharks.length}}""")
+        pg.wait_for_timeout(1500)
+        pg.screenshot(path=f"{args.shots}/shark.png")
+        now = pg.inner_text(".sky")
+        assert q >= 10 and "shark" not in (before + now).lower(), (q, now)
+        assert not pg.locator(".sky [class*=shark], .sky [id*=shark]").count()
+        pg.context.close()
+        return f"{q} sharks in the river"
+
+    @check("S9 no errors on any page")
     def _():
         assert not errors, errors[:6]
 

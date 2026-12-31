@@ -28,9 +28,23 @@ describe("Sky Rush", () => {
   });
   it("makes the guns too hot when the trigger is held", () => { const s = alone(true); run(s, 1.4, { ...REST, fire: true }); expect(s.flyers[0].hot).toBe(false); run(s, 0.6, { ...REST, fire: true }); expect(s.flyers[0].hot).toBe(true); expect(s.flyers[0].firing).toBe(false); run(s, 2, REST); expect(s.flyers[0].hot).toBe(false); });
   it("has no weapons in a speed race", () => { const s = alone(false, 2), ev = run(s, 2, { ...REST, fire: true, rocket: true }); expect(ev.some((e) => ["downed", "shot", "struck", "pop", "blast"].includes(e.k))).toBe(false); expect(s.flyers[0].firing).toBe(false); });
-  it("bites when the ring says now", () => {
-    let bites = 0, jumps = 0; for (let g = 0; g < 3; g++) { const s = R.newHunt(R.makeCourse(0, 20 + g, 0)), h = s.hunt!, minds = s.flyers.map((f, i) => { f.engine = R.engineOf(0.5, i); return R.newMind(0.5, g * 7 + i * 13 + 1); }); while (!s.over && s.t < 300) { const p = R.prey(s), now = !!p && h.mode === "swim" && !p.high && Math.abs(p.late) < R.JUMP_NOW && Math.abs(p.side) < R.JUMP_SIDE; R.step(s, s.flyers.map((_, i) => R.fly(s, i, minds[i])), { x: p ? Math.max(-1, Math.min(1, p.side / 4)) : 0, y: 0, boost: now }); } expect(s.over).toBe(true); bites += h.bites; jumps += h.leaps; } expect(jumps).toBeGreaterThan(20); expect(bites / jumps).toBeGreaterThan(0.75);
-  });
+  it("sharks swim on smoothly, never leave the river, and always show themselves for two and a half seconds before they jump", () => {
+    let leaps = 0, fins = 0, deep = 0;
+    for (let g = 0; g < 3; g++) {
+      const c = R.makeCourse(0, 300 + g, g), s = R.newRace(c, 6), minds = s.flyers.map((f, i) => { f.engine = R.engineOf(0.5, i); return R.newMind(0.5, g * 7 + i * 13 + 1); }), since = s.sharks.map(() => 0);
+      expect(s.sharks.length).toBeGreaterThan(10);
+      while (!s.over) {
+        const was = s.sharks.map((q) => ({ ...q })), ev = R.step(s, s.flyers.map((_, i) => R.fly(s, i, minds[i])));
+        s.sharks.forEach((q, i) => {
+          since[i] += R.DT; const o = was[i]; if (q.mode === "hold" || !s.flyers.some((f) => Math.abs(f.d - q.d) < 600)) return;
+          expect(Math.hypot(q.x - o.x, q.z - o.z), `${o.mode} to ${q.mode}`).toBeLessThan(70 * R.DT);
+          const at = R.nearest(c.river.main, q.x, q.z), up = q.y - R.water(q.x, q.z); expect(at.far).toBeLessThan(R.spot(c.river.main, at.d).half - 1); if (q.mode === "patrol") { if (up > -1.7) fins++; else deep++; }
+        });
+        for (const e of ev) if (e.k === "warn") since[e.shark] = 0; else if (e.k === "leap") { leaps++; expect(since[e.shark]).toBeGreaterThan(R.WARN - 0.1); }
+      }
+    }
+    expect(leaps).toBeGreaterThan(5); expect(fins / (fins + deep)).toBeGreaterThan(0.2); expect(deep / (fins + deep)).toBeGreaterThan(0.2);
+  }, 30_000);
   it("follows the river with hands off, and obeys at once when steered", () => { const s = R.newRace(R.makeCourse(0, 101, 0), 1), ev = run(s, 40, REST); expect(ev.some((e) => e.k === "crash")).toBe(false); expect(s.flyers[0].d).toBeGreaterThan(2500); const q = alone(), h = q.flyers[0].h; run(q, 0.8, { ...REST, x: 1 }); expect(q.flyers[0].h).toBeLessThan(h - 0.4); });
   it("reads controls from outside safely", () => { expect(R.readControls(R.packControls({ x: -0.5, y: 1, boost: true, fire: false, rocket: true }))).toEqual({ x: -0.5, y: 1, boost: true, fire: false, rocket: true }); for (const bad of [null, "x", [NaN, 1e9, 1.5], [{}, [], "7"]]) { const c = R.readControls(bad); expect(Math.abs(c.x) <= 1 && Math.abs(c.y) <= 1 && !c.boost).toBe(true); } });
 });

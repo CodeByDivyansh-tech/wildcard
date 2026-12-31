@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Four } from "@toli/shared";
 import { dailySeed } from "@toli/shared/games/rng";
 import { Button } from "../design/Button";
 import { PlaySettings } from "../design/RaceGraphics";
-import { Modal, Spinner } from "../design/primitives";
+import { Spinner } from "../design/primitives";
 import { gameById, type GameId } from "../data/games";
 import { FreeCellGame } from "../games/arcade/FreeCellGame";
 import { GolfGame } from "../games/arcade/GolfGame";
@@ -18,7 +18,7 @@ import { navigate } from "../lib/router";
 import { reportSoloPlay } from "../lib/playStats";
 import { sfx } from "../lib/sound";
 import type { FourMatch, Player } from "../room/types";
-import { HowToPlay } from "./GameLibrary";
+import { HowToSheet } from "../design/HowTo";
 import { FitBox, GameFrame, GameHeader } from "../design/GameShell";
 
 const SkySolo = lazy(() => import("../games/sky/SkySolo"));
@@ -45,6 +45,19 @@ export function ArcadePlay({ id, daily, local }: { id: GameId; daily: boolean; l
   const g = gameById(id);
   const [help, setHelp] = useState(false);
   const [seed] = useState(() => (daily ? dailySeed(todayLocal(), 7) % 2 ** 31 : freshSeed()));
+  // A game that moves by itself waits while somebody reads; its own pause card can open the guide too.
+  const openHelp = useCallback(() => {
+    window.dispatchEvent(new Event("wildcard:pause"));
+    setHelp(true);
+  }, []);
+  const closeHelp = useCallback(() => {
+    setHelp(false);
+    window.dispatchEvent(new Event("wildcard:resume"));
+  }, []);
+  useEffect(() => {
+    window.addEventListener("wildcard:help", openHelp);
+    return () => window.removeEventListener("wildcard:help", openHelp);
+  }, [openHelp]);
   const reported = useRef(false);
   useEffect(() => {
     markPlayed(id);
@@ -62,7 +75,7 @@ export function ArcadePlay({ id, daily, local }: { id: GameId; daily: boolean; l
         subtitle={<span className="truncate">{local ? "Two players · one device" : daily ? `${id === "runner" ? "Today's run" : "Daily deal"} · ${todayLocal()}` : id === "race" ? "Time trial · your best run is saved here" : "Solo · your best is saved here"}</span>}
         onBack={() => navigate(`/game/${id}`)}
         backLabel={`Back to ${g.name}`}
-        onHelp={() => setHelp(true)}
+        onHelp={openHelp}
         menu={
           (id === "race" || id === "runner" || id === "sky") && <PlaySettings game={id} />
         }
@@ -72,9 +85,7 @@ export function ArcadePlay({ id, daily, local }: { id: GameId; daily: boolean; l
         {local ? <LocalFour /> : Game ? <Game seed={seed} mode={daily ? "daily" : "solo"} onRestart={freshSeed} /> : null}
         </Suspense>
       </main>
-      <Modal open={help} onClose={() => setHelp(false)} title={`How to play ${g.name}`}>
-        <HowToPlay game={g} />
-      </Modal>
+      <HowToSheet id={id} open={help} start="controls" onClose={closeHelp} />
     </GameFrame>
   );
 }

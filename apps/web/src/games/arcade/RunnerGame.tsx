@@ -201,6 +201,12 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
     return () => window.removeEventListener("keydown", key);
   }, [press, start, pause, challenge]);
 
+  useEffect(() => {
+    const stop = () => (phaseRef.current === "run" || phaseRef.current === "count") && !challenge && pause();
+    window.addEventListener("wildcard:pause", stop);
+    return () => window.removeEventListener("wildcard:pause", stop);
+  }, [pause, challenge]);
+
   /* ---------- leaving the tab pauses; in a challenge the round clock keeps going ---------- */
   useEffect(() => {
     const away = () => {
@@ -645,6 +651,11 @@ export function RunnerGame({ seed, mode, spec, onDone, onRestart }: ArcadeProps)
                   Quit
                 </StageButton>
               </div>
+            )}
+            {!challenge && (
+              <StageButton variant="ghost" icon="help" onClick={() => window.dispatchEvent(new Event("wildcard:help"))} testId="runner-howto">
+                How to play
+              </StageButton>
             )}
           </Panel>
         )}

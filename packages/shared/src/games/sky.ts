@@ -3,7 +3,7 @@
  * can run on the server and on a phone. Metres, seconds, radians.
  * x is east, z is south, y is up; heading 0 looks along +z.
  */
-const { sin, cos, max, min, abs, hypot, atan2, PI, floor, sqrt, sign } = Math;
+const { sin, cos, max, min, abs, hypot, atan2, PI, floor, ceil, sqrt, sign } = Math;
 export const DT = 1 / 60, SIZE = 6144;
 export const NORMAL = 66, FAST = 90, LOW = 9, GAP = 36, GATE_TOP = 32, BACK_AFTER = 1.5;
 /** Water: how fast you may sink into it. Below SKIM it is a skim, above CRASH it is a crash. */
@@ -102,6 +102,11 @@ export function makeCourse(place: number, seed: number, level = 0): Course {
   // drifting logs in the slow water of the jungle
   const jungle = [river.falls.at(-1)!.d + 420, zone[0] + 260]; for (let d = jungle[0]; d < jungle[1]; d += 95 + rand(s) * 90) { const q = spot(main, d), side = (rand(s) * 2 - 1) * (q.half - 16), p = beside(q, side); rocks.push({ ...p, r: 3.4, base: q.y, top: 1.5, of: "wood", log: { d, side, turn: (rand(s) - 0.5) * 2.4 } }); }
   const homes: number[][] = [], spread = 225 - level * 25; for (let d = zone[0] + 270; d < zone[1] - 60; d += spread * (0.85 + rand(s) * 0.4)) homes.push([d, (rand(s) * 2 - 1) * 34, rand(s) < 0.72 + level * 0.12 ? 1 : 0, rand(s) < 0.5 ? -1 : 1]); if (homes.length && !homes.some((h) => h[2])) homes[0][2] = 1;
+  // and further up, wherever the river is wide and calm: most of them only swim by
+  { const w = { seed: (seed * 4201 + 29) % 2147483647 || 1 }; for (let d = river.falls[0].d + 520, k = 0; d < zone[0] + 160; d += 330 + rand(w) * 260) { const q = spot(main, d); if (calm(d) !== d || q.half < 40 || river.falls.some((f) => d > f.d - 260 && d < f.d + 330) || beams.some((b) => hypot(b.x - q.x, b.z - q.z) < 130)) { d -= 200; continue; } const lim = q.half - 32; homes.push([d, (rand(w) * 2 - 1) * lim, q.half > 50 && k++ % 3 === 1 && rand(w) < 0.5 + level * 0.2 ? 1 : 0, rand(w) < 0.5 ? -1 : 1]); }
+    // every way they swim stays clear of rocks, piers and gate floats; where none does, there is no shark
+    const solid = [...rocks.filter((r) => !r.log).map((r) => ({ ...r, at: nearest(main, r.x, r.z).d })), ...gates.flatMap((g) => [-1, 1].map((k) => ({ x: g.x + cos(g.h) * (gap / 2 + 1) * k, z: g.z - sin(g.h) * (gap / 2 + 1) * k, r: 4.5, at: g.at })))], found: number[][] = [];
+    for (const h of homes.sort((a, b) => a[0] - b[0])) { const near = solid.filter((r) => abs(r.at - h[0]) < 90), half = spot(main, h[0]).half - 20; for (let k = 0; k < 9; k++) { const side = k ? max(-half, min(half, h[1] + (k % 2 ? 1 : -1) * 9 * ceil(k / 2))) : h[1], q = { id: found.length, d: h[0], side, dir: h[3] }; let free = true; for (let t = 0; t < 260 && free; t += 0.8) { const p = roam(main, q, q.id * 2.7 + t); free = !near.some((r) => hypot(r.x - p.x, r.z - p.z) < r.r + 4.5); } if (free) { found.push([h[0], side, h[2], h[3]]); break; } } } homes.length = 0; homes.push(...found); }
   const o = { seed: (seed * 6007 + 71) % 2147483647 || 1 }, targets: Target[] = []; for (let d = start + 260, k = 0; d < finish - 150; d += 215 + rand(o) * 130, k++) { if (calm(d) !== d) continue; const q = spot(main, d), kind = k % 2 ? "balloon" : "barrel", lim = max(8, min(46, q.half - 18)), p = beside(q, (rand(o) * 2 - 1) * lim); if (!clear(p.x, p.z, kind === "barrel" ? 4 : -14) || rocks.some((w) => hypot(w.x - p.x, w.z - p.z) < w.r + 9)) continue; targets.push({ id: targets.length, kind, ...p, y: q.y + (kind === "barrel" ? 0.7 : 15 + rand(o) * 9), at: d }); }
   return { info, river, place, seed, level, targets, length: main.length, start, gates, rings, rocks, beams, gap, sharkZone: zone, sharkHomes: homes, parts: info.parts.map((q) => ({ d: nearest(main, ...q.at).d, name: q.name })) };
 }
@@ -133,7 +138,7 @@ export interface Shot { id: number; from: number; to: number; x: number; y: numb
 /** Things to shoot at on the river. A barrel throws up a wall of water, a balloon gives a rocket. */
 export interface Target { id: number; kind: "barrel" | "balloon"; x: number; y: number; z: number; at: number }
 export interface Blast { x: number; y: number; z: number; t: number; hit: number[] }
-export interface State { armed: boolean; gone: number[]; blasts: Blast[]; hunt: Hunt | null; shots: Shot[]; fired: number; course: Course; t: number; flyers: Flyer[]; sharks: Shark[]; order: number[]; over: boolean; end: number }
+export interface State { armed: boolean; gone: number[]; blasts: Blast[]; shots: Shot[]; fired: number; course: Course; t: number; flyers: Flyer[]; sharks: Shark[]; order: number[]; over: boolean; end: number }
 export type Event =
   | { k: "gate"; id: number; n: number } | { k: "miss"; id: number; n: number } | { k: "ring"; id: number; n: number } | { k: "close"; id: number; what: "rock" | "shark" | "wall" }
   /** Water: only ever water. `hard` 0 is a skim that begins, 1 is the hardest hit that is not a crash. */
@@ -149,33 +154,43 @@ export type Event =
 export function newRace(course: Course, n: number, armed = false): State {
   const m = course.river.main, flyers = Array.from({ length: n }, (_, i): Flyer => { const row = floor(i / 3), p = spot(m, course.start - 66 - row * 20), at = beside(p, ((i % 3) - 1) * 12 + (row % 2 ? 5 : 0)); return { id: i, ...at, y: p.y + 15 + (i % 2) * 3, h: p.h, p: 0, v: NORMAL, spin: 0, rise: 0, fuel: 0.3, boosting: false, cough: 0, down: 0, safe: 1.5, gate: 0, d: course.start - 66 - row * 20, cut: false, stray: 0, missed: 0, hits: 0, low: 0, done: 0, pull: false, skim: 0, wet: false, near: 99, nearAt: 0, closeWait: 0, rings: [], closes: 0, kick: 0, energy: armed ? 1 : 0, heat: 0, hot: false, next: 0, firing: false, mark: "", hurt: 0, calm: 0, downed: 0, held: 0, holder: -1, shake: 0, shakeTo: 0, aim: -1, lock: 0, guard: 0, peace: 12, trig: false, shots: 0, struck: 0, blocked: 0, engine: 1 }; });
   const sharks = course.sharkHomes.map(([d, side, bold, dir], id): Shark => ({ id, d, side, bold: bold > 0, dir, mode: "patrol", t: id * 2.7, x: 0, y: -2, z: 0, h: 0, p: 0, ax: 0, az: 0, hit: [], far: 99, lane: side, wait: WARN, hurt: 0 }));
-  const s: State = { armed, gone: [], blasts: [], hunt: null, shots: [], fired: 0, course, t: 0, flyers, sharks, order: [], over: false, end: 0 }; for (const q of sharks) swim(s, q, 0, []); return s;
+  const s: State = { armed, gone: [], blasts: [], shots: [], fired: 0, course, t: 0, flyers, sharks, order: [], over: false, end: 0 }; for (const q of sharks) swim(s, q, 0, []); return s;
 }
 export const far = (_s: State, f: Flyer) => (f.done ? 1e7 - f.done : f.d);
 export const ranking = (s: State) => [...s.flyers].sort((a, b) => far(s, b) - far(s, a) || a.id - b.id);
 /** A log drifts; everything else stays. */
 export function rockAt(c: Course, r: Rock, t: number) { if (!r.log) return r; const q = spot(c.river.main, r.log.d + t * 3.2), w = beside(q, r.log.side * min(1, (q.half - 14) / max(20, abs(r.log.side) + 14))); return { ...r, ...w, base: q.y }; }
 
-/* Sharks: they circle near the surface, then warn for about two seconds, then leap across the river. */
-export const WARN = 1.9, LEAP = 1.75, REACH = 36, APEX = 12.5, LOW_PREY = 20, HOLD = 2.8, SHAKES = 4, SCARE = 5;
+/* Sharks: each swims its own winding way along the river, deep for a while and then with its fin in the air. One that hears a plane comes up, rushes across with its back showing, goes under and leaps. */
+export const WARN = 2.6, LEAP = 1.75, REACH = 36, APEX = 12.5, LOW_PREY = 20, HOLD = 2.8, SHAKES = 4, SCARE = 5;
 /** Metres left of the river's middle. */
 export const laneOf = (m: Line, x: number, z: number, d: number) => { const q = spot(m, d); return (x - q.x) * cos(q.h) - (z - q.z) * sin(q.h); };
+/** Where a shark that is left alone swims at a moment: a loop that never quite repeats, along the bends of the river, at a depth that comes and goes. */
+function roam(m: Line, q: Pick<Shark, "id" | "d" | "side" | "dir">, t: number) { const a = (t * 0.27 + 0.35 * sin(t * 0.19 + q.id)) * q.dir + q.id * 2, along = q.d + sin(a) * 46 + 9 * sin(t * 0.31 + q.id), at = spot(m, along), wide = max(6, min(24, at.half - abs(q.side) - 12)), lim = at.half - 9, p = beside(at, max(-lim, min(lim, q.side + cos(a) * wide + 4 * sin(t * 0.43 + q.id * 3)))); return { along, x: p.x, z: p.z, y: at.y - 1.45 + 0.85 * sin(t * 0.38 + q.id * 1.7) - 1.5 * max(0, sin(t * 0.16 + q.id * 2.3)) }; }
+/** Puts a shark on its way, looking where it goes. */
+function wander(m: Line, q: Shark) { const o = roam(m, q, q.t), b = roam(m, q, q.t + 0.12); q.x = o.x; q.z = o.z; q.y = o.y; q.h = atan2(b.x - o.x, b.z - o.z); q.p = max(-0.3, min(0.3, atan2(b.y - o.y, hypot(b.x - o.x, b.z - o.z) + 0.01))); return o; }
+/** Back into the water and out of the game for a while. */
+function leave(q: Shark) { q.mode = "rest"; q.t = 0; q.ax = q.x; q.az = q.z; }
 function swim(s: State, q: Shark, dt: number, out: Event[]) {
   const m = s.course.river.main, at = spot(m, q.d); q.t += dt;
-  if (q.mode === "hold") { const f = s.flyers[q.hit.at(-1)!]; if (!f || f.held <= 0) { q.mode = "rest"; q.ax = q.t = 0; return; } const wag = f.h + 0.6 * sin(q.t * 8); q.x = f.x - sin(f.h) * 2.4 - sin(wag) * 3.1; q.z = f.z - cos(f.h) * 2.4 - cos(wag) * 3.1; q.y = f.y - 1.7 - sin(f.p) * 4; q.h = f.h + 0.6 * sin(q.t * 8); q.p = 0.5; return; }
-  if (q.mode === "patrol" || q.mode === "rest") {
-    const a = q.t * 0.36 * q.dir + q.id * 2, o = beside(at, q.side + cos(a) * 24, sin(a) * 40), b = beside(at, q.side + cos(a + 0.05 * q.dir) * 24, sin(a + 0.05 * q.dir) * 40); q.x = o.x; q.z = o.z; q.h = atan2(b.x - o.x, b.z - o.z); q.y = at.y - 1.25 - 0.75 * sin(q.t * 0.5 + q.id); q.p = 0;
-    if (q.mode === "rest") { if (q.t - q.ax > 6) { q.mode = "patrol"; q.hurt = 0; } return; }
-    if (!q.bold) return; for (const f of s.flyers) { if (f.down > 0 || f.done || f.d > q.d) continue; const eta = (q.d - f.d) / max(40, f.v); if (eta < WARN + LEAP * 0.5 && eta > WARN * 0.8) { q.mode = "warn"; q.t = 0; q.hurt = 0; q.lane = q.side; q.wait = WARN;
+  if (q.mode === "hold") { const f = s.flyers[q.hit.at(-1)!]; if (!f || f.held <= 0) { leave(q); return; } const wag = f.h + 0.6 * sin(q.t * 8); q.x = f.x - sin(f.h) * 2.4 - sin(wag) * 3.1; q.z = f.z - cos(f.h) * 2.4 - cos(wag) * 3.1; q.y = f.y - 1.7 - sin(f.p) * 4; q.h = f.h + 0.6 * sin(q.t * 8); q.p = 0.5; return; }
+  if (q.mode === "patrol") {
+    const { along } = wander(m, q);
+    if (!q.bold) return; for (const f of s.flyers) { if (f.down > 0 || f.done || f.d > along) continue; const eta = (along - f.d) / max(40, f.v); if (eta < WARN + LEAP * 0.5 && eta > WARN * 0.8) { q.mode = "warn"; q.t = 0; q.hurt = 0; q.wait = WARN; const lim = max(0, at.half - 24); q.d = along; q.lane = max(-lim, min(lim, laneOf(m, q.x, q.z, along) + q.dir * REACH * 0.3));
       // it hears a plane that flies low, and meets it where it will be if it holds its line: turn, climb or boost and it misses
-      const up = f.y - at.y; if (up < LOW_PREY && (q.id * 7 + s.course.seed) % 10 < 5 + s.course.level * 2) { const k = 0.5 - 0.5 * sqrt(max(0, 1 - (min(APEX - 0.4, max(1, up)) + 2) / (APEX + 2))), lim = at.half - 24; q.lane = max(-lim, min(lim, laneOf(m, f.x, f.z, f.d) - q.dir * REACH * (k - 0.5))); q.wait = max(WARN, eta - LEAP * k); } q.ax = q.x; q.az = q.z; q.hit = []; out.push({ k: "warn", shark: q.id }); break; } }
+      const up = f.y - at.y; if (up < LOW_PREY && (q.id * 7 + s.course.seed) % 10 < 5 + s.course.level * 2) { const k = 0.5 - 0.5 * sqrt(max(0, 1 - (min(APEX - 0.4, max(1, up)) + 2) / (APEX + 2))); q.lane = max(-lim, min(lim, laneOf(m, f.x, f.z, f.d) - q.dir * REACH * (k - 0.5))); q.wait = max(WARN, eta - LEAP * k); } q.ax = q.x; q.az = q.z; q.hit = []; out.push({ k: "warn", shark: q.id }); break; } }
     return;
   }
+  if (q.mode === "rest") { // falls, if it hung in the air; then dives and swims back to its own way
+    const o = roam(m, q, q.t), k = ss(0.6, 6, q.t), w = water(q.x, q.z), x = q.ax + (o.x - q.ax) * k, z = q.az + (o.z - q.az) * k; if (q.y > w - 0.6 && q.t < 3) { q.y -= dt * (5 + 22 * q.t); q.p = max(-1.2, q.p - dt * 3); if (q.y <= w - 0.6) out.push({ k: "dive", shark: q.id, x: q.x, z: q.z }); return; }
+    const far = hypot(x - q.x, z - q.z), y = q.t < 2.2 ? w - 4.4 : min(o.y, w - 0.9); q.p += (max(-0.7, min(0.5, (y - q.y) * 0.3)) - q.p) * min(1, dt * 4); if (far > 0.02) q.h += turn(q.h, atan2(x - q.x, z - q.z)) * min(1, dt * 3); q.x = x; q.z = z; q.y += (y - q.y) * min(1, dt * 1.6); if (q.t > 7) { q.mode = "patrol"; q.hurt = 0; } return; }
   // it leaps right across the lane, from its own side to the other
   const a = beside(at, q.lane - q.dir * REACH * 0.5), b = beside(at, q.lane + q.dir * REACH * 0.5), h = atan2(b.x - a.x, b.z - a.z);
-  if (q.mode === "warn") { const k = ss(0, 1, min(1, q.t / q.wait)), back = 26 * (1 - k); const tx = a.x - sin(h) * back, tz = a.z - cos(h) * back; q.x = q.ax + (tx - q.ax) * min(1, k * 1.6); q.z = q.az + (tz - q.az) * min(1, k * 1.6); if (k > 0.62) { q.x = tx; q.z = tz; } q.h = h; q.y = at.y - 0.9 - 2.2 * ss(0.7, 1, k); q.p = 0; if (q.t >= q.wait) { q.mode = "leap"; q.t = 0; out.push({ k: "leap", shark: q.id, x: a.x, z: a.z }); } return; }
+  if (q.mode === "warn") { // a curve from where it was to where it leaps, ending in the direction of the leap
+    const k = min(1, q.t / q.wait), k2 = k * k, k3 = k2 * k, h0 = 2 * k3 - 3 * k2 + 1, h1 = k3 - 2 * k2 + k, h2 = 3 * k2 - 2 * k3, h3 = k3 - k2, dx = a.x - q.ax, dz = a.z - q.az, run = 46, x = h0 * q.ax + h1 * dx * 0.5 + h2 * a.x + h3 * sin(h) * run, z = h0 * q.az + h1 * dz * 0.5 + h2 * a.z + h3 * cos(h) * run, to = k > 0.93 ? h : hypot(x - q.x, z - q.z) > 0.02 ? atan2(x - q.x, z - q.z) : q.h; q.h += turn(q.h, to) * min(1, dt * 4.5); q.x = x; q.z = z;
+    const y = at.y - 0.62 - 2.5 * ss(0.68, 0.88, k) + 1.1 * ss(0.9, 1, k), up = (y - q.y) * min(1, dt * (k > 0.6 ? 14 : 2.6)); q.y += up; q.p = 0.7 * ss(0.88, 1, k) - 0.35 * ss(0.66, 0.74, k) * (1 - ss(0.8, 0.9, k)); if (q.t >= q.wait) { q.mode = "leap"; q.t = 0; q.h = h; out.push({ k: "leap", shark: q.id, x: a.x, z: a.z }); } return; }
   const k = q.t / LEAP; q.x = a.x + (b.x - a.x) * k; q.z = a.z + (b.z - a.z) * k; q.y = at.y - 2 + (APEX + 2) * 4 * k * (1 - k); q.h = h; q.p = atan2((APEX + 2) * 4 * (1 - 2 * k), REACH);
-  if (k >= 1) { q.mode = "rest"; q.ax = q.t = 0; out.push({ k: "dive", shark: q.id, x: b.x, z: b.z }); }
+  if (k >= 1) { leave(q); out.push({ k: "dive", shark: q.id, x: b.x, z: b.z }); }
 }
 
 /* Shots: fair by rule. A press waits until the sights are ready, and a shield stays up until the shot has arrived. Only at a plane in front of you, always about two seconds on the way with a warning,
@@ -203,7 +218,7 @@ function guns(s: State, inputs: Controls[], out: Event[]) {
     // a shark on your own tail is hit by shaking, not by shooting
     if (!f.firing || f.next > 0) continue; f.next = RATE; f.heat += HEAT; if (f.heat >= 1) f.hot = true; if (!m?.on) continue; const n = +m.key.slice(1);
     if (m.key[0] === "p") { const o = s.flyers[n]; if (o.guard > 0) { if (rem(s.t, 0.5) < 0.1) out.push({ k: "blocked", id: n, from: f.id, x: o.x, y: o.y, z: o.z }); continue; } o.hurt += HIT; o.calm = 1.1; if (o.hurt >= 1) { o.hurt = 0; o.v *= 0.74; o.cough = max(o.cough, 1.1); o.peace = PEACE; o.boosting = false; o.struck++; f.downed++; f.fuel = min(1, f.fuel + 0.3); out.push({ k: "downed", id: n, from: f.id, x: o.x, y: o.y, z: o.z }); } }
-    else if (m.key[0] === "s") { const q = s.sharks[n]; if (++q.hurt >= SCARE) { out.push({ k: "scared", id: f.id, shark: n, x: q.x, y: max(q.y, water(q.x, q.z)), z: q.z }); q.mode = "rest"; q.ax = q.t = 0; f.fuel = min(1, f.fuel + 0.3); } }
+    else if (m.key[0] === "s") { const q = s.sharks[n]; if (++q.hurt >= SCARE) { out.push({ k: "scared", id: f.id, shark: n, x: q.x, y: max(q.y, water(q.x, q.z)), z: q.z }); leave(q); f.fuel = min(1, f.fuel + 0.3); } }
     else { const q = s.course.targets[n]; s.gone.push(n); if (q.kind === "balloon") { f.energy = min(ENERGY, f.energy + 1); out.push({ k: "pop", id: f.id, target: n, x: q.x, y: q.y, z: q.z }); } else { s.blasts.push({ x: q.x, y: q.y, z: q.z, t: 0, hit: [f.id] }); f.fuel = min(1, f.fuel + 0.12); out.push({ k: "blast", id: f.id, target: n, x: q.x, y: q.y, z: q.z }); } }
   }
   // the water a barrel throws up: a wall 13 m wide and 17 m high for a second and a half
@@ -229,41 +244,9 @@ function arms(s: State, inputs: Controls[], out: Event[]) {
   });
 }
 
-/* ---------- Be the Shark: you wait in the river while six planes race over you ---------- */
-export interface Hunt { d: number; lane: number; vel: number; mode: "swim" | "leap" | "dive" | "move"; t: number; since: number; x: number; y: number; z: number; h: number; p: number; bites: number; leaps: number; places: number; trig: boolean; hit: number[]; from: number }
-export const JUMP = 1.35, JUMP_FAR = 30, JUMP_TOP = 17, HUNTS = 9;
-/** Bites for one, two and three stars. */
-export const STARS = [5, 10, 15];
-export function newHunt(course: Course, n = 6): State { const s = newRace(course, n); s.sharks = []; s.hunt = { d: course.start + 180, lane: 0, vel: 0, mode: "swim", t: 0, since: 0, x: 0, y: -1.2, z: 0, h: 0, p: 0, bites: 0, leaps: 0, places: 1, trig: true, hit: [], from: 0 }; place(s, s.hunt); return s; }
-function place(s: State, q: Hunt, on = 0, y = -1.15) { const at = spot(s.course.river.main, q.d - on), p = beside(at, q.lane); q.x = p.x; q.z = p.z; q.y = at.y + y; q.h = at.h + PI; }
-/** The next good place to wait: ahead of the first plane that can still be caught, away from the falls. */
-function ambush(s: State, q: Hunt) { const up = s.flyers.filter((f) => f.down <= 0 && !f.done && f.d > q.d + 5).map((f) => f.d); const front = up.length ? max(...up) : q.d; let d = max(q.d + 260, front + 66 * 3.6); for (let i = 0; i < 40; i++) { if (!s.course.river.falls.some((f) => d > f.d - 60 && d < f.d + 90) && !s.course.beams.some((b) => b.kind !== "cave" && abs(nearest(s.course.river.main, b.x, b.z).d - d) < 40)) break; d += 20; } return d > s.course.length - 380 ? 0 : d; }
-function hunting(s: State, q: Hunt, u: Controls, out: Event[]) {
-  q.t += DT; q.since += DT; const press = !!u.boost || !!u.fire, now = press && !q.trig; q.trig = press; const at = spot(s.course.river.main, q.d), lim = at.half - 7;
-  q.vel += (max(-1, min(1, u.x || 0)) * (q.mode === "leap" ? 11 : 27) - q.vel) * min(1, DT * 5); if (q.mode !== "move") { q.lane = max(-lim, min(lim, q.lane + q.vel * DT)); }
-  if (q.mode === "swim") { place(s, q, 0, -0.62 + 0.14 * sin(q.t * 2)); q.h -= q.vel * 0.02; q.p = 0; if (now) { q.mode = "leap"; q.t = 0; q.leaps++; q.hit = []; out.push({ k: "leap", shark: -1, x: q.x, z: q.z }); } }
-  else if (q.mode === "leap") { const k = q.t / JUMP; place(s, q, JUMP_FAR * k, -1.4 + JUMP_TOP * 4 * k * (1 - k)); q.p = atan2(JUMP_TOP * 4 * (1 - 2 * k), JUMP_FAR); if (k >= 1) { q.mode = "dive"; q.t = 0; out.push({ k: "dive", shark: -1, x: q.x, z: q.z }); }
-    for (const f of s.flyers) { if (f.down > 0 || f.done || q.hit.includes(f.id)) continue; const dx = f.x - q.x, dy = f.y - q.y, dz = f.z - q.z, ex = sin(q.h) * cos(q.p), ey = sin(q.p), ez = cos(q.h) * cos(q.p), e = max(-3.4, min(3.4, dx * ex + dy * ey + dz * ez)); if (hypot(dx - ex * e, dy - ey * e, dz - ez * e) < 2.9) { q.hit.push(f.id); q.bites++; f.v *= 0.6; f.cough = 1.3; f.safe = 1.5; f.hits++; f.spin += dx * cos(f.h) - dz * sin(f.h) > 0 ? 0.8 : -0.8; out.push({ k: "bite", id: f.id, shark: -1 }); } } }
-  else if (q.mode === "dive") { const k = min(1, q.t / 1); place(s, q, JUMP_FAR * (1 - k), -1.4 - 1.2 * sin(k * PI)); q.p = 0; if (k >= 1) { q.mode = "swim"; q.t = 0; } }
-  else { place(s, q, 0, -5); if (q.t > 0.9) { q.mode = "swim"; q.t = q.since = 0; } }
-  // nobody left to come by here: swim ahead unseen
-  if (q.mode === "swim" && q.t > 0.4 && (q.since > 15 || !s.flyers.some((f) => !f.done && f.down < 1e6 && f.d < q.d - 4 && f.d > q.d - 1100))) { const d = ambush(s, q); if (!d || q.places >= HUNTS) { s.over = true; return; } q.d = d; q.lane = 0; q.vel = 0; q.mode = "move"; q.t = 0; q.places++; }
-}
-
-/** For the ring: the next plane the shark could bite, how late it is for the jump in seconds (0 is now), and how far it must still swim to the side. */
-export function prey(s: State): { id: number; ahead: number; late: number; side: number; high: boolean } | null {
-  const q = s.hunt!, m = s.course.river.main, w = spot(m, q.d).y; let best: ReturnType<typeof prey> = null, bs = 1e9;
-  for (const f of s.flyers) { if (f.down > 0 || f.done || q.d - f.d < 6 || q.d - f.d > 620) continue;
-    // where the plane and the shark's mouth meet, a few steps to get it right
-    const up = f.y - w + sin(f.p) * f.v * 0.3, high = up > JUMP_TOP - 0.4, k = 0.5 - 0.5 * sqrt(max(0, 1 - (min(JUMP_TOP - 1.7, max(0.5, up)) + 1.4) / JUMP_TOP)), t = k * JUMP, ahead = q.d - f.d, late = (ahead - JUMP_FAR * k - 1.5) / f.v - t, was = spot(m, f.d), side = (f.x - was.x) * cos(was.h) - (f.z - was.z) * sin(was.h) + sin(turn(was.h, f.h)) * f.v * max(0, late + t) * 0.6 - q.lane;
-    if (late < -0.16) continue; const sc = late + (high ? 6 : 0) + abs(side) * 0.03; if (sc < bs) { bs = sc; best = { id: f.id, ahead, late, side, high }; } }
-  return best;
-}
-export const JUMP_NOW = 0.1, JUMP_SIDE = 2.6;
-
-export function step(s: State, inputs: Controls[], hunter?: Controls): Event[] {
-  const out: Event[] = [], c = s.course, r = c.river; if (s.over) return out; s.t += DT; if (s.hunt) hunting(s, s.hunt, hunter ?? { x: 0, y: 0, boost: false }, out);
-  for (const q of s.sharks) { if (q.mode === "patrol" && !s.flyers.some((f) => abs(f.d - q.d) < 420)) { q.t += DT; continue; } swim(s, q, DT, out); }
+export function step(s: State, inputs: Controls[]): Event[] {
+  const out: Event[] = [], c = s.course, r = c.river; if (s.over) return out; s.t += DT;
+  for (const q of s.sharks) { if (q.mode === "patrol" && !s.flyers.some((f) => abs(f.d - q.d) < 640)) { q.t += DT; continue; } swim(s, q, DT, out); }
   for (const f of s.flyers) {
     const u = inputs[f.id] ?? { x: 0, y: 0, boost: false }, ix = max(-1, min(1, u.x || 0)), iy = max(-1, min(1, u.y || 0)), l = f.cut ? r.cut : r.main;
     if (f.down > 0) { if ((f.down -= DT) <= 0) { const p = spot(r.main, f.d), w = beside(p, 0); Object.assign(f, { ...w, y: p.y + 16, h: p.h, p: 0, v: 50, spin: 0, rise: 0, down: 0, safe: 2, stray: 0, cough: 0, cut: false, skim: 0, wet: false, near: 99 }); out.push({ k: "back", id: f.id }); } continue; }
@@ -275,7 +258,7 @@ export function step(s: State, inputs: Controls[], hunter?: Controls): Event[] {
     if (abs(ix) < 0.07 && f.held <= 0 && !(s.armed && f.mark)) { const on = spot(l, (f.cut ? nearest(l, f.x, f.z).d : f.d) + 60), help = s.t < 12 ? 0.62 : 0.3; turnTo = max(-help, min(help, turn(f.h, atan2(on.x - f.x, on.z - f.z)) * 1.5)); }
     f.spin += (turnTo - f.spin) * min(1, DT * 5.5); f.h += f.spin * DT * (1.12 - 0.12 * (f.v / NORMAL)); f.rise += (max(iy * 0.66, -dive) - f.rise) * min(1, DT * 4.4); f.p = f.rise;
     // a shark on the tail: it pulls until it is shaken off, by steering hard one way and then the other
-    if (f.held > 0) { f.held -= DT; const to = ix > 0.45 ? 1 : ix < -0.45 ? -1 : 0; if (to && to !== f.shakeTo) { if (f.shakeTo) f.shake++; f.shakeTo = to; } const h = s.sharks[f.holder]; if (f.held <= 0 || f.shake >= SHAKES || !h || h.mode !== "hold") { f.held = 0; f.safe = max(f.safe, 0.8); f.cough = 0; if (h?.mode === "hold") { h.mode = "rest"; h.ax = h.t = 0; } out.push({ k: "free", id: f.id, shark: f.holder }); f.holder = -1; } else if (above > 9) f.rise -= 0.5 * DT; }
+    if (f.held > 0) { f.held -= DT; const to = ix > 0.45 ? 1 : ix < -0.45 ? -1 : 0; if (to && to !== f.shakeTo) { if (f.shakeTo) f.shake++; f.shakeTo = to; } const h = s.sharks[f.holder]; if (f.held <= 0 || f.shake >= SHAKES || !h || h.mode !== "hold") { f.held = 0; f.safe = max(f.safe, 0.8); f.cough = 0; if (h?.mode === "hold") { leave(h); } out.push({ k: "free", id: f.id, shark: f.holder }); f.holder = -1; } else if (above > 9) f.rise -= 0.5 * DT; }
     // speed: engine, boost, gravity, the pull behind another plane
     f.boosting = u.boost && f.fuel > (f.boosting ? 0 : 0.08) && f.cough <= 0 && f.held <= 0; f.pull = false;
     for (const o of s.flyers) { if (o === f || o.down > 0 || o.done) continue; const dx = o.x - f.x, dy = o.y - f.y, dz = o.z - f.z, a = dx * sin(f.h) + dz * cos(f.h); if (a > 6 && a < 48 && abs(dx * cos(f.h) - dz * sin(f.h)) < 5 && abs(dy) < 5) { f.pull = true; break; } }
@@ -339,7 +322,6 @@ export function fly(s: State, id: number, m: Mind): Controls {
   for (const o0 of c.rocks) { if (abs(o0.x - f.x) > 700 || abs(o0.z - f.z) > 700 || (!o0.log && (abs(o0.x - f.x) > 190 || abs(o0.z - f.z) > 190))) continue; const o = rockAt(c, o0, s.t), dx = o.x - f.x, dz = o.z - f.z, a = dx * sin(f.h) + dz * cos(f.h); if (a < 4 || a > see) continue; const w = dx * cos(f.h) - dz * sin(f.h); if (abs(w) < o.r + 5) { if (o.log) { y = max(y, o.base + 5); continue; } const t = at(f.d + a * scale), k = (o.x - t.x) * cos(t.h) - (o.z - t.z) * sin(t.h); side = k > 0 ? k - o.r - 9 : k + o.r + 9; if (a < 70 && abs(w) < o.r + 2 && o.top < 14) y = max(y, o.base + o.top + 5); break; } }
   // a shark that warns: away from its landing side, or above it
   for (const h of s.sharks) if (h.mode === "warn" || h.mode === "leap") { const a = h.d - f.d; if (a > 0 && a < 210 && m.skill > 0.2) { if (m.skill > 0.45) y = max(y, q.y + APEX + 7); else side = h.side + (h.side > 0 ? -34 : 34); } }
-  if (s.hunt) { const a = s.hunt.d - f.d; y = min(y, q.y + 5 + ((id * 5 + s.hunt.places * 3) % 7)); if (a > 0 && a < 150 && ((id * 3 + s.hunt.places * 7) % 10) / 10 < m.skill * 0.9) { const o = s.hunt.lane; if (abs(o - m.side) < 15) side = o + (m.side >= o ? 17 : -17); } }
   const g = c.gates[f.gate]; let tx = 0, tz = 0; const lim = inCut ? 4 : q.half - 15; side = max(-lim, min(lim, side));
   if (g && !inCut && !(f.d < r.from && g.at > r.from && m.cut)) { const ga = g.at - f.d; if (ga > 0 && ga < 330) { const p = spot(r.main, g.at), o = (g.x - p.x) * cos(p.h) - (g.z - p.z) * sin(p.h), k = ss(330, 120, ga); side += (o - side) * k; } }
   const ring = c.rings[m.ring]; if (ring && ring.at > f.d && ring.at < f.d + 170 && !f.rings.includes(ring.id)) { const l = at(ring.at), o = (ring.x - l.x) * cos(l.h) - (ring.z - l.z) * sin(l.h); if (abs(o) < l.half && !(g && abs(g.at - ring.at) < 60)) { side = o; y = ring.y; } }
@@ -361,17 +343,17 @@ export const EXTRA_NAMES = ["Meera", "Arjun", "Kiran", "Zoya", "Kabir", "Tara", 
 export const FILL = 4;
 /** Numbers of a plane, with how finely each is told. True and false count as 1 and 0. */
 const PLANE: Array<[keyof Flyer, number]> = [["x", 100], ["y", 100], ["z", 100], ["h", 1000], ["p", 1000], ["v", 100], ["spin", 1000], ["rise", 1000], ["fuel", 1000], ["boosting", 1], ["cough", 100], ["down", 100], ["safe", 100], ["gate", 1], ["d", 10], ["cut", 1], ["stray", 10], ["missed", 1], ["hits", 1], ["done", 1000], ["skim", 100], ["wet", 1], ["near", 10], ["nearAt", 100], ["closeWait", 10], ["closes", 1], ["kick", 100], ["energy", 100], ["aim", 1], ["lock", 100], ["guard", 100], ["peace", 10], ["trig", 1], ["struck", 1], ["blocked", 1], ["heat", 100], ["hot", 1], ["next", 1000], ["hurt", 100], ["calm", 100], ["downed", 1], ["held", 100], ["holder", 1], ["shake", 1], ["shakeTo", 1], ["engine", 1000]];
-const SHARK: Array<[keyof Shark, number]> = [["t", 100], ["x", 10], ["y", 10], ["z", 10], ["h", 100], ["p", 100], ["ax", 10], ["az", 10], ["lane", 10], ["wait", 100], ["hurt", 1]], SHARK_MODES: SharkMode[] = ["patrol", "warn", "leap", "rest", "hold"];
+const SHARK: Array<[keyof Shark, number]> = [["t", 100], ["d", 10], ["x", 10], ["y", 10], ["z", 10], ["h", 100], ["p", 100], ["ax", 10], ["az", 10], ["lane", 10], ["wait", 100], ["hurt", 1]], SHARK_MODES: SharkMode[] = ["patrol", "warn", "leap", "rest", "hold"];
 const put = (v: unknown, k: number) => Math.round(+(v as number) * k) / k;
 export interface Snap { n: number; t: number; end: number; f: number[][]; q: number[][]; s: number[][]; g: number[]; b: number[][]; o: number[]; acks: Record<string, number>; c: number[][]; ev?: Event[] }
 export type SnapState = Omit<Snap, "n" | "acks" | "c" | "ev">;
 export function packState(s: State): SnapState {
-  return { t: put(s.t, 1000), end: put(s.end, 100), f: s.flyers.map((f) => [...PLANE.map(([k, m]) => put(f[k], m)), f.rings.reduce((a, r) => a + 2 ** r, 0)]), q: s.sharks.map((q) => [SHARK_MODES.indexOf(q.mode), ...SHARK.map(([k, m]) => put(q[k], m)), ...q.hit]), s: s.shots.map((q) => [q.id, q.from, q.to, put(q.x, 10), put(q.y, 10), put(q.z, 10), put(q.h, 1000), put(q.p, 1000), put(q.t, 100), put(q.v, 10)]), g: s.gone, b: s.blasts.map((b) => [put(b.x, 10), put(b.y, 10), put(b.z, 10), put(b.t, 100), ...b.hit]), o: s.order };
+  return { t: put(s.t, 1000), end: put(s.end, 100), f: s.flyers.map((f) => [...PLANE.map(([k, m]) => put(f[k], m)), f.rings.reduce((a, r) => a + 2 ** r, 0)]), q: s.sharks.map((q) => (q.mode === "patrol" ? [0, put(q.t, 100), put(q.d, 10)] : [SHARK_MODES.indexOf(q.mode), ...SHARK.map(([k, m]) => put(q[k], m)), ...q.hit])), s: s.shots.map((q) => [q.id, q.from, q.to, put(q.x, 10), put(q.y, 10), put(q.z, 10), put(q.h, 1000), put(q.p, 1000), put(q.t, 100), put(q.v, 10)]), g: s.gone, b: s.blasts.map((b) => [put(b.x, 10), put(b.y, 10), put(b.z, 10), put(b.t, 100), ...b.hit]), o: s.order };
 }
 /** The state a phone goes on from: news from the server laid over what never changes. */
 export function unpackState(was: State, n: SnapState): State {
   const flyers = was.flyers.map((f, i) => { const a = n.f[i], o = { ...f } as unknown as Record<string, unknown>; if (!a) return f; PLANE.forEach(([k], j) => { o[k] = typeof f[k] === "boolean" ? a[j] === 1 : a[j]; }); let bits = a[PLANE.length]; const rings: number[] = []; for (let r = 0; bits > 0; r++) { if (bits % 2) rings.push(r); bits = floor(bits / 2); } o.rings = rings; return o as unknown as Flyer; });
-  const sharks = was.sharks.map((q, i) => { const a = n.q[i], o = { ...q } as unknown as Record<string, unknown>; if (!a) return q; o.mode = SHARK_MODES[a[0]]; SHARK.forEach(([k], j) => { o[k] = a[j + 1]; }); o.hit = a.slice(SHARK.length + 1); return o as unknown as Shark; });
+  const sharks = was.sharks.map((q, i) => { const a = n.q[i], o = { ...q } as unknown as Record<string, unknown>; if (!a) return q; if (!a[0]) { const p: Shark = { ...q, mode: "patrol", t: a[1], d: a[2], hurt: 0 }; wander(was.course.river.main, p); return p; } o.mode = SHARK_MODES[a[0]]; SHARK.forEach(([k], j) => { o[k] = a[j + 1]; }); o.hit = a.slice(SHARK.length + 1); return o as unknown as Shark; });
   return { ...was, t: n.t, end: n.end, over: false, flyers, sharks, order: [...n.o], gone: [...n.g], shots: n.s.map(([id, from, to, x, y, z, h, p, t, v]) => ({ id, from, to, x, y, z, h, p, t, v })), blasts: n.b.map(([x, y, z, t, ...hit]) => ({ x, y, z, t, hit })) };
 }
 export const packControls = (c: Controls): number[] => [put(c.x, 100), put(c.y, 100), (c.boost ? 1 : 0) + (c.fire ? 2 : 0) + (c.rocket ? 4 : 0)];

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Race } from "@toli/shared";
 import { buzz } from "../../lib/motion";
 import { Avatar } from "../../design/Avatar";
+import { HelpSpot } from "../../design/HowTo";
 import { Icon } from "../../design/Icon";
 import { Spinner } from "../../design/primitives";
 import { cn } from "../../lib/cn";
@@ -97,7 +98,19 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
   // Keyboard, buttons, and tilt or drag each write their own; every step reads them together.
   const keys = useRef<Keys>({ ...NO_KEYS });
   const pads = useRef<Keys>({ ...NO_KEYS });
-  const blocked = racing && upright;
+  // A time trial also waits while somebody reads how to play.
+  const [reading, setReading] = useState(false);
+  useEffect(() => {
+    if (!trial) return;
+    const stop = () => setReading(true), go = () => setReading(false);
+    window.addEventListener("wildcard:pause", stop);
+    window.addEventListener("wildcard:resume", go);
+    return () => {
+      window.removeEventListener("wildcard:pause", stop);
+      window.removeEventListener("wildcard:resume", go);
+    };
+  }, [trial]);
+  const blocked = racing && (upright || reading);
   const [resumeAt, setResumeAt] = useState(0);
   const wasBlocked = useRef(blocked);
   // Before the next picture: a frame driven between the notice and the count would cost time.
@@ -293,7 +306,7 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
 
   return (
     <div className={cn("race-view no-callout overflow-hidden", sideways && !bars ? "fixed inset-0 z-[31]" : "relative h-[calc(100dvh-64px)] w-full")} style={{ background: LOOKS[Race.placeOf(match.track)].sky }} data-testid="race-view" data-track={match.track} data-full={sideways && !bars ? "" : undefined}>
-      {blocked && !match.finishers.some((f) => f.id === me.id) && <TurnPhone note={trial ? (match.stage === "racing" ? "Your time is stopped until you turn back." : "The clock starts when you do.") : match.stage === "racing" ? "The race is running. Your car waits for you." : "Everyone starts together when you are ready."} />}
+      {blocked && !reading && !match.finishers.some((f) => f.id === me.id) && <TurnPhone note={trial ? (match.stage === "racing" ? "Your time is stopped until you turn back." : "The clock starts when you do.") : match.stage === "racing" ? "The race is running. Your car waits for you." : "Everyone starts together when you are ready."} />}
       <Suspense fallback={<div className="grid h-full place-items-center"><Spinner size={36} /></div>}>
         {use3D ? <RaceCanvas3D store={store} racers={racers} follow={follow} nextCheckpoint={nextCheckpoint} trackId={match.track} graphics={graphics} toGo={toGo} over={over} onFail={fail3D} /> : <RaceCanvas2D store={store} racers={racers} follow={follow} trackId={match.track} />}
       </Suspense>
@@ -322,6 +335,7 @@ export function RaceView({ room, match, trial }: { room: Pick<RoomState, "player
             </HudBox>
           )}
         </div>
+        {sideways && !bars && <HelpSpot className="top-2 left-[calc(50%+34px)] h-9 w-11 bg-[#171a1f]/70 text-[#f5f2e9]" />}
         {sideways && (
           <button type="button" onClick={() => setBars((v) => !v)} aria-expanded={bars} aria-label={bars ? "Hide the menu bar" : "Show the menu bar"} className="pointer-events-auto absolute top-2 left-1/2 z-10 grid h-9 w-14 -translate-x-1/2 place-items-center rounded-full bg-[#171a1f]/70 text-[#f5f2e9]" data-testid="race-bars">
             <Icon name="chevronDown" size={20} className={cn(bars && "rotate-180")} />

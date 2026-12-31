@@ -14,7 +14,7 @@ import { navigate } from "../lib/router";
 import { usePlayStats, fmtPlays } from "../lib/playStats";
 import { useSettings } from "../lib/settings";
 import { loadProfile } from "../room/RoomProvider";
-import { HowToPlay } from "./GameLibrary";
+import { HowToPage, HowToSheet } from "../design/HowTo";
 import { goCreate } from "./Landing";
 import { SiteFooter, SiteHeader } from "./layout";
 
@@ -32,6 +32,7 @@ export function GameDetailPage({ id }: { id: GameId }) {
   const store = useArcade();
   const plays = usePlayStats()?.plays[id];
   const [level, setLevel] = useState<"easy" | "medium" | "hard">("medium");
+  const [help, setHelp] = useState(false);
   const fav = store.favourites.includes(id);
   const best = store.best[id];
   const soon = g.status === "soon";
@@ -54,6 +55,12 @@ export function GameDetailPage({ id }: { id: GameId }) {
         <button onClick={() => navigate("/games")} className="glass inline-flex h-11 items-center gap-1 rounded-full pr-4 pl-3 text-sm font-semibold text-ink-2 hover:text-ink">
           <Icon name="chevronLeft" size={16} /> {t("gamesPageTitle")}
         </button>
+        {!soon && (
+          <button onClick={() => setHelp(true)} className="glass float-right inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-ink-2 hover:text-ink" data-testid="detail-howto">
+            <Icon name="help" size={18} /> How to play
+          </button>
+        )}
+        <HowToSheet id={id} open={help} onClose={() => setHelp(false)} />
 
         {/* Phones: a small card beside the name, so the Play button is on the first screen. */}
         <div className="glass mt-1 grid grid-cols-[112px_minmax(0,1fr)] gap-x-4 gap-y-4 rounded-sheet p-3 min-[390px]:gap-y-6 min-[390px]:p-4 md:mt-3 md:p-8 md:grid-cols-[320px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-12 md:gap-y-5">
@@ -137,7 +144,7 @@ export function GameDetailPage({ id }: { id: GameId }) {
 
                 <section className="mt-5 max-w-xl">
                   <h2 className="mb-4 text-2xl font-extrabold">How to play</h2>
-                  <HowToPlay game={g} />
+                  <HowToPage id={id} />
                 </section>
               </>
             )}

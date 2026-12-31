@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sky as R, type SkyMatch } from "@toli/shared";
+import { HelpSpot } from "../../design/HowTo";
 import { Icon } from "../../design/Icon";
 import { SpeedMeter } from "../../design/SpeedMeter";
 import { cn } from "../../lib/cn";
@@ -62,6 +63,7 @@ export default function SkyView({ room, match }: { room: RoomState; match: SkyMa
     <div className={cn("overflow-hidden", sideways && !bars ? "fixed inset-0 z-[31]" : "relative h-[calc(100dvh-64px)] w-full")} data-testid="sky-view" data-stage={match.stage} data-armed={match.armed || undefined} data-loaded={!loading || undefined}>
       <div ref={box} className="no-callout absolute inset-0" />
       {!can3D && <No3D lost={lost} />}
+      {sideways && !bars && <HelpSpot className="top-2 right-[66px] h-11 w-11 bg-[#102a38]/70 text-[#f6f3ea]" />}
       {sideways && (
         <button type="button" onClick={() => setBars((v) => !v)} aria-expanded={bars} aria-label={bars ? "Hide the menu bar" : "Show the menu bar"} className="absolute top-2 right-3 z-10 grid h-11 w-12 place-items-center rounded-full bg-[#102a38]/70 text-[#f6f3ea]" data-testid="sky-bars">
           <Icon name="chevronDown" size={20} className={cn(bars && "rotate-180")} />

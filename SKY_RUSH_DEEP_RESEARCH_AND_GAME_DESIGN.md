@@ -151,7 +151,9 @@ It is a plane, not a boat. The game teaches this with a "Pull up!" sign and a sh
 | Raise the shield | Blocked 10 times |
 | Turn hard in time | Dodged 8 times |
 
-### Be the Shark (Essential, built, for one player)
+### Be the Shark (taken out again)
+
+*(Removed on 31 December 2026: sharks are part of the river, not a character to play. See `WILDCARD_SKY_RUSH_WATER_SHARK_AUDIO_AND_HOW_TO_PLAY_FIXES.md`.)*
 
 You wait in the river. Six planes race over you. Swim left and right, and jump when the ring around the next plane turns green. 5, 10 and 15 bites give one, two and three stars. None of the games studied in section 2 has it.
 
@@ -236,5 +238,4 @@ The rules contain no drawing and run at a fixed 60 steps a second, so the same f
 1. **Now:** play it on a real phone and tell what feels wrong.
 2. Tune flying, guns, sharks and speed.
 3. Second river: Jungle River Delta.
-4. Be the Shark in rooms, as a card that the last player can pick.
-5. More aircraft.
+4. More aircraft.

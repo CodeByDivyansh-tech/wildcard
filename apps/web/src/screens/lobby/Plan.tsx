@@ -3,13 +3,12 @@ import { useState } from "react";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Poster } from "../../design/Posters";
-import { Modal } from "../../design/primitives";
 import { gameById, minutesLabel, playersLabel } from "../../data/games";
 import { cn } from "../../lib/cn";
 import { navigate } from "../../lib/router";
 import { useSettings } from "../../lib/settings";
 import type { RoomState } from "../../room/types";
-import { HowToPlay } from "../GameLibrary";
+import { HowToSheet } from "../../design/HowTo";
 
 /** One card, or a fan of up to three, lying on the table. */
 function Cards({ games }: { games: GameId[] }) {
@@ -58,15 +57,13 @@ export function TableCentre({ room, isHost, onChange }: { room: RoomState; isHos
                 </Button>
               )}
           {!party && (
-            <Button variant="ghost" size="sm" onClick={() => setHelp(true)}>
+            <Button variant="ghost" size="sm" icon="help" onClick={() => setHelp(true)} data-testid="lobby-howto">
               How to play
             </Button>
           )}
         </div>
       </div>
-      <Modal open={help} onClose={() => setHelp(false)} title={game.name}>
-        <HowToPlay game={game} />
-      </Modal>
+      <HowToSheet id={game.id} open={help} onClose={() => setHelp(false)} />
     </div>
   );
 }
