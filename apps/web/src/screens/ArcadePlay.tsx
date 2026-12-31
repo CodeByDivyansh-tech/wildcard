@@ -21,6 +21,7 @@ import type { FourMatch, Player } from "../room/types";
 import { HowToPlay } from "./GameLibrary";
 import { FitBox, GameFrame, GameHeader } from "../design/GameShell";
 
+const SkySolo = lazy(() => import("../games/sky/SkySolo"));
 const TimeTrial = lazy(() => import("../games/race/TimeTrial"));
 
 const freshSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -33,6 +34,7 @@ export const ARCADE: Partial<Record<GameId, (p: ArcadeProps) => React.ReactEleme
   golf: GolfGame,
   pool: PoolPractice,
   race: () => <TimeTrial />,
+  sky: () => <SkySolo />,
 };
 
 /**
@@ -62,7 +64,7 @@ export function ArcadePlay({ id, daily, local }: { id: GameId; daily: boolean; l
         backLabel={`Back to ${g.name}`}
         onHelp={() => setHelp(true)}
         menu={
-          (id === "race" || id === "runner") && <PlaySettings game={id} />
+          (id === "race" || id === "runner" || id === "sky") && <PlaySettings game={id} />
         }
       />
       <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="game-stage">

@@ -30,6 +30,7 @@ import { LudoGame } from "./games/ludo";
 import { QuizGame } from "./games/quiz";
 import { RaceGame } from "./games/race";
 import { RumbleGame } from "./games/rumble";
+import { SkyGame } from "./games/sky";
 import { SnakesGame } from "./games/snakes";
 import { ChallengeGameController } from "./games/challenge";
 import { countPlay } from "./stats";
@@ -89,7 +90,7 @@ export class PartyRoom extends Room {
       phase: "WAITING",
       players: [],
       selectedGame: opts.partyDraft?.queue[0] ?? "ludo",
-      settings: { ludoTokens: 4, botLevel: "medium", raceLaps: 2, raceTrack: "random", quizCategories: ["cricket", "bollywood", "gk", "science", "tech", "culture"], quizRounds: 8, imposters: 1, rumbleFill: true },
+      settings: { ludoTokens: 4, botLevel: "medium", raceLaps: 2, raceTrack: "random", quizCategories: ["cricket", "bollywood", "gk", "science", "tech", "culture"], quizRounds: 8, imposters: 1, rumbleFill: true, skyMode: "speed", skyFill: true },
       match: null,
       matchNo: 0,
       lastResult: null,
@@ -107,7 +108,7 @@ export class PartyRoom extends Room {
       closed: null,
     };
 
-    for (const type of ["race.input", "rumble.input"])
+    for (const type of ["race.input", "rumble.input", "sky.input"])
       this.onMessage(type, (client, input) => {
         const p = this.bySession(client.sessionId);
         if (p && this.data.phase === "PLAYING" && this.data.match?.kind === type.split(".")[0]) this.game?.input?.(p.id, input);
@@ -657,6 +658,7 @@ export class PartyRoom extends Room {
         ludo: () => new LudoGame(ctx),
         race: () => new RaceGame(ctx),
         rumble: () => new RumbleGame(ctx),
+        sky: () => new SkyGame(ctx),
         four: () => new FourGame(ctx),
         clash: () => new ClashGame(ctx),
         snakes: () => new SnakesGame(ctx),
@@ -770,6 +772,7 @@ export class PartyRoom extends Room {
     if (m.kind === "four") return m.seats.includes(id);
     if (m.kind === "race") return m.grid.includes(id);
     if (m.kind === "rumble") return m.trucks.includes(id);
+    if (m.kind === "sky") return m.planes.includes(id);
     if (m.kind === "snakes" || m.kind === "carrom" || m.kind === "pool") return m.state.seats.includes(id);
     if (m.kind === "imposter") return m.players.includes(id);
     if (m.kind === "challenge") return id in m.players;

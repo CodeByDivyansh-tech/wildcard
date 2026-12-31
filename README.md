@@ -1,8 +1,8 @@
 # Wildcard
 
-Browser party games for friend groups. Make a room, share the 6-character code or link, and play together live: **8 Ball Pool** (real cue-ball physics, singles or doubles), **Ludo**, **Kerb Rush** (3D racing: six long routes, three short circuits, eight cars), **Rust Rumble** (ram other trucks, knock their scrap loose and hold the most when time runs out: a shipyard hall, a scrapyard and a ship's deck), **Carrom**, **Snakes & Ladders**, **Quiz Battle**, **Imposter**, **Four in a Row** and **Quick Clash** (Draw & Guess is planned next). You can add computer players when friends are short.
+Browser party games for friend groups. Make a room, share the 6-character code or link, and play together live: **8 Ball Pool** (real cue-ball physics, singles or doubles), **Ludo**, **Kerb Rush** (3D racing: six long routes, three short circuits, eight cars), **Rust Rumble** (ram other trucks, knock their scrap loose and hold the most when time runs out: a shipyard hall, a scrapyard and a ship's deck), **Sky Rush** (a 12 km air race down a wild river, pure speed or with guns, past waterfalls and sharks), **Carrom**, **Snakes & Ladders**, **Quiz Battle**, **Imposter**, **Four in a Row** and **Quick Clash** (Draw & Guess is planned next). You can add computer players when friends are short.
 
-**Arcade:** a game library (`#/games`) that asks how many of you there are, with search and your own saved, favourite and recent games first, a detail page for every game, and five games you can also play alone: **Terrace Dash**, **FreeCell** (with a daily deal), **Memory Match**, **Tile Trio** and **Mini Golf**. In a room or a Game Party they become challenge rounds: everyone plays the same seeded challenge and the server replays each result before ranking it. See `ARCADE_REPORT.md`.
+**Arcade:** a game library (`#/games`) that asks how many of you there are, with search and your own saved, favourite and recent games first, a detail page for every game, **Sky Rush** alone on your device (speed race, armed race, or be the shark), and five games you can also play alone: **Terrace Dash**, **FreeCell** (with a daily deal), **Memory Match**, **Tile Trio** and **Mini Golf**. In a room or a Game Party they become challenge rounds: everyone plays the same seeded challenge and the server replays each result before ranking it. See `ARCADE_REPORT.md`.
 
 **Every round is different, and harder:** when a room plays a game again it gets another map, board, layout or set of challenges. Tile Trio, Memory Match and FreeCell have levels when you play alone.
 
@@ -27,6 +27,7 @@ tests/e2e_phone_controls.py  Kerb Rush on a phone: turning it sideways, the four
 tests/e2e_boards.py    Ludo, Snakes & Ladders and Four in a Row boards: pawns on the right squares, falling discs, plain fallback: 5 checks
 tests/e2e_cards.py     Memory Match, Tile Trio and FreeCell: whole games, cards and tiles in their places, the finish, a phone held sideways, plain fallback: 7 checks
 tests/e2e_levels.py    Levels in the solo games, what changes when a room plays again, all ten Quick Clash challenges, the Quiz stage and the Imposter table: 11 checks
+tests/e2e_sky.py       Sky Rush: alone (speed race, armed race, Be the Shark), two friends in one room, a reload, six screen sizes, rematch, Game Party: 7 checks (needs both servers)
 tests/e2e_glass.py     Glass panels: real blur, readable text on every page, none in running games: 6 checks
 tests/e2e_rumble.py    Rust Rumble: against computers, two friends in a room, six screen sizes, Game Party, library and settings: 6 checks
 tests/e2e_golf3d.py    Mini Golf in 3D: the three courses, dragging to putt, a whole hole, the flat fallback, ten visits: 6 checks

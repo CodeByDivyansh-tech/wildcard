@@ -21,7 +21,7 @@ export const FACES: Face[] = ["smile", "grin", "wink", "cool", "wow", "sleepy", 
 export type PlayerColor = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type Connection = "online" | "reconnecting" | "offline";
 
-export type GameId = "ludo" | "race" | "pool" | "carrom" | "snakes" | "quiz" | "imposter" | "four" | "clash" | "runner" | "freecell" | "memory" | "tiles" | "golf" | "rumble" | "draw";
+export type GameId = "ludo" | "race" | "pool" | "carrom" | "snakes" | "quiz" | "imposter" | "four" | "clash" | "runner" | "freecell" | "memory" | "tiles" | "golf" | "rumble" | "sky" | "draw";
 /** Games with server rules in this release (see games/meta.ts). The rest are listed as coming soon. */
 export const PLAYABLE: GameId[] = LIVE_GAME_IDS;
 
@@ -143,6 +143,23 @@ export interface RumbleMatch {
   startedAt: number;
 }
 
+export interface SkyMatch {
+  kind: "sky";
+  /** Who flies each plane: player ids, then "cpu:0" … for computers that only fill the sky. */
+  planes: string[];
+  /** Everything about the river follows from these (see Sky.makeCourse). */
+  seed: number;
+  level: number;
+  /** Guns, rockets and shields, or a pure race. */
+  armed: boolean;
+  stage: "countdown" | "playing" | "finished";
+  /** Server time the race starts. */
+  goAt: number;
+  /** Phones still loading the river; the start waits for them a little. */
+  waitingFor?: string[];
+  startedAt: number;
+}
+
 export interface SnakesMatch {
   kind: "snakes";
   state: SnakesState;
@@ -234,7 +251,7 @@ export interface ChallengeMatch {
   players: Record<string, ChallengePlayer>;
 }
 
-export type Match = FourMatch | ClashMatch | LudoMatch | RaceMatch | RumbleMatch | SnakesMatch | CarromMatch | PoolMatch | QuizMatch | ImposterMatch | ChallengeMatch;
+export type Match = FourMatch | ClashMatch | LudoMatch | RaceMatch | RumbleMatch | SkyMatch | SnakesMatch | CarromMatch | PoolMatch | QuizMatch | ImposterMatch | ChallengeMatch;
 
 export interface Placing {
   playerId: string;
@@ -303,6 +320,7 @@ export const ACHIEVEMENTS: Record<string, { title: string; detail: string }> = {
   first_win: { title: "First Victory", detail: "Won a game in this room" },
   racer: { title: "Racing Champion", detail: "Won a Kerb Rush race" },
   rumble: { title: "Scrap King", detail: "Won a Rust Rumble match" },
+  sky: { title: "River Ace", detail: "Won a Sky Rush race" },
   ludo: { title: "Ludo Master", detail: "Won a game of Ludo" },
   carrom: { title: "Carrom King", detail: "Won a game of Carrom" },
   pool: { title: "Pool Shark", detail: "Won a game of 8 Ball Pool" },
@@ -328,6 +346,10 @@ export interface GameSettings {
   imposters: 1 | 2;
   /** Rust Rumble: computers fill a group of two or three. */
   rumbleFill: boolean;
+  /** Sky Rush: a pure race, or one with guns and rockets. */
+  skyMode: "speed" | "armed";
+  /** Sky Rush: computers fill a group of two or three. */
+  skyFill: boolean;
 }
 
 export interface RoomState {
@@ -405,6 +427,7 @@ export type ClientMessage =
   | { type: "race.ready" }
   /** This phone shows the arena of this round. */
   | { type: "rumble.ready"; round: number }
+  | { type: "sky.ready" }
   | { type: "snakes.roll"; turnNo: number }
   | { type: "snakes.choose"; which: 0 | 1; turnNo: number }
   | { type: "carrom.shot"; shot: Shot; turnNo: number }

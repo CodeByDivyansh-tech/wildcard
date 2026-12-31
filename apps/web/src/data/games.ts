@@ -86,6 +86,23 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
     ],
     controls: ["Phone: arrows to steer, the big RAM button for a burst of speed, BACK to brake and reverse. The gas works by itself; change that in the game menu", "Keyboard: arrows or WASD to drive, Space to ram"],
   },
+  sky: {
+    tagline: "Down the river, over the sharks",
+    blurb: "Small planes race 12 km down a wild river: gorge, waterfalls, jungle and sea. Pure speed or with guns. Alone, you can also be the shark.",
+    howTo: [
+      "Fly between the red and white pylons. First at the sea wins, after about three minutes.",
+      "Below 9 metres your boost fills. Yellow rings push you at once.",
+      "A light touch on the water is fine for about a second. Coming down steeply is a crash.",
+      "Sharks listen for low planes. Foam and a red fin show where one will jump, two seconds before. Turn, climb or boost.",
+      "A shark holds on? Steer hard left and right until it lets go.",
+      "Armed race: put a plane inside the circle and hold fire. About a second downs it, and it loses speed. Guns get hot, so fire in bursts.",
+      "Rockets come from rings and balloons. The same button is your shield when you are shot at. Barrels throw up a wall of water.",
+      "After Horseshoe Bend a narrow crack opens on the left: shorter, dark and tight.",
+      "Be the shark, alone only: swim left and right, and jump when the ring closes on a plane.",
+      "Gates, rocks and sharks move every race, and the river gets harder when you play again.",
+    ],
+    controls: ["Phone: left thumb steers, climbs and dives. BOOST, FIRE and ROCKET are under the right thumb", "Keyboard: arrows or WASD, Space to boost. Armed: hold F to fire, R for a rocket or the shield", "Up can also mean dive, and you can tilt the phone: open Settings in the solo game"],
+  },
   pool: {
     tagline: "Break, run the table, sink the 8",
     blurb: "Real cue-ball physics: spin, follow, draw and cushions. 1-v-1, 2-v-2 doubles, against the computer, or practise alone.",
@@ -217,7 +234,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
 };
 
-const ORDER: GameId[] = ["rumble", "pool", "ludo", "race", "runner", "carrom", "freecell", "snakes", "golf", "quiz", "tiles", "imposter", "memory", "four", "clash", "draw"];
+const ORDER: GameId[] = ["sky", "rumble", "pool", "ludo", "race", "runner", "carrom", "freecell", "snakes", "golf", "quiz", "tiles", "imposter", "memory", "four", "clash", "draw"];
 
 export const GAMES: GameMeta[] = ORDER.map((id) => {
   const info = GAME_INFO[id];

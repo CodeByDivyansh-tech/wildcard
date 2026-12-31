@@ -309,6 +309,23 @@ function RumbleArt() {
   );
 }
 
+function SkyArt() {
+  return (
+    <g>
+      <path d="M6 74c22-9 38 4 60-3s44-9 88 1v10H6z" fill="#2f9aa0" />
+      <path d="M96 76c4-15 14-22 27-23-5 7-5 16 1 23z" fill="#4a5a63" />
+      <path d="M90 77h42" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity=".8" />
+      <g transform="rotate(-10 70 38)">
+        <path d="M28 38c0-5 12-8 32-8h30c9 0 14 4 14 8s-5 8-14 8H60c-20 0-32-3-32-8z" fill="#e9dfc8" />
+        <path d="M60 36l-12-26h12l22 26zM60 40l-12 26h12l22-26z" fill="#c23a24" />
+        <path d="M30 38l-8-13h8l11 11zM30 38l-6 8h7l10-7z" fill="#c23a24" />
+        <path d="M74 33c4-4 11-4 15 0l-3 4H75z" fill="#22343f" />
+        <path d="M105 24c2 9 2 19 0 28" stroke="#ffb52e" strokeWidth="3" strokeLinecap="round" fill="none" />
+      </g>
+    </g>
+  );
+}
+
 const ART: Record<GameId, () => ReactElement> = {
   pool: PoolArt,
   runner: RunnerArt,
@@ -319,6 +336,7 @@ const ART: Record<GameId, () => ReactElement> = {
   ludo: Ludo,
   race: RaceArt,
   rumble: RumbleArt,
+  sky: SkyArt,
   carrom: CarromArt,
   snakes: Snakes,
   four: Four,

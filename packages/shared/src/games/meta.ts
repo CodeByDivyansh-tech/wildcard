@@ -62,6 +62,7 @@ export const GAME_INFO: Record<GameId, GameInfo> = {
   tiles: challenge({ id: "tiles", name: "Tile Trio", category: "puzzle", minutes: 4, mood: "both", live: true, modes: ["solo", "online", "party"], difficulty: "Medium" }),
   golf: challenge({ id: "golf", name: "Mini Golf", category: "sports", minutes: 5, mood: "both", live: true, modes: ["solo", "online", "party"], difficulty: "Easy to learn" }),
   rumble: sync({ id: "rumble", name: "Rust Rumble", category: "arcade", min: 2, max: 8, minutes: 5, mood: "both", live: true, bots: true, modes: ["cpu", "online", "party"], difficulty: "Easy to learn" }),
+  sky: sync({ id: "sky", name: "Sky Rush", category: "racing", min: 2, max: 8, minutes: 4, mood: "both", live: true, bots: true, modes: ["solo", "online", "party"], difficulty: "Medium" }),
   draw: sync({ id: "draw", name: "Draw & Guess", category: "party", min: 3, max: 12, minutes: 8, mood: "fun", live: false, bots: false, modes: [], difficulty: "Easy" }),
 };
 

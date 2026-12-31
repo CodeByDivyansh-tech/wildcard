@@ -9,7 +9,7 @@ import { cn } from "../lib/cn";
 export const posterUrl = (id: GameId, wide = false) => `${import.meta.env.BASE_URL}posters/${id}${wide ? "-wide" : ""}.webp`;
 
 /** Where to look when a cover is shown wide instead of tall. */
-const FOCUS: Partial<Record<GameId, string>> = { ludo: "50% 48%", race: "50% 62%", four: "50% 78%", quiz: "50% 22%", imposter: "50% 12%", runner: "50% 60%", rumble: "50% 60%", freecell: "50% 40%", pool: "50% 45%" };
+const FOCUS: Partial<Record<GameId, string>> = { ludo: "50% 48%", race: "50% 62%", four: "50% 78%", quiz: "50% 22%", imposter: "50% 12%", runner: "50% 60%", rumble: "50% 60%", sky: "50% 45%", freecell: "50% 40%", pool: "50% 45%" };
 
 export function Poster({ id, className }: { id: GameId; className?: string }) {
   if (id === "draw")

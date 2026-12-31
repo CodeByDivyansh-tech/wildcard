@@ -10,7 +10,7 @@ import type { RoomState } from "../../room/types";
 import { RaceRules } from "./RaceMap";
 
 export const LEVEL_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
-const HAS_SETTINGS: GameId[] = ["race", "ludo", "quiz", "imposter", "rumble"];
+const HAS_SETTINGS: GameId[] = ["race", "ludo", "quiz", "imposter", "rumble", "sky"];
 
 /** The games on the table tonight: the playlist, or the one chosen game. */
 export const tonight = (room: RoomState): GameId[] => (room.partyDraft?.queue.length ? room.partyDraft.queue : [room.selectedGame]);
@@ -84,6 +84,21 @@ function GameSettings({ id, room, isHost }: { id: GameId; room: RoomState; isHos
         <span className="text-sm font-semibold">Computers join small groups</span>
         <Segmented label="Computers join small groups" options={["yes", "no"] as const} value={room.settings.rumbleFill ? "yes" : "no"} onChange={(v) => set({ rumbleFill: v === "yes" })} format={(v) => (v === "yes" ? "Yes, up to 4 trucks" : "No, only us")} disabled={!isHost} />
         <span className="text-sm text-ink-3">Two trucks alone are quiet. These computers don't take a place in the results.</span>
+      </div>
+    );
+  if (id === "sky")
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">Race</span>
+          <Segmented label="Race" options={["speed", "armed"] as const} value={room.settings.skyMode} onChange={(v) => set({ skyMode: v })} format={(v) => (v === "speed" ? "Pure speed" : "Armed")} disabled={!isHost} />
+          <span className="text-sm text-ink-3">{room.settings.skyMode === "armed" ? "Guns, rockets and shields. A hit slows a plane, nobody is ever out." : "No weapons. The best pilot wins."}</span>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">Computers join small groups</span>
+          <Segmented label="Computers join small groups" options={["yes", "no"] as const} value={room.settings.skyFill ? "yes" : "no"} onChange={(v) => set({ skyFill: v === "yes" })} format={(v) => (v === "yes" ? "Yes, up to 4 planes" : "No, only us")} disabled={!isHost} />
+          <span className="text-sm text-ink-3">These computers don't take a place in the results.</span>
+        </div>
       </div>
     );
   if (id === "quiz") {

@@ -252,6 +252,7 @@ export function awards(rounds: PartyRound[], all: PartyStanding[]): PartyAward[]
   const typed: Array<[string, string, GameId[]]> = [
     ["racer", "Best racer", ["race"]],
     ["rumble", "Hardest hitter", ["rumble"]],
+    ["pilot", "Best pilot", ["sky"]],
     ["board", "Board boss", ["ludo", "snakes", "carrom", "four"]],
     ["quiz", "Quiz whiz", ["quiz"]],
     ["reflex", "Fastest fingers", ["clash"]],
