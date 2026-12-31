@@ -28,6 +28,7 @@ import { leaveRoom } from "./RoomGate";
 
 const RumbleView = lazy(() => import("../games/rumble/RumbleView"));
 const SkyView = lazy(() => import("../games/sky/SkyView"));
+const WildView = lazy(() => import("../games/wild/WildView"));
 
 /**
  * The shared game frame. Every game plugs into the middle; the frame
@@ -51,6 +52,7 @@ export function GameScreen({ room }: { room: RoomState }) {
 
   const match = room.match;
   const race = match?.kind === "race" || match?.kind === "rumble" || match?.kind === "sky";
+  const cards = match?.kind === "wild";
   const challenge = match?.kind === "challenge";
   const showStrip = match?.kind === "four" || match?.kind === "clash";
 
@@ -85,7 +87,7 @@ export function GameScreen({ room }: { room: RoomState }) {
         </p>
       )}
 
-      <main className={cn("relative flex min-h-0 w-full flex-1 flex-col", !race && "overflow-y-auto overscroll-contain")} data-testid="game-stage">
+      <main className={cn("relative flex min-h-0 w-full flex-1 flex-col", !race && !cards && "overflow-y-auto overscroll-contain")} data-testid="game-stage">
         {room.phase === "STARTED" || !match ? (
           <GameLoading gameId={room.selectedGame} />
         ) : match.kind === "ludo" ? (
@@ -99,6 +101,10 @@ export function GameScreen({ room }: { room: RoomState }) {
         ) : match.kind === "sky" ? (
           <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner size={36} /></div>}>
             <SkyView room={room} match={match} />
+          </Suspense>
+        ) : match.kind === "wild" ? (
+          <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner size={36} /></div>}>
+            <WildView room={room} match={match} />
           </Suspense>
         ) : match.kind === "four" ? (
           <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 px-3 py-3">

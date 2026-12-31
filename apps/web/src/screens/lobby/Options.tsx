@@ -10,7 +10,7 @@ import type { RoomState } from "../../room/types";
 import { RaceRules } from "./RaceMap";
 
 export const LEVEL_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
-const HAS_SETTINGS: GameId[] = ["race", "ludo", "quiz", "imposter", "rumble", "sky"];
+const HAS_SETTINGS: GameId[] = ["race", "ludo", "quiz", "imposter", "rumble", "sky", "wild"];
 
 /** The games on the table tonight: the playlist, or the one chosen game. */
 export const tonight = (room: RoomState): GameId[] => (room.partyDraft?.queue.length ? room.partyDraft.queue : [room.selectedGame]);
@@ -98,6 +98,20 @@ function GameSettings({ id, room, isHost }: { id: GameId; room: RoomState; isHos
           <span className="text-sm font-semibold">Computers join small groups</span>
           <Segmented label="Computers join small groups" options={["yes", "no"] as const} value={room.settings.skyFill ? "yes" : "no"} onChange={(v) => set({ skyFill: v === "yes" })} format={(v) => (v === "yes" ? "Yes, up to 4 planes" : "No, only us")} disabled={!isHost} />
           <span className="text-sm text-ink-3">These computers don't take a place in the results.</span>
+        </div>
+      </div>
+    );
+  if (id === "wild")
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">Rounds</span>
+          <Segmented label="Rounds" options={[1, 3] as const} value={room.settings.wildRounds} onChange={(v) => set({ wildRounds: v })} format={(v) => (v === 1 ? "1 · Quick" : "3 · Fewest points wins")} disabled={!isHost} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">House rules</span>
+          <Segmented label="House rules" options={["on", "off"] as const} value={room.settings.wildHouse ? "on" : "off"} onChange={(v) => set({ wildHouse: v === "on" })} format={(v) => (v === "on" ? "More every round" : "None")} disabled={!isHost} />
+          <span className="text-sm text-ink-3">{room.settings.wildHouse ? "Round 1 is plain. Then house rules turn up, like Lucky sevens, Storm or Fog, and a rematch starts with one more." : "The plain game, every round."}</span>
         </div>
       </div>
     );

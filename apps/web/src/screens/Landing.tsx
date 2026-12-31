@@ -27,7 +27,7 @@ export function goCreate(game?: GameId) {
 /** Good picks for the situations friends are actually in. Every game here fits its situation. */
 const PICKS = {
   pick2: ["pool", "four", "ludo", "carrom"],
-  pickGang: ["rumble", "sky", "quiz", "imposter"],
+  pickGang: ["wild", "rumble", "sky", "imposter"],
   pick5: ["clash", "race", "four", "memory"],
   pick1: ["runner", "freecell", "golf", "tiles"],
 } satisfies Record<string, GameId[]>;
@@ -37,7 +37,7 @@ type Pick = keyof typeof PICKS;
 const LIGHT: Record<Family, string> = { board: "#35c9cd", party: "#ff4f8e", action: "#ffb52b", puzzle: "#86d86c" };
 
 /** The order games pass by: the loudest covers first, and no two neighbours alike. */
-const PASSING: GameId[] = ["sky", "rumble", "carrom", "race", "quiz", "pool", "ludo", "runner", "imposter", "golf", "four", "freecell", "clash", "snakes", "tiles", "memory"];
+const PASSING: GameId[] = ["sky", "wild", "rumble", "carrom", "race", "quiz", "pool", "ludo", "runner", "imposter", "golf", "four", "freecell", "clash", "snakes", "tiles", "memory"];
 
 /**
  * Home. Three screens, and each one starts a game: friends, solo or a code

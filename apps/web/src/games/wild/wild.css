@@ -1,0 +1,30 @@
+/* The table of Wild. One lamp hangs over it, and it takes the colour of the suit to match. */
+.wild { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; background: #15171b; color: #f7f1e2; isolation: isolate; }
+.wild-lamp { position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity .6s ease; pointer-events: none; }
+.wild-lamp[data-on="1"] { opacity: 1; }
+.wild-card { position: absolute; top: 0; left: 0; padding: 0; border: 0; background: none; border-radius: 10%; transition: transform .22s cubic-bezier(.2,.8,.3,1), filter .2s; filter: drop-shadow(0 3px 4px rgb(0 0 0 / .45)); touch-action: manipulation; }
+.wild-card[data-can="1"] { cursor: pointer; }
+.wild-card[data-off="1"] { filter: brightness(.58) saturate(.8) drop-shadow(0 2px 3px rgb(0 0 0 / .4)); }
+.wild-card:focus-visible { outline: 3px solid #fff; outline-offset: 2px; z-index: 60 !important; }
+@media (hover: hover) { .wild-card[data-can="1"]:hover { filter: brightness(1.08) drop-shadow(0 10px 12px rgb(0 0 0 / .5)); } }
+.wild-no { animation: wild-no .32s ease; }
+@keyframes wild-no { 25% { translate: -5px 0; } 60% { translate: 5px 0; } 85% { translate: -2px 0; } }
+.wild-seat { position: relative; display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 2px; border-radius: 16px; padding: 6px 6px 5px; transition: background .25s; }
+.wild-seat[data-turn="1"] { background: rgb(247 241 226 / .13); }
+.wild-stamp { position: absolute; top: 34px; left: 50%; z-index: 20; padding: 3px 10px; border-radius: 8px; background: #f7f1e2; color: #1b1d22; font-weight: 800; font-size: 14px; white-space: nowrap; box-shadow: 0 4px 10px rgb(0 0 0 / .45); transform: translateX(-50%) rotate(-4deg); animation: wild-stamp 1.9s ease both; pointer-events: none; }
+.wild-stamp[data-tone="bad"] { background: #c4265c; color: #fff; }
+@keyframes wild-stamp { 0% { opacity: 0; scale: 1.7; } 12% { opacity: 1; scale: .95; } 18% { scale: 1; } 82% { opacity: 1; } 100% { opacity: 0; } }
+.wild-btn { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; padding: 0 18px; font-weight: 800; font-size: 16px; background: #f7f1e2; color: #1b1d22; box-shadow: 0 2px 0 #b9b29f; white-space: nowrap; }
+.wild-btn:active { translate: 0 2px; box-shadow: none; }
+.wild-btn[data-quiet="1"] { background: rgb(247 241 226 / .14); color: #f7f1e2; box-shadow: none; }
+.wild-btn[data-hot="1"] { background: #c4265c; color: #fff; box-shadow: 0 2px 0 #861140; animation: wild-hot 1s ease-in-out infinite; }
+.wild-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+@keyframes wild-hot { 50% { scale: 1.045; } }
+.wild-over { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 16px; overflow-y: auto; padding: 16px; background: rgb(13 14 17 / .94); animation: wild-in .2s ease; text-align: center; }
+@keyframes wild-in { from { opacity: 0; } }
+.wild-flip { animation: wild-flip .55s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes wild-flip { from { transform: perspective(700px) rotateY(86deg) translateY(16px); opacity: 0; } }
+.wild-dir { transition: transform .5s cubic-bezier(.3,.9,.3,1); }
+.wild-ghost { position: absolute; top: 0; left: 0; z-index: 35; pointer-events: none; filter: drop-shadow(0 6px 8px rgb(0 0 0 / .5)); }
+@media (prefers-reduced-motion: reduce) { .wild *, .wild { animation-duration: .01ms !important; transition-duration: .01ms !important; } .wild-stamp { animation-duration: 1.9s !important; } }
+[data-lowdata="1"] .wild-lamp, [data-lowdata="1"] .wild-btn[data-hot="1"] { transition: none; animation: none; }

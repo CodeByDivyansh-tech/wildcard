@@ -103,6 +103,21 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
     ],
     controls: ["Phone: left thumb steers, climbs and dives. BOOST, FIRE and ROCKET are under the right thumb", "Keyboard: arrows or WASD, Space to boost. Armed: hold F to fire, R for a rocket or the shield", "Up can also mean dive, and you can tilt the phone: open Settings in the solo game"],
   },
+  wild: {
+    tagline: "Match it, or take a card",
+    blurb: "Wildcard's own card game for 2 to 8. Four suits, 110 cards, and new house rules every round.",
+    howTo: [
+      "Play a card with the same suit or the same face as the one on the pile. First with no cards wins the round.",
+      "Nothing fits? Take a card. If it fits, you may play it at once.",
+      "Take cards add up: answer with another Take card, or take them all.",
+      "Gift: give one of your cards to anyone. Swirl: every hand moves on to the next player.",
+      "Down to one card? Press “Last card!” before somebody catches you, or take two.",
+      "From round 2, house rules turn up: jump in out of turn, swap hands with a 7, a storm that changes the suit, and more.",
+      "Cards left in your hand are points. After three rounds, the fewest points wins.",
+      "Play again in the same room and it starts with one more house rule.",
+    ],
+    controls: ["Tap a raised card to play it, tap the deck to take one", "Keyboard: Tab and Enter to pick a card, T takes one, K keeps it, L is “Last card!”, C catches"],
+  },
   pool: {
     tagline: "Break, run the table, sink the 8",
     blurb: "Real cue-ball physics: spin, follow, draw and cushions. 1-v-1, 2-v-2 doubles, against the computer, or practise alone.",
@@ -234,7 +249,7 @@ const TEXT: Record<GameId, Pick<GameMeta, "blurb" | "tagline" | "howTo" | "contr
   },
 };
 
-const ORDER: GameId[] = ["sky", "rumble", "pool", "ludo", "race", "runner", "carrom", "freecell", "snakes", "golf", "quiz", "tiles", "imposter", "memory", "four", "clash", "draw"];
+const ORDER: GameId[] = ["sky", "wild", "rumble", "pool", "ludo", "race", "runner", "carrom", "freecell", "snakes", "golf", "quiz", "tiles", "imposter", "memory", "four", "clash", "draw"];
 
 export const GAMES: GameMeta[] = ORDER.map((id) => {
   const info = GAME_INFO[id];

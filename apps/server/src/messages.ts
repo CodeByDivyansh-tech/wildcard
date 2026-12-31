@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CAR_MODELS, EMOJIS, QUICK_LINES, Race, type ClientMessage } from "@toli/shared";
 
 /** Every client message is checked against this before the room looks at it. */
-export const gameId = z.enum(["ludo", "race", "pool", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf", "rumble", "sky", "draw"]);
+export const gameId = z.enum(["ludo", "race", "pool", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf", "rumble", "sky", "wild", "draw"]);
 const quizCat = z.enum(["cricket", "bollywood", "gk", "science", "tech", "culture"]);
 const turnNo = z.number().int().min(0).max(1_000_000);
 
@@ -36,6 +36,8 @@ export const clientMessage = z.discriminatedUnion("type", [
       rumbleFill: z.boolean().optional(),
       skyMode: z.enum(["speed", "armed"]).optional(),
       skyFill: z.boolean().optional(),
+      wildRounds: z.union([z.literal(1), z.literal(3)]).optional(),
+      wildHouse: z.boolean().optional(),
     }),
   }),
   z.object({ type: z.literal("addBot") }),
@@ -65,6 +67,11 @@ export const clientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("race.reset") }),
   z.object({ type: z.literal("race.ready") }),
   z.object({ type: z.literal("sky.ready") }),
+  z.object({ type: z.literal("wild.play"), card: z.number().int().min(0).max(109), suit: z.number().int().min(0).max(3).optional(), to: z.number().int().min(0).max(7).optional(), give: z.number().int().min(0).max(109).optional(), turnNo: z.number().int() }),
+  z.object({ type: z.literal("wild.draw"), turnNo: z.number().int() }),
+  z.object({ type: z.literal("wild.keep"), turnNo: z.number().int() }),
+  z.object({ type: z.literal("wild.say") }),
+  z.object({ type: z.literal("wild.catch") }),
   z.object({ type: z.literal("rumble.ready"), round: z.number().int().min(0).max(5) }),
   z.object({ type: z.literal("snakes.roll"), turnNo }),
   z.object({ type: z.literal("snakes.choose"), which: z.union([z.literal(0), z.literal(1)]), turnNo }),

@@ -121,10 +121,10 @@ with sync_playwright() as p:
         pg.click("[data-testid=all-games]")
         pg.wait_for_selector("[data-testid=arcade]")
         ids = pg.locator("[data-testid=arcade-results] [data-poster]").evaluate_all("es => es.map(e => e.dataset.poster)")
-        assert len(ids) == 17 and len(set(ids)) == 17, ids
+        assert len(ids) == 18 and len(set(ids)) == 18, ids
         pg.locator("[data-poster]").last.scroll_into_view_if_needed()
         pg.context.close()
-        return "hand of 3, library with 16 covers once each (15 from real gameplay), no jet, moving background"
+        return "hand of 3, library with 17 covers once each (16 from real gameplay), no jet, moving background"
 
     # ------------------------------------------------------------------ 2
     @check("2. Light theme is the default")
@@ -199,7 +199,7 @@ with sync_playwright() as p:
     def t6():
         pg = builder
         items = lambda: pg.locator("[data-testid=playlist] [data-item]").evaluate_all("es => es.map(e => e.dataset.item)")
-        names = {"ludo": "Ludo", "race": "Kerb Rush", "carrom": "Carrom", "snakes": "Snakes & Ladders", "quiz": "Quiz Battle", "imposter": "Imposter", "rumble": "Rust Rumble", "sky": "Sky Rush", "four": "Four in a Row", "clash": "Quick Clash", "runner": "Terrace Dash", "freecell": "FreeCell", "memory": "Memory Match", "tiles": "Tile Trio", "golf": "Mini Golf"}
+        names = {"ludo": "Ludo", "race": "Kerb Rush", "carrom": "Carrom", "snakes": "Snakes & Ladders", "quiz": "Quiz Battle", "imposter": "Imposter", "rumble": "Rust Rumble", "sky": "Sky Rush", "wild": "Wild", "four": "Four in a Row", "clash": "Quick Clash", "runner": "Terrace Dash", "freecell": "FreeCell", "memory": "Memory Match", "tiles": "Tile Trio", "golf": "Mini Golf"}
         for g in items():
             pg.get_by_role("button", name=f"Remove {names[g]}", exact=True).click()
         assert items() == [], items()
@@ -529,7 +529,7 @@ with sync_playwright() as p:
                 pg.locator(f"#games [data-poster={gid}]").click()  # on the homepage the whole card is the button
                 pg.wait_for_selector("[data-testid=detail-actions]")
                 opened += 1
-        for gid in ["pool", "ludo", "race", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf", "rumble", "sky"]:
+        for gid in ["pool", "ludo", "race", "carrom", "snakes", "quiz", "imposter", "four", "clash", "runner", "freecell", "memory", "tiles", "golf", "rumble", "sky", "wild"]:
             pg.goto(NORMAL + "#/games")
             pg.locator(f"[data-poster={gid}] button[aria-label]").first.click()
             pg.wait_for_selector("[data-testid=detail-actions]")

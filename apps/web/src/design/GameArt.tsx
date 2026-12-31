@@ -326,6 +326,21 @@ function SkyArt() {
   );
 }
 
+function WildArt() {
+  const cards: Array<[number, string, string]> = [[-22, "#12719a", "7"], [0, "#f0ab2e", "2"], [22, "#c4265c", "9"]];
+  return (
+    <g>
+      {cards.map(([r, c, n]) => (
+        <g key={c} transform={`rotate(${r} 70 96) translate(51 12)`}>
+          <rect width="38" height="55" rx="6" fill="#f7f1e2" />
+          <rect x="2.500" y="2.500" width="33" height="50" rx="4" fill={c} />
+          <text x="19" y="38" fontSize="30" fontWeight="800" textAnchor="middle" fill={n === "2" ? "#2a1d08" : "#f7f1e2"} fontFamily="var(--font-display)">{n}</text>
+        </g>
+      ))}
+    </g>
+  );
+}
+
 const ART: Record<GameId, () => ReactElement> = {
   pool: PoolArt,
   runner: RunnerArt,
@@ -337,6 +352,7 @@ const ART: Record<GameId, () => ReactElement> = {
   race: RaceArt,
   rumble: RumbleArt,
   sky: SkyArt,
+  wild: WildArt,
   carrom: CarromArt,
   snakes: Snakes,
   four: Four,

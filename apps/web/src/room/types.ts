@@ -22,7 +22,7 @@ import type {
 } from "@toli/shared";
 
 export type { CarModel, ClashMatch, Connection, Face, FourMatch, GameId, GameSettings, LudoMatch, Match, MatchResult, PartyDraft, Phase, Player, PlayerColor, RaceMatch };
-export type { CarromMatch, PoolMatch, ImposterMatch, PartyState, QuizMatch, SnakesMatch } from "@toli/shared";
+export type { CarromMatch, PoolMatch, ImposterMatch, PartyState, QuizMatch, SnakesMatch, WildMatch } from "@toli/shared";
 
 export interface GuestProfile {
   name: string;

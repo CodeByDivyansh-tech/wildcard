@@ -25,7 +25,7 @@ Wildcard is **a deck of cards on a table**. The page is the table, the things yo
 
 `design/Suit.tsx` draws Wildcard's own suits: a diamond for board games, four seats for party games, a wheel for action games and a leaf for puzzles. All four together make the Wild card: the logo, and the champion's card at the end of a Game Party. A hand of three cards is the sign for a Game Party.
 
-The suits are our own shapes. Do not swap them for the symbols of another card game.
+The suits are our own shapes. Do not swap them for the symbols of another card game. In the game Wild they are called Diamond, Petal, Wheel and Leaf, in inks that stay apart on a dark table (`games/wild/WildCardFace.tsx`), and the lamp over the table takes the colour of the suit to match.
 
 ## Type
 

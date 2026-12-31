@@ -13,6 +13,7 @@ import { LIVE_GAME_IDS } from "./games/meta";
 import type { QuizCategory } from "./games/quiz";
 import type { BadgeId } from "./games/rumble";
 import type { SnakesState } from "./games/snakes";
+import type { House, Suit as WildSuit, WildEvent } from "./games/wild";
 import type { PartyAward, PartyRound, PartyStanding } from "./party";
 export type { Difficulty } from "./games/ludo";
 
@@ -21,7 +22,7 @@ export const FACES: Face[] = ["smile", "grin", "wink", "cool", "wow", "sleepy", 
 export type PlayerColor = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type Connection = "online" | "reconnecting" | "offline";
 
-export type GameId = "ludo" | "race" | "pool" | "carrom" | "snakes" | "quiz" | "imposter" | "four" | "clash" | "runner" | "freecell" | "memory" | "tiles" | "golf" | "rumble" | "sky" | "draw";
+export type GameId = "ludo" | "race" | "pool" | "carrom" | "snakes" | "quiz" | "imposter" | "four" | "clash" | "runner" | "freecell" | "memory" | "tiles" | "golf" | "rumble" | "sky" | "wild" | "draw";
 /** Games with server rules in this release (see games/meta.ts). The rest are listed as coming soon. */
 export const PLAYABLE: GameId[] = LIVE_GAME_IDS;
 
@@ -160,6 +161,46 @@ export interface SkyMatch {
   startedAt: number;
 }
 
+export interface WildMatch {
+  kind: "wild";
+  /** Player ids in the order they sit. Seats below are places in this list. */
+  players: string[];
+  /** house: this round's rules are turned up. round: the cards are counted. */
+  phase: "house" | "play" | "round" | "over";
+  round: number;
+  rounds: number;
+  house: House[];
+  /** Cards in each hand. null: hidden by Fog. */
+  counts: Array<number | null>;
+  /** The card on the pile, and the suit to match (they differ after a wild card). */
+  top: number;
+  suit: WildSuit;
+  turn: number;
+  dir: 1 | -1;
+  /** Cards that must be taken or passed on. */
+  owed: number;
+  /** Cards left in the deck. */
+  deck: number;
+  /** Who can be caught without "Last card!". */
+  risk: number | null;
+  said: boolean[];
+  turnNo: number;
+  /** Server time the turn, the rule cards or the counting ends. */
+  deadline: number;
+  turnMs: number;
+  /** Server time the round is stopped if nobody has gone out. */
+  endsAt: number;
+  /** The latest things that happened, each with its own number. */
+  events: Array<WildEvent & { id: number }>;
+  /** Points so far: the fewest wins. */
+  totals: number[];
+  /** Only once a round is over: every hand, what it cost, and who went out. */
+  shown: number[][] | null;
+  points: number[] | null;
+  first: number | null;
+  startedAt: number;
+}
+
 export interface SnakesMatch {
   kind: "snakes";
   state: SnakesState;
@@ -251,7 +292,7 @@ export interface ChallengeMatch {
   players: Record<string, ChallengePlayer>;
 }
 
-export type Match = FourMatch | ClashMatch | LudoMatch | RaceMatch | RumbleMatch | SkyMatch | SnakesMatch | CarromMatch | PoolMatch | QuizMatch | ImposterMatch | ChallengeMatch;
+export type Match = FourMatch | ClashMatch | LudoMatch | RaceMatch | RumbleMatch | SkyMatch | WildMatch | SnakesMatch | CarromMatch | PoolMatch | QuizMatch | ImposterMatch | ChallengeMatch;
 
 export interface Placing {
   playerId: string;
@@ -321,6 +362,7 @@ export const ACHIEVEMENTS: Record<string, { title: string; detail: string }> = {
   racer: { title: "Racing Champion", detail: "Won a Kerb Rush race" },
   rumble: { title: "Scrap King", detail: "Won a Rust Rumble match" },
   sky: { title: "River Ace", detail: "Won a Sky Rush race" },
+  wild: { title: "Last Card", detail: "Won a game of Wild" },
   ludo: { title: "Ludo Master", detail: "Won a game of Ludo" },
   carrom: { title: "Carrom King", detail: "Won a game of Carrom" },
   pool: { title: "Pool Shark", detail: "Won a game of 8 Ball Pool" },
@@ -350,6 +392,10 @@ export interface GameSettings {
   skyMode: "speed" | "armed";
   /** Sky Rush: computers fill a group of two or three. */
   skyFill: boolean;
+  /** Wild: one round, or three with more house rules each time. */
+  wildRounds: 1 | 3;
+  /** Wild: rounds turn up house rules. */
+  wildHouse: boolean;
 }
 
 export interface RoomState {
@@ -384,6 +430,7 @@ export interface RoomState {
   secret:
     | null
     | { game: "imposter"; role: "civilian" | "imposter"; word: string | null; category: string }
+    | { game: "wild"; hand: number[]; /** Cards that can be played right now. */ can: number[]; drawn: number | null }
     | { game: "memory"; cards: Array<number | null>; matched: boolean[]; open: number[]; flips: number; pairs: number; /** Two closed cards that just changed places. */ swap?: [number, number] | null };
   /** Server clock, so countdowns and timers agree on every phone. */
   serverNow: number;
@@ -428,6 +475,11 @@ export type ClientMessage =
   /** This phone shows the arena of this round. */
   | { type: "rumble.ready"; round: number }
   | { type: "sky.ready" }
+  | { type: "wild.play"; card: number; suit?: number; to?: number; give?: number; turnNo: number }
+  | { type: "wild.draw"; turnNo: number }
+  | { type: "wild.keep"; turnNo: number }
+  | { type: "wild.say" }
+  | { type: "wild.catch" }
   | { type: "snakes.roll"; turnNo: number }
   | { type: "snakes.choose"; which: 0 | 1; turnNo: number }
   | { type: "carrom.shot"; shot: Shot; turnNo: number }
@@ -449,6 +501,7 @@ export type ServerEvent =
   | { type: "chat"; playerId: string; text: string }
   | { type: "rejected"; reason: string }
   | { type: "ludo.auto"; name: string }
+  | { type: "wild.auto"; name: string }
   | { type: "achievement"; playerId: string; id: string }
   | { type: "party.skipped"; game: GameId; reason: string };
 

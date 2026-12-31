@@ -155,7 +155,7 @@ with sync_playwright() as p:
         pg.context.close()
 
     # ---- room games against computer players
-    ROOM = {"ludo": (3, 9000), "race": (5, 0), "carrom": (1, 9000), "snakes": (3, 1500), "quiz": (3, 0), "imposter": (5, 0), "clash": (3, 0)}
+    ROOM = {"ludo": (3, 9000), "race": (5, 0), "carrom": (1, 9000), "snakes": (3, 1500), "quiz": (3, 0), "imposter": (5, 0), "clash": (3, 0), "wild": (3, 0)}
     for gid, (bots, wait) in ROOM.items():
         if not want(gid):
             continue
@@ -202,6 +202,15 @@ with sync_playwright() as p:
                 pg.wait_for_timeout(120)
             pg.add_style_tag(content="[data-testid=ludo-board-fit] ~ *, [role=status], [role=dialog], [class*=toast] { visibility: hidden !important }")
             pg.wait_for_timeout(700)
+        if gid == "wild":
+            # The pile and a full hand, in the middle of a round.
+            pg.wait_for_function("() => { const v = document.querySelector('[data-testid=wild-view]'); return v?.dataset.phase === 'play' && v.dataset.turn === v.dataset.me && document.querySelectorAll('.wild-card[data-can=\"1\"]').length > 1 }", timeout=60000)
+            pg.set_viewport_size({"width": 390, "height": 520})
+            pg.add_style_tag(content="header, [data-testid=wild-actions], [data-testid=wild-line], [data-testid=wild-rules], [data-testid=wild-you], [data-testid=wild-hand] ~ *, [data-testid=wild-you] ~ span, .wild ul, [data-testid=wild-suit] { display: none !important } :has(> [data-testid=wild-deck]) { scale: 1.85; translate: 0 12px } .wild-dir { display: none } [data-testid=wild-hand] { translate: 0 -14px } .wild-card { filter: none !important }")
+            pg.wait_for_timeout(1500)
+            save(pg.screenshot(), gid, focus=(0.5, 0.5))
+            pg.context.close()
+            continue
         if gid == "imposter":
             # Clues on the table, everybody round it.
             pg.wait_for_selector("[data-testid=clue-input]", timeout=20000)

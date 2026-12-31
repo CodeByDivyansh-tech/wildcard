@@ -253,6 +253,7 @@ export function awards(rounds: PartyRound[], all: PartyStanding[]): PartyAward[]
     ["racer", "Best racer", ["race"]],
     ["rumble", "Hardest hitter", ["rumble"]],
     ["pilot", "Best pilot", ["sky"]],
+    ["cards", "Best card player", ["wild"]],
     ["board", "Board boss", ["ludo", "snakes", "carrom", "four"]],
     ["quiz", "Quiz whiz", ["quiz"]],
     ["reflex", "Fastest fingers", ["clash"]],
